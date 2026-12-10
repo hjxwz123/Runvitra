@@ -97,7 +97,6 @@ public final class NetworkSampler {
         guard let type else { return guessKind(bsd) }
         if type == (kSCNetworkInterfaceTypeIEEE80211 as String) { return .wifi }
         if type == (kSCNetworkInterfaceTypeEthernet as String) { return .ethernet }
-        if type == (kSCNetworkInterfaceTypeBridge as String) { return .bridge }
         if type == (kSCNetworkInterfaceTypeWWAN as String) { return .cellular }
         if type == (kSCNetworkInterfaceTypePPP as String) || type == (kSCNetworkInterfaceTypeIPSec as String) || type == (kSCNetworkInterfaceTypeL2TP as String) { return .vpn }
         return guessKind(bsd)
