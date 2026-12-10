@@ -48,6 +48,20 @@ jobs:
           fi
           ./scripts/build-app.sh
 
+      - name: Debug launch (backtrace on crash)
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          swift build --product TaskScope
+          mkdir -p snapshots-debug
+          sudo DevToolsSecurity -enable || true
+          lldb --batch \
+            -o "process launch -- --ui-snapshot $PWD/snapshots-debug" \
+            -k "thread backtrace all" -k "quit 1" \
+            .build/debug/TaskScope 2>&1 | tail -250
+          ls -la snapshots-debug || true
+          cat snapshots-debug/summary.txt || true
+
       - name: UI snapshots
         continue-on-error: true
         run: |
@@ -80,7 +94,9 @@ jobs:
         if: always()
         with:
           name: ui-snapshots
-          path: snapshots/
+          path: |
+            snapshots/
+            snapshots-debug/
           if-no-files-found: ignore
 
       - name: Release
