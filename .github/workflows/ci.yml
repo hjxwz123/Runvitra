@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-linux:
+    name: Core tests (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - name: swift test (TaskScopeCore)
+        run: swift test
+
+  macos:
+    name: Build & test (macOS)
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: swift test (core + macOS integration)
+        run: swift test
+
+      - name: Build TaskScope.app
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            export VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          ./scripts/build-app.sh
+
+      - name: UI snapshots
+        continue-on-error: true
+        run: |
+          mkdir -p snapshots
+          ./build/TaskScope.app/Contents/MacOS/TaskScope --ui-snapshot "$PWD/snapshots" > snapshots/app.log 2>&1 &
+          APP_PID=$!
+          sleep 12
+          screencapture -x snapshots/screen-12s.png || true
+          for i in $(seq 1 120); do
+            kill -0 "$APP_PID" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$APP_PID" 2>/dev/null || true
+          ls -la snapshots
+          cat snapshots/summary.txt || true
+          tail -50 snapshots/app.log || true
+
+      - name: Package
+        run: ditto -c -k --keepParent build/TaskScope.app build/TaskScope.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TaskScope-app
+          path: build/TaskScope.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-snapshots
+          path: snapshots/
+          if-no-files-found: ignore
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/TaskScope.zip \
+            --title "TaskScope $GITHUB_REF_NAME" \
+            --notes "通用二进制（Apple 芯片 + Intel），ad-hoc 签名，未经公证。首次打开方法见 README。"

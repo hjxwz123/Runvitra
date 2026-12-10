@@ -1,0 +1,364 @@
+import AppKit
+import Combine
+import Foundation
+import SwiftUI
+import TaskScopeCore
+import TaskScopeMac
+import UniformTypeIdentifiers
+
+struct ToastMessage: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    let isError: Bool
+}
+
+struct TerminationTarget: Identifiable, Equatable {
+    var id: ProcessIdentity { identity }
+    let identity: ProcessIdentity
+    let name: String
+    let protection: ProtectionLevel
+    let isApp: Bool
+}
+
+struct TerminationRequest: Identifiable, Equatable {
+    let id = UUID()
+    let kind: TerminationKind
+    let targets: [TerminationTarget]
+    /// 被保护名单拦下、不会执行的目标及原因。
+    let blocked: [String]
+
+    var title: String {
+        if targets.count == 1 { return "\(kind.title)「\(targets[0].name)」？" }
+        return "\(kind.title) \(targets.count) 个进程？"
+    }
+
+    var message: String {
+        var lines: [String] = []
+        switch kind {
+        case .quit:
+            lines.append("应用会收到正常的退出请求，可以先保存数据；普通进程会收到 SIGTERM。")
+        case .forceKill:
+            lines.append("进程会被立即终止（SIGKILL），未保存的数据会丢失。")
+        }
+        let names = targets.prefix(6).map { "· \($0.name)（PID \($0.identity.pid)）" }
+        lines.append(contentsOf: names)
+        if targets.count > 6 { lines.append("· 以及另外 \(targets.count - 6) 个进程") }
+        for t in targets {
+            if case .critical(let warning) = t.protection { lines.append("⚠️ " + warning) }
+        }
+        if !blocked.isEmpty { lines.append("以下目标不会被处理：" + blocked.joined(separator: "；")) }
+        lines.append("执行前会再次核对 PID 与启动时间，目标已退出或已变化时不会执行。")
+        return lines.joined(separator: "\n")
+    }
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    @Published var page: Page = .processes
+    @Published var searchText = ""
+    @Published var processSelection: Set<String> = []
+    @Published var detailsSelection: Set<ProcessIdentity> = []
+    @Published var showRunTask = false
+    @Published var terminationRequest: TerminationRequest?
+    @Published var toast: ToastMessage?
+    @Published private(set) var windowVisible = false
+    @Published private(set) var sessions: [LoginSession] = []
+    @Published private(set) var consoleUID: UInt32?
+
+    let settings: AppSettings
+    let store: ProcessStore
+    let performance: PerformanceStore
+    let history: HistoryController
+    let alerts: AlertController
+    let startup = StartupStore()
+    let services = ServicesStore()
+
+    private var sampler: SamplingService?
+    private var cancellables = Set<AnyCancellable>()
+    private weak var mainWindow: NSWindow?
+    private var lastSessionRefresh = Date.distantPast
+    private var toastTask: Task<Void, Never>?
+    let snapshot: SnapshotDriver?
+
+    init() {
+        settings = AppSettings()
+        performance = PerformanceStore()
+        store = ProcessStore(logicalCores: performance.cpuInfo.logicalCores)
+        history = HistoryController()
+        alerts = AlertController()
+        snapshot = SnapshotDriver.fromCommandLine()
+
+        sampler = SamplingService { [weak self] result in
+            self?.handle(result)
+        }
+
+        settings.$updateSpeed
+            .removeDuplicates()
+            .sink { [weak self] speed in self?.apply(speed: speed) }
+            .store(in: &cancellables)
+        settings.$alwaysOnTop
+            .sink { [weak self] onTop in self?.mainWindow?.level = onTop ? .floating : .normal }
+            .store(in: &cancellables)
+        settings.$alerts
+            .map(\.enabled)
+            .removeDuplicates()
+            .sink { [weak self] enabled in if enabled { self?.alerts.requestAuthorization() } }
+            .store(in: &cancellables)
+
+        refreshSessions()
+        snapshot?.start(model: self)
+    }
+
+    // MARK: 采样
+
+    private func apply(speed: UpdateSpeed) {
+        if let interval = speed.interval {
+            sampler?.start(interval: interval)
+        } else {
+            sampler?.stop()
+        }
+        updateHistoryState(samplingPaused: speed == .paused)
+    }
+
+    func refreshNow() {
+        sampler?.sampleOnce()
+    }
+
+    private func handle(_ result: SamplingResult) {
+        store.update(result)
+        performance.append(result.system, interval: result.interval, processCount: result.processes.count)
+        updateHistoryState(samplingPaused: settings.updateSpeed == .paused)
+        history.ingest(
+            sections: store.sections,
+            interval: result.interval,
+            date: result.date,
+            expectedInterval: settings.updateSpeed.interval ?? 1,
+            retentionDays: settings.historyRetentionDays
+        )
+        alerts.evaluate(sections: store.sections, system: result.system, settings: settings, logicalCores: store.logicalCores, now: result.date)
+        if result.date.timeIntervalSince(lastSessionRefresh) > 10 { refreshSessions() }
+    }
+
+    private func updateHistoryState(samplingPaused: Bool) {
+        history.updateState(settings: settings, samplingPaused: samplingPaused, windowVisible: windowVisible)
+    }
+
+    func refreshSessions() {
+        lastSessionRefresh = Date()
+        sessions = UserSessions.sessions()
+        consoleUID = UserSessions.consoleUID()
+    }
+
+    // MARK: 窗口
+
+    func attach(window: NSWindow) {
+        guard mainWindow !== window else { return }
+        mainWindow = window
+        window.level = settings.alwaysOnTop ? .floating : .normal
+    }
+
+    func windowDidAppear() {
+        windowVisible = true
+        updateHistoryState(samplingPaused: settings.updateSpeed == .paused)
+    }
+
+    func windowDidDisappear() {
+        windowVisible = false
+        updateHistoryState(samplingPaused: settings.updateSpeed == .paused)
+        history.saveNow()
+    }
+
+    var window: NSWindow? { mainWindow }
+
+    // MARK: 提示
+
+    func show(_ text: String, isError: Bool = false) {
+        let message = ToastMessage(text: text, isError: isError)
+        toast = message
+        if let window = mainWindow {
+            NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+                .announcement: text,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
+        }
+        toastTask?.cancel()
+        toastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if self?.toast?.id == message.id { self?.toast = nil }
+        }
+    }
+
+    // MARK: 选中项
+
+    /// 当前页面选中的进程记录（应用组展开为主进程）。
+    var selectedRecords: [ProcessRecord] {
+        switch page {
+        case .details:
+            return detailsSelection.compactMap { store.recordsByIdentity[$0] }
+        case .processes:
+            return records(forRowIDs: processSelection)
+        default:
+            return []
+        }
+    }
+
+    /// 表格行 ID → 进程记录（应用组取主进程；分段标题忽略）。
+    func records(forRowIDs ids: Set<String>) -> [ProcessRecord] {
+        ids.sorted().compactMap { id -> ProcessRecord? in
+            if id.hasPrefix("app:"), let pid = Int32(id.dropFirst(4)) {
+                return store.group(appPID: pid)?.main ?? store.recordsByPID[pid]
+            }
+            if let identity = Self.identity(fromRowID: id) { return store.recordsByIdentity[identity] }
+            return nil
+        }
+    }
+
+    var canTerminateSelection: Bool {
+        (page == .processes || page == .details) && !selectedRecords.isEmpty
+    }
+
+    static func rowID(for identity: ProcessIdentity) -> String {
+        "proc:\(identity.pid):\(identity.startMicroseconds)"
+    }
+
+    static func identity(fromRowID id: String) -> ProcessIdentity? {
+        let parts = id.split(separator: ":")
+        guard parts.count == 3, parts[0] == "proc", let pid = Int32(parts[1]), let start = UInt64(parts[2]) else { return nil }
+        return ProcessIdentity(pid: pid, startMicroseconds: start)
+    }
+
+    // MARK: 结束进程
+
+    /// 收集要结束的目标。应用组：正常退出只请求应用主进程；强制结束包含全部成员。
+    func requestTermination(kind: TerminationKind, rowIDs: Set<String>? = nil) {
+        var targets: [TerminationTarget] = []
+        var seen = Set<ProcessIdentity>()
+        var blocked: [String] = []
+        let own = ProcessControl.ownPID
+
+        func add(_ r: ProcessRecord, name: String? = nil) {
+            guard !seen.contains(r.identity) else { return }
+            seen.insert(r.identity)
+            let display = name ?? r.name
+            let protection = TerminationGuard.protection(pid: r.pid, name: r.name, ownPID: own)
+            if case .blocked(let reason) = protection {
+                blocked.append("\(display)：\(reason)")
+                return
+            }
+            targets.append(TerminationTarget(identity: r.identity, name: display, protection: protection, isApp: store.appPIDs.contains(r.pid)))
+        }
+
+        let ids: Set<String>
+        if let rowIDs {
+            ids = rowIDs
+        } else if page == .details {
+            ids = Set(detailsSelection.map(Self.rowID(for:)))
+        } else {
+            ids = processSelection
+        }
+
+        for id in ids {
+            if id.hasPrefix("app:"), let pid = Int32(id.dropFirst(4)), let group = store.group(appPID: pid) {
+                if let main = group.main { add(main, name: group.app.name) }
+                if kind == .forceKill { group.helpers.forEach { add($0) } }
+            } else if let identity = Self.identity(fromRowID: id), let r = store.recordsByIdentity[identity] {
+                add(r)
+            }
+        }
+
+        guard !targets.isEmpty else {
+            if !blocked.isEmpty { show(blocked.joined(separator: "\n"), isError: true) }
+            return
+        }
+        // 正常退出普通应用（不在保护名单）不需要确认，与 Windows「结束任务」一致。
+        if kind == .quit && blocked.isEmpty && targets.allSatisfy({ $0.isApp && $0.protection == .normal }) {
+            perform(TerminationRequest(kind: kind, targets: targets, blocked: []))
+        } else {
+            terminationRequest = TerminationRequest(kind: kind, targets: targets, blocked: blocked)
+        }
+    }
+
+    func perform(_ request: TerminationRequest) {
+        terminationRequest = nil
+        var messages: [String] = []
+        var failures = 0
+        for t in request.targets {
+            let outcome = ProcessControl.terminate(t.identity, name: t.name, kind: request.kind)
+            if !outcome.isSuccess { failures += 1 }
+            messages.append(outcome.message)
+        }
+        if messages.count == 1 {
+            show(messages[0], isError: failures > 0)
+        } else {
+            let summary = failures == 0
+                ? "已处理 \(messages.count) 个进程。"
+                : "已处理 \(messages.count) 个进程，其中 \(failures) 个失败：" + messages.prefix(3).joined(separator: " ")
+            show(summary, isError: failures > 0)
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            self?.refreshNow()
+        }
+    }
+
+    // MARK: 其他操作
+
+    func revealInFinder(_ records: [ProcessRecord]) {
+        let urls = records.compactMap { r -> URL? in
+            guard let path = r.executablePath else { return nil }
+            return URL(fileURLWithPath: BundlePath.outermostAppBundle(of: path) ?? path)
+        }
+        if urls.isEmpty {
+            show("无法取得所选进程的可执行文件路径（可能属于其他用户）。", isError: true)
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+        }
+    }
+
+    func showDetails(for record: ProcessRecord) {
+        searchText = ""
+        detailsSelection = [record.identity]
+        page = .details
+    }
+
+    func copyToPasteboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// 导出当前完整快照（不受搜索影响）。
+    func exportCSV() {
+        guard store.result != nil else {
+            show("还没有采样数据。", isError: true)
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        panel.nameFieldStringValue = "TaskScope-\(formatter.string(from: Date())).csv"
+        panel.message = "导出全部 \(store.processCount) 个进程的当前快照（不受搜索影响）。数值列为原始数字；读不到的值写为 pending / denied / unsupported / unavailable。"
+        panel.canCreateDirectories = true
+        let csv = ProcessCSVExporter.export(sections: store.sections, cpuMode: settings.cpuMode, logicalCores: store.logicalCores)
+        let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try csv.write(to: url, atomically: true, encoding: .utf8)
+                self?.show("已导出到 \(url.lastPathComponent)。")
+            } catch {
+                self?.show("导出失败：\(error.localizedDescription)", isError: true)
+            }
+        }
+        if let window = mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: handler)
+        } else {
+            handler(panel.runModal())
+        }
+    }
+
+    func willTerminate() {
+        history.saveSynchronously()
+    }
+}
