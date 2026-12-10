@@ -48,19 +48,19 @@ jobs:
           fi
           ./scripts/build-app.sh
 
-      - name: Debug launch (backtrace on crash)
+      - name: Release launch under lldb (backtrace on crash)
         continue-on-error: true
-        timeout-minutes: 6
+        timeout-minutes: 5
         run: |
-          swift build --product TaskScope
-          mkdir -p snapshots-debug
+          mkdir -p snapshots-lldb
           sudo DevToolsSecurity -enable || true
           lldb --batch \
-            -o "process launch -- --ui-snapshot $PWD/snapshots-debug" \
+            -o "process launch -- --ui-snapshot $PWD/snapshots-lldb" \
             -k "thread backtrace all" -k "quit 1" \
-            .build/debug/TaskScope 2>&1 | tail -250
-          ls -la snapshots-debug || true
-          cat snapshots-debug/summary.txt || true
+            ./build/TaskScope.app/Contents/MacOS/TaskScope > snapshots-lldb/lldb.log 2>&1 || true
+          grep -n -A60 -E "stop reason|Fatal error|BUG IN" snapshots-lldb/lldb.log | head -300 || true
+          tail -40 snapshots-lldb/lldb.log
+          cat snapshots-lldb/summary.txt || true
 
       - name: UI snapshots
         continue-on-error: true
@@ -76,7 +76,7 @@ jobs:
           done
           kill "$APP_PID" 2>/dev/null || true
           sleep 5
-          cp ~/Library/Logs/DiagnosticReports/TaskScope*.ips snapshots/ 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/TaskScope*.ips /Library/Logs/DiagnosticReports/TaskScope*.ips snapshots/ 2>/dev/null || true
           ls -la snapshots
           cat snapshots/summary.txt || true
           tail -50 snapshots/app.log || true
@@ -96,7 +96,7 @@ jobs:
           name: ui-snapshots
           path: |
             snapshots/
-            snapshots-debug/
+            snapshots-lldb/
           if-no-files-found: ignore
 
       - name: Release

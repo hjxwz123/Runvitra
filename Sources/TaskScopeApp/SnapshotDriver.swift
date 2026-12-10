@@ -43,7 +43,9 @@ final class SnapshotDriver {
 
             let summary = log.joined(separator: "\n") + "\nprocesses=\(model.store.processCount) denied=\(model.store.deniedCount)\n"
             try? summary.write(to: self.directory.appendingPathComponent("summary.txt"), atomically: true, encoding: .utf8)
-            NSApp.terminate(nil)
+            model.willTerminate()
+            // 截图模式结束后直接退出（打开过面板时 NSApp.terminate 可能被推迟）。
+            exit(0)
         }
     }
 
