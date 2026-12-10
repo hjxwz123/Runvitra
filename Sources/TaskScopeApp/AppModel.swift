@@ -219,11 +219,11 @@ final class AppModel: ObservableObject {
         (page == .processes || page == .details) && !selectedRecords.isEmpty
     }
 
-    static func rowID(for identity: ProcessIdentity) -> String {
+    nonisolated static func rowID(for identity: ProcessIdentity) -> String {
         "proc:\(identity.pid):\(identity.startMicroseconds)"
     }
 
-    static func identity(fromRowID id: String) -> ProcessIdentity? {
+    nonisolated static func identity(fromRowID id: String) -> ProcessIdentity? {
         let parts = id.split(separator: ":")
         guard parts.count == 3, parts[0] == "proc", let pid = Int32(parts[1]), let start = UInt64(parts[2]) else { return nil }
         return ProcessIdentity(pid: pid, startMicroseconds: start)
