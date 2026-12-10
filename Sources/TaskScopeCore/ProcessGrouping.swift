@@ -67,6 +67,9 @@ public struct ProcessGroup: Sendable, Identifiable {
     public var diskRead: MeasuredSum<Double> { MeasuredSum.sum(members.map(\.diskReadRate)) }
     public var diskWrite: MeasuredSum<Double> { MeasuredSum.sum(members.map(\.diskWriteRate)) }
     public var threads: MeasuredSum<Int> { MeasuredSum.sum(members.map(\.threadCount)) }
+    public var network: MeasuredSum<Double> { MeasuredSum.sum(members.map(\.networkRate)) }
+    public var gpu: MeasuredSum<Double> { MeasuredSum.sum(members.map(\.gpuPercent)) }
+    public var power: MeasuredSum<Double> { MeasuredSum.sum(members.map(\.activity.cpuPowerMilliwatts)) }
 }
 
 public enum ProcessItem: Sendable, Identifiable {
@@ -140,6 +143,27 @@ public enum ProcessItem: Sendable, Identifiable {
         switch self {
         case .group(let g): return g.threads
         case .single(let r): return MeasuredSum(total: r.threadCount, missingCount: 0)
+        }
+    }
+
+    public var network: MeasuredSum<Double> {
+        switch self {
+        case .group(let g): return g.network
+        case .single(let r): return MeasuredSum(total: r.networkRate, missingCount: 0)
+        }
+    }
+
+    public var gpu: MeasuredSum<Double> {
+        switch self {
+        case .group(let g): return g.gpu
+        case .single(let r): return MeasuredSum(total: r.gpuPercent, missingCount: 0)
+        }
+    }
+
+    public var power: MeasuredSum<Double> {
+        switch self {
+        case .group(let g): return g.power
+        case .single(let r): return MeasuredSum(total: r.activity.cpuPowerMilliwatts, missingCount: 0)
         }
     }
 }

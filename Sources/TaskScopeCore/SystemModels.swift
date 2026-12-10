@@ -250,8 +250,10 @@ public struct SystemRawSample: Sendable {
     public var gpus: [GPUDeviceSample]
     public var loadAverage: [Double]?
     public var bootDate: Date?
+    /// 电池；没有电池的 Mac 为 `.unsupported`。
+    public var battery: Measured<BatteryStatus>
 
-    public init(cpuTicks: [CPUTicks], memory: Measured<MemoryStats>, disks: [DiskDeviceCounters], interfaces: [NetworkInterfaceCounters], gpus: [GPUDeviceSample], loadAverage: [Double]?, bootDate: Date?) {
+    public init(cpuTicks: [CPUTicks], memory: Measured<MemoryStats>, disks: [DiskDeviceCounters], interfaces: [NetworkInterfaceCounters], gpus: [GPUDeviceSample], loadAverage: [Double]?, bootDate: Date?, battery: Measured<BatteryStatus> = .unsupported) {
         self.cpuTicks = cpuTicks
         self.memory = memory
         self.disks = disks
@@ -259,6 +261,7 @@ public struct SystemRawSample: Sendable {
         self.gpus = gpus
         self.loadAverage = loadAverage
         self.bootDate = bootDate
+        self.battery = battery
     }
 }
 
@@ -282,6 +285,22 @@ public struct NetworkInterfaceMetrics: Sendable, Identifiable, Equatable {
     public var receiveRate: Measured<Double>
     /// 发送速率，字节/秒。
     public var sendRate: Measured<Double>
+    /// 接收 / 发送包速率，包/秒。
+    public var receivePacketRate: Measured<Double>
+    public var sendPacketRate: Measured<Double>
+
+    public init(counters: NetworkInterfaceCounters, receiveRate: Measured<Double>, sendRate: Measured<Double>, receivePacketRate: Measured<Double> = .pending, sendPacketRate: Measured<Double> = .pending) {
+        self.counters = counters
+        self.receiveRate = receiveRate
+        self.sendRate = sendRate
+        self.receivePacketRate = receivePacketRate
+        self.sendPacketRate = sendPacketRate
+    }
+
+    /// 计入整机合计的接口：系统网络设置里登记的、非回环、非 VPN 隧道（避免重复计算）。
+    public var countsTowardTotal: Bool {
+        counters.isConfigured && counters.kind != .loopback && counters.kind != .vpn
+    }
 }
 
 public struct SystemMetrics: Sendable {
@@ -293,8 +312,10 @@ public struct SystemMetrics: Sendable {
     public var gpus: [GPUDeviceSample]
     public var loadAverage: [Double]?
     public var bootDate: Date?
+    public var battery: Measured<BatteryStatus> = .unsupported
 
-    public init(cpu: Measured<CPUUsage>, perCore: [CPUUsage], memory: Measured<MemoryStats>, disks: [DiskMetrics], interfaces: [NetworkInterfaceMetrics], gpus: [GPUDeviceSample], loadAverage: [Double]?, bootDate: Date?) {
+    public init(cpu: Measured<CPUUsage>, perCore: [CPUUsage], memory: Measured<MemoryStats>, disks: [DiskMetrics], interfaces: [NetworkInterfaceMetrics], gpus: [GPUDeviceSample], loadAverage: [Double]?, bootDate: Date?, battery: Measured<BatteryStatus> = .unsupported) {
+        self.battery = battery
         self.cpu = cpu
         self.perCore = perCore
         self.memory = memory
@@ -313,14 +334,41 @@ public struct SystemMetrics: Sendable {
 
     /// 网络合计只统计系统网络设置里登记的接口，避免隧道（VPN）与物理网卡重复计算。
     public var totalReceiveRate: Measured<Double> {
-        let list = interfaces.filter { $0.counters.isConfigured && $0.counters.kind != .loopback && $0.counters.kind != .vpn }
+        let list = interfaces.filter(\.countsTowardTotal)
         return list.isEmpty ? .pending : MeasuredSum.sum(list.map(\.receiveRate)).total
     }
 
     public var totalSendRate: Measured<Double> {
-        let list = interfaces.filter { $0.counters.isConfigured && $0.counters.kind != .loopback && $0.counters.kind != .vpn }
+        let list = interfaces.filter(\.countsTowardTotal)
         return list.isEmpty ? .pending : MeasuredSum.sum(list.map(\.sendRate)).total
     }
+
+    public var totalReceivePacketRate: Measured<Double> {
+        let list = interfaces.filter(\.countsTowardTotal)
+        return list.isEmpty ? .pending : MeasuredSum.sum(list.map(\.receivePacketRate)).total
+    }
+
+    public var totalSendPacketRate: Measured<Double> {
+        let list = interfaces.filter(\.countsTowardTotal)
+        return list.isEmpty ? .pending : MeasuredSum.sum(list.map(\.sendPacketRate)).total
+    }
+
+    /// 接口计数器的累计值（自接口启动以来）。
+    public var networkTotals: (bytesIn: UInt64, bytesOut: UInt64, packetsIn: UInt64, packetsOut: UInt64) {
+        interfaces.filter(\.countsTowardTotal).reduce((0, 0, 0, 0)) { acc, i in
+            (acc.0 &+ i.counters.bytesIn, acc.1 &+ i.counters.bytesOut, acc.2 &+ i.counters.packetsIn, acc.3 &+ i.counters.packetsOut)
+        }
+    }
+
+    /// 磁盘累计值（自开机或设备连接以来）。
+    public var diskTotals: (bytesRead: UInt64, bytesWritten: UInt64, readOps: UInt64, writeOps: UInt64) {
+        disks.reduce((0, 0, 0, 0)) { acc, d in
+            (acc.0 &+ d.counters.bytesRead, acc.1 &+ d.counters.bytesWritten, acc.2 &+ d.counters.operationsRead, acc.3 &+ d.counters.operationsWritten)
+        }
+    }
+
+    public var totalDiskReadOpsRate: Measured<Double> { MeasuredSum.sum(disks.map(\.readOpsRate)).total }
+    public var totalDiskWriteOpsRate: Measured<Double> { MeasuredSum.sum(disks.map(\.writeOpsRate)).total }
 }
 
 /// 把逐次的整机原始采样转换成速率和使用率。
@@ -380,7 +428,9 @@ public struct SystemMetricsEngine {
             interfaces.append(NetworkInterfaceMetrics(
                 counters: i,
                 receiveRate: r(prev?.bytesIn, i.bytesIn),
-                sendRate: r(prev?.bytesOut, i.bytesOut)
+                sendRate: r(prev?.bytesOut, i.bytesOut),
+                receivePacketRate: r(prev?.packetsIn, i.packetsIn),
+                sendPacketRate: r(prev?.packetsOut, i.packetsOut)
             ))
         }
         previousInterfaces = Dictionary(raw.interfaces.map { ($0.bsdName, $0) }, uniquingKeysWith: { a, _ in a })
@@ -394,7 +444,8 @@ public struct SystemMetricsEngine {
             interfaces: interfaces,
             gpus: raw.gpus,
             loadAverage: raw.loadAverage,
-            bootDate: raw.bootDate
+            bootDate: raw.bootDate,
+            battery: raw.battery
         )
     }
 

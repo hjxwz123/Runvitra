@@ -101,6 +101,11 @@ public struct ProcessMetricsEngine {
         var cpuNanos: UInt64?
         var diskRead: UInt64?
         var diskWrite: UInt64?
+        var idleWakeups: UInt64?
+        var energy: UInt64?
+        var netIn: UInt64?
+        var netOut: UInt64?
+        var gpuTime: UInt64?
     }
 
     private var previous: [ProcessIdentity: Previous] = [:]
@@ -144,11 +149,57 @@ public struct ProcessMetricsEngine {
             let (readRate, readDelta) = Self.rate(current: s.diskReadBytes, previous: prev?.diskRead, interval: interval)
             let (writeRate, writeDelta) = Self.rate(current: s.diskWrittenBytes, previous: prev?.diskWrite, interval: interval)
 
+            let x = s.extras
+            let (wakeRate, _) = Self.rate(current: x.idleWakeups, previous: prev?.idleWakeups, interval: interval)
+            let (energyRate, energyDelta) = Self.rate(current: x.energyNanojoules, previous: prev?.energy, interval: interval)
+            let (netInRate, netInDelta) = Self.rate(current: x.networkBytesIn, previous: prev?.netIn, interval: interval)
+            let (netOutRate, netOutDelta) = Self.rate(current: x.networkBytesOut, previous: prev?.netOut, interval: interval)
+            let (gpuRate, _) = Self.rate(current: x.gpuTimeNanos, previous: prev?.gpuTime, interval: interval)
+            var networkDelta: UInt64?
+            if netInDelta != nil || netOutDelta != nil {
+                networkDelta = (netInDelta ?? 0) &+ (netOutDelta ?? 0)
+            }
+
+            let activity = ProcessActivity(
+                processGroupID: x.processGroupID,
+                idleWakeupsRate: wakeRate,
+                idleWakeupsTotal: x.idleWakeups,
+                interruptWakeupsTotal: x.interruptWakeups,
+                // 纳焦/秒 = 纳瓦；÷ 1e6 得到毫瓦。
+                cpuPowerMilliwatts: energyRate.map { $0 / 1_000_000 },
+                energyTotalJoules: x.energyNanojoules.map { Double($0) / 1_000_000_000 },
+                peakFootprint: x.peakFootprint,
+                virtualSize: x.virtualSize,
+                runningThreads: x.runningThreads,
+                contextSwitches: x.contextSwitches,
+                faults: x.faults,
+                pageins: x.pageins,
+                machMessagesSent: x.machMessagesSent,
+                machMessagesReceived: x.machMessagesReceived,
+                machSyscalls: x.machSyscalls,
+                unixSyscalls: x.unixSyscalls,
+                networkReceiveRate: netInRate,
+                networkSendRate: netOutRate,
+                networkReceivedTotal: x.networkBytesIn,
+                networkSentTotal: x.networkBytesOut,
+                // 纳秒/秒 ÷ 1e9 × 100 = 百分比。
+                gpuPercent: gpuRate.map { min(100, $0 / 10_000_000) },
+                gpuTimeTotal: x.gpuTimeNanos.map { TimeInterval($0) / 1_000_000_000 },
+                sleepAssertions: x.sleepAssertions,
+                hasWindows: x.hasWindows,
+                sandboxed: x.sandboxed
+            )
+
             next[s.identity] = Previous(
                 timestamp: timestamp,
                 cpuNanos: s.cpuTimeNanos.value,
                 diskRead: s.diskReadBytes.value,
-                diskWrite: s.diskWrittenBytes.value
+                diskWrite: s.diskWrittenBytes.value,
+                idleWakeups: x.idleWakeups.value,
+                energy: x.energyNanojoules.value,
+                netIn: x.networkBytesIn.value,
+                netOut: x.networkBytesOut.value,
+                gpuTime: x.gpuTimeNanos.value
             )
 
             records.append(ProcessRecord(
@@ -170,9 +221,12 @@ public struct ProcessMetricsEngine {
                 diskReadTotal: s.diskReadBytes,
                 diskWriteTotal: s.diskWrittenBytes,
                 threadCount: s.threadCount,
+                activity: activity,
                 cpuDeltaNanos: cpuDelta,
                 diskReadDelta: readDelta,
-                diskWriteDelta: writeDelta
+                diskWriteDelta: writeDelta,
+                networkDelta: networkDelta,
+                energyDeltaNanojoules: energyDelta
             ))
         }
         previous = next

@@ -78,6 +78,8 @@ public struct RawProcessSample: Sendable {
     /// 累计磁盘写入字节数。
     public var diskWrittenBytes: Measured<UInt64>
     public var threadCount: Measured<Int>
+    /// 活动监视器风格的扩展指标。
+    public var extras: RawProcessExtras
 
     public init(
         identity: ProcessIdentity,
@@ -93,7 +95,8 @@ public struct RawProcessSample: Sendable {
         residentMemory: Measured<UInt64>,
         diskReadBytes: Measured<UInt64>,
         diskWrittenBytes: Measured<UInt64>,
-        threadCount: Measured<Int>
+        threadCount: Measured<Int>,
+        extras: RawProcessExtras = RawProcessExtras()
     ) {
         self.identity = identity
         self.parentPID = parentPID
@@ -109,6 +112,7 @@ public struct RawProcessSample: Sendable {
         self.diskReadBytes = diskReadBytes
         self.diskWrittenBytes = diskWrittenBytes
         self.threadCount = threadCount
+        self.extras = extras
     }
 }
 
@@ -136,15 +140,19 @@ public struct ProcessRecord: Identifiable, Sendable {
     public var diskReadTotal: Measured<UInt64>
     public var diskWriteTotal: Measured<UInt64>
     public var threadCount: Measured<Int>
-    /// 逐进程网络流量：macOS 没有公开接口，恒为 `.unsupported`。
-    public var networkRate: Measured<Double> { .unsupported }
-    /// 逐进程 GPU 使用率：macOS 没有公开接口，恒为 `.unsupported`。
-    public var gpuPercent: Measured<Double> { .unsupported }
+    /// 活动监视器风格的扩展指标。
+    public var activity: ProcessActivity
+    /// 逐进程网络收发合计速率（来自系统 nettop 工具；不可用时为「不支持」）。
+    public var networkRate: Measured<Double> { activity.networkTotalRate }
+    /// 逐进程 GPU 使用率（GPU 驱动报告的 GPU 时间；不可用时为「不支持」）。
+    public var gpuPercent: Measured<Double> { activity.gpuPercent }
 
     /// 与上一次采样之间的增量，供应用历史记录累加。
     public var cpuDeltaNanos: UInt64?
     public var diskReadDelta: UInt64?
     public var diskWriteDelta: UInt64?
+    public var networkDelta: UInt64?
+    public var energyDeltaNanojoules: UInt64?
 
     public var pid: Int32 { identity.pid }
     public var startDate: Date { identity.startDate }
@@ -168,9 +176,12 @@ public struct ProcessRecord: Identifiable, Sendable {
         diskReadTotal: Measured<UInt64>,
         diskWriteTotal: Measured<UInt64>,
         threadCount: Measured<Int>,
+        activity: ProcessActivity = .unsupported,
         cpuDeltaNanos: UInt64? = nil,
         diskReadDelta: UInt64? = nil,
-        diskWriteDelta: UInt64? = nil
+        diskWriteDelta: UInt64? = nil,
+        networkDelta: UInt64? = nil,
+        energyDeltaNanojoules: UInt64? = nil
     ) {
         self.identity = identity
         self.parentPID = parentPID
@@ -190,9 +201,12 @@ public struct ProcessRecord: Identifiable, Sendable {
         self.diskReadTotal = diskReadTotal
         self.diskWriteTotal = diskWriteTotal
         self.threadCount = threadCount
+        self.activity = activity
         self.cpuDeltaNanos = cpuDeltaNanos
         self.diskReadDelta = diskReadDelta
         self.diskWriteDelta = diskWriteDelta
+        self.networkDelta = networkDelta
+        self.energyDeltaNanojoules = energyDeltaNanojoules
     }
 
     /// 是否有任一核心指标因权限不足而读不到。

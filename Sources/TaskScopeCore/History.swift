@@ -10,13 +10,19 @@ public struct HistoryUsage: Codable, Sendable, Equatable {
     public var peakMemoryBytes: UInt64
     /// 在采样中被观测到运行的累计秒数。
     public var observedSeconds: Double
+    /// 网络收发字节数；nil 表示这段时间没有逐进程网络数据（不支持），不是 0。
+    public var networkBytes: UInt64?
+    /// 内核统计的能耗（纳焦）；nil 表示不支持。
+    public var energyNanojoules: UInt64?
 
-    public init(cpuNanos: UInt64 = 0, diskReadBytes: UInt64 = 0, diskWriteBytes: UInt64 = 0, peakMemoryBytes: UInt64 = 0, observedSeconds: Double = 0) {
+    public init(cpuNanos: UInt64 = 0, diskReadBytes: UInt64 = 0, diskWriteBytes: UInt64 = 0, peakMemoryBytes: UInt64 = 0, observedSeconds: Double = 0, networkBytes: UInt64? = nil, energyNanojoules: UInt64? = nil) {
         self.cpuNanos = cpuNanos
         self.diskReadBytes = diskReadBytes
         self.diskWriteBytes = diskWriteBytes
         self.peakMemoryBytes = peakMemoryBytes
         self.observedSeconds = observedSeconds
+        self.networkBytes = networkBytes
+        self.energyNanojoules = energyNanojoules
     }
 
     public mutating func merge(_ other: HistoryUsage) {
@@ -25,6 +31,17 @@ public struct HistoryUsage: Codable, Sendable, Equatable {
         diskWriteBytes &+= other.diskWriteBytes
         peakMemoryBytes = max(peakMemoryBytes, other.peakMemoryBytes)
         observedSeconds += other.observedSeconds
+        networkBytes = Self.add(networkBytes, other.networkBytes)
+        energyNanojoules = Self.add(energyNanojoules, other.energyNanojoules)
+    }
+
+    static func add(_ a: UInt64?, _ b: UInt64?) -> UInt64? {
+        switch (a, b) {
+        case (nil, nil): return nil
+        case (let x?, nil): return x
+        case (nil, let y?): return y
+        case (let x?, let y?): return x &+ y
+        }
     }
 
     public var isNegligible: Bool {
@@ -289,6 +306,8 @@ public enum HistoryDeltaBuilder {
                 if let d = r.diskReadDelta { usage.diskReadBytes &+= d; any = true }
                 if let d = r.diskWriteDelta { usage.diskWriteBytes &+= d; any = true }
                 if let m = r.memoryFootprint.value { memory &+= m; any = true }
+                if let d = r.networkDelta { usage.networkBytes = (usage.networkBytes ?? 0) &+ d }
+                if let d = r.energyDeltaNanojoules { usage.energyNanojoules = (usage.energyNanojoules ?? 0) &+ d }
             }
             guard any else { return }
             usage.peakMemoryBytes = memory
@@ -298,6 +317,8 @@ public enum HistoryDeltaBuilder {
                 existing.usage.diskReadBytes &+= usage.diskReadBytes
                 existing.usage.diskWriteBytes &+= usage.diskWriteBytes
                 existing.usage.peakMemoryBytes &+= usage.peakMemoryBytes
+                existing.usage.networkBytes = HistoryUsage.add(existing.usage.networkBytes, usage.networkBytes)
+                existing.usage.energyNanojoules = HistoryUsage.add(existing.usage.energyNanojoules, usage.energyNanojoules)
                 result[key] = existing
             } else {
                 result[key] = HistoryDelta(key: key, label: label, usage: usage)

@@ -83,6 +83,11 @@ public struct ProcessSearch: Sendable, Equatable {
 
 public enum ProcessSortKey: String, Sendable, Codable, CaseIterable {
     case name, pid, user, status, cpu, memory, diskRead, diskWrite, disk, threads, startTime, architecture, path, cpuTime
+    // 活动监视器的列
+    case network, networkReceive, networkSend, networkReceivedTotal, networkSentTotal
+    case gpu, gpuTime, idleWakeups, power, energy
+    case realMemory, virtualMemory, peakMemory, diskReadTotal, diskWriteTotal
+    case parentPID, processGroup, nice, preventingSleep, sandbox, windowed, runningThreads
 }
 
 public struct ProcessSort: Sendable, Equatable, Codable {
@@ -121,6 +126,28 @@ public struct ProcessSort: Sendable, Equatable, Codable {
         case .architecture: return Self.compareStrings(a.architecture.label, b.architecture.label, ascending)
         case .path: return Self.compareStrings(a.executablePath ?? "", b.executablePath ?? "", ascending)
         case .cpuTime: return MeasuredOrdering.compare(a.cpuTimeTotal, b.cpuTimeTotal, ascending: ascending)
+        case .network: return MeasuredOrdering.compare(a.networkRate, b.networkRate, ascending: ascending)
+        case .networkReceive: return MeasuredOrdering.compare(a.activity.networkReceiveRate, b.activity.networkReceiveRate, ascending: ascending)
+        case .networkSend: return MeasuredOrdering.compare(a.activity.networkSendRate, b.activity.networkSendRate, ascending: ascending)
+        case .networkReceivedTotal: return MeasuredOrdering.compare(a.activity.networkReceivedTotal, b.activity.networkReceivedTotal, ascending: ascending)
+        case .networkSentTotal: return MeasuredOrdering.compare(a.activity.networkSentTotal, b.activity.networkSentTotal, ascending: ascending)
+        case .gpu: return MeasuredOrdering.compare(a.gpuPercent, b.gpuPercent, ascending: ascending)
+        case .gpuTime: return MeasuredOrdering.compare(a.activity.gpuTimeTotal, b.activity.gpuTimeTotal, ascending: ascending)
+        case .idleWakeups: return MeasuredOrdering.compare(a.activity.idleWakeupsRate, b.activity.idleWakeupsRate, ascending: ascending)
+        case .power: return MeasuredOrdering.compare(a.activity.cpuPowerMilliwatts, b.activity.cpuPowerMilliwatts, ascending: ascending)
+        case .energy: return MeasuredOrdering.compare(a.activity.energyTotalJoules, b.activity.energyTotalJoules, ascending: ascending)
+        case .realMemory: return MeasuredOrdering.compare(a.residentMemory, b.residentMemory, ascending: ascending)
+        case .virtualMemory: return MeasuredOrdering.compare(a.activity.virtualSize, b.activity.virtualSize, ascending: ascending)
+        case .peakMemory: return MeasuredOrdering.compare(a.activity.peakFootprint, b.activity.peakFootprint, ascending: ascending)
+        case .diskReadTotal: return MeasuredOrdering.compare(a.diskReadTotal, b.diskReadTotal, ascending: ascending)
+        case .diskWriteTotal: return MeasuredOrdering.compare(a.diskWriteTotal, b.diskWriteTotal, ascending: ascending)
+        case .parentPID: return Self.compareValues(a.parentPID, b.parentPID, ascending)
+        case .processGroup: return Self.compareValues(a.activity.processGroupID ?? -1, b.activity.processGroupID ?? -1, ascending)
+        case .nice: return Self.compareValues(a.nice ?? Int32.max, b.nice ?? Int32.max, ascending)
+        case .preventingSleep: return MeasuredOrdering.compare(a.activity.preventsSleep.map { $0 ? 1 : 0 }, b.activity.preventsSleep.map { $0 ? 1 : 0 }, ascending: ascending)
+        case .sandbox: return MeasuredOrdering.compare(a.activity.sandboxed.map { $0 ? 1 : 0 }, b.activity.sandboxed.map { $0 ? 1 : 0 }, ascending: ascending)
+        case .windowed: return MeasuredOrdering.compare(a.activity.hasWindows.map { $0 ? 1 : 0 }, b.activity.hasWindows.map { $0 ? 1 : 0 }, ascending: ascending)
+        case .runningThreads: return MeasuredOrdering.compare(a.activity.runningThreads, b.activity.runningThreads, ascending: ascending)
         }
     }
 
@@ -144,7 +171,14 @@ public struct ProcessSort: Sendable, Equatable, Codable {
             let y = Self.sum(b.diskRead.total, b.diskWrite.total)
             return MeasuredOrdering.compare(x, y, ascending: ascending)
         case .threads: return MeasuredOrdering.compare(a.threads.total, b.threads.total, ascending: ascending)
-        case .status, .startTime, .architecture, .path, .cpuTime:
+        case .network: return MeasuredOrdering.compare(a.network.total, b.network.total, ascending: ascending)
+        case .gpu: return MeasuredOrdering.compare(a.gpu.total, b.gpu.total, ascending: ascending)
+        case .power: return MeasuredOrdering.compare(a.power.total, b.power.total, ascending: ascending)
+        case .status, .startTime, .architecture, .path, .cpuTime,
+             .networkReceive, .networkSend, .networkReceivedTotal, .networkSentTotal,
+             .gpuTime, .idleWakeups, .energy, .realMemory, .virtualMemory, .peakMemory,
+             .diskReadTotal, .diskWriteTotal, .parentPID, .processGroup, .nice,
+             .preventingSleep, .sandbox, .windowed, .runningThreads:
             // 组按主进程比较；没有主进程时按第一个成员。
             guard let x = a.records.first, let y = b.records.first else {
                 return Self.compareStrings(a.displayName, b.displayName, ascending)
