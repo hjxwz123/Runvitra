@@ -1,0 +1,254 @@
+import XCTest
+@testable import RunvitraCore
+
+final class ActivityMetricsTests: XCTestCase {
+    func testExtrasBecomeRates() throws {
+        var engine = ProcessMetricsEngine()
+        var a = Fixtures.raw(pid: 10)
+        a.extras = RawProcessExtras(
+            processGroupID: 10,
+            idleWakeups: .value(100),
+            energyNanojoules: .value(1_000_000_000),
+            networkBytesIn: .value(0),
+            networkBytesOut: .value(0),
+            gpuTimeNanos: .value(0),
+            sleepAssertions: .value([])
+        )
+        let first = try XCTUnwrap(engine.ingest([a], timestamp: 0) { _ in "alice" }.first)
+        XCTAssertEqual(first.activity.idleWakeupsRate.status, .pending)
+        XCTAssertEqual(first.activity.cpuPowerMilliwatts.status, .pending)
+        XCTAssertEqual(first.activity.energyTotalJoules.value, 1)
+        XCTAssertEqual(first.activity.preventsSleep.value, false)
+
+        var b = a
+        b.extras.idleWakeups = .value(150)
+        b.extras.energyNanojoules = .value(1_500_000_000) // +0.5 J in 2 s = 250 mW
+        b.extras.networkBytesIn = .value(2000)
+        b.extras.networkBytesOut = .value(1000)
+        b.extras.gpuTimeNanos = .value(500_000_000) // 0.5 s in 2 s = 25%
+        b.extras.sleepAssertions = .value(["PreventUserIdleSystemSleep"])
+        let second = try XCTUnwrap(engine.ingest([b], timestamp: 2) { _ in "alice" }.first)
+        XCTAssertEqual(try XCTUnwrap(second.activity.idleWakeupsRate.value), 25, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(second.activity.cpuPowerMilliwatts.value), 250, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(second.activity.networkReceiveRate.value), 1000, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(second.networkRate.value), 1500, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(second.gpuPercent.value), 25, accuracy: 0.001)
+        XCTAssertEqual(second.networkDelta, 3000)
+        XCTAssertEqual(second.energyDeltaNanojoules, 500_000_000)
+        XCTAssertEqual(second.activity.preventsSleep.value, true)
+        XCTAssertEqual(second.activity.processGroupID, 10)
+    }
+
+    func testUnsupportedExtrasStayUnsupported() throws {
+        var engine = ProcessMetricsEngine()
+        let raw = Fixtures.raw(pid: 3)
+        _ = engine.ingest([raw], timestamp: 0) { _ in "x" }
+        let r = try XCTUnwrap(engine.ingest([raw], timestamp: 1) { _ in "x" }.first)
+        XCTAssertEqual(r.networkRate.status, .unsupported)
+        XCTAssertEqual(r.gpuPercent.status, .unsupported)
+        XCTAssertEqual(r.activity.cpuPowerMilliwatts.status, .unsupported)
+        XCTAssertNil(r.networkDelta)
+    }
+
+    func testDeniedExtrasAreDeniedNotZero() throws {
+        var extras = RawProcessExtras()
+        extras.markCounters(.denied)
+        extras.markTaskInfo(.denied)
+        var raw = Fixtures.raw(pid: 4, uid: 0, cpu: .denied, memory: .denied)
+        raw.extras = extras
+        var engine = ProcessMetricsEngine()
+        _ = engine.ingest([raw], timestamp: 0) { _ in "root" }
+        let r = try XCTUnwrap(engine.ingest([raw], timestamp: 1) { _ in "root" }.first)
+        XCTAssertEqual(r.activity.idleWakeupsRate.status, .denied)
+        XCTAssertEqual(r.activity.contextSwitches.status, .denied)
+        XCTAssertEqual(r.activity.virtualSize.status, .denied)
+    }
+
+    func testHistoryCollectsNetworkAndEnergyOnlyWhenMeasured() {
+        var withNet = Fixtures.record(pid: 1, cpuDelta: 10)
+        withNet.networkDelta = 500
+        withNet.energyDeltaNanojoules = 7
+        let without = Fixtures.record(pid: 2, cpuDelta: 10)
+        let sections = [ProcessSection(category: .background, items: [.single(withNet), .single(without)])]
+        let deltas = HistoryDeltaBuilder.deltas(from: sections, interval: 1)
+        let byName = Dictionary(uniqueKeysWithValues: deltas.map { ($0.label.displayName, $0.usage) })
+        XCTAssertEqual(byName["proc1"]?.networkBytes, 500)
+        XCTAssertEqual(byName["proc1"]?.energyNanojoules, 7)
+        XCTAssertNil(byName["proc2"]?.networkBytes)
+
+        var u = HistoryUsage()
+        u.merge(HistoryUsage(networkBytes: 5))
+        u.merge(HistoryUsage())
+        XCTAssertEqual(u.networkBytes, 5)
+    }
+
+    func testHistoryDecodesOldFilesWithoutNetwork() throws {
+        let json = #"{"cpuNanos":1,"diskReadBytes":2,"diskWriteBytes":3,"peakMemoryBytes":4,"observedSeconds":5}"#
+        let usage = try JSONDecoder().decode(HistoryUsage.self, from: Data(json.utf8))
+        XCTAssertEqual(usage.cpuNanos, 1)
+        XCTAssertNil(usage.networkBytes)
+    }
+
+    func testNewSortKeys() {
+        var a = Fixtures.record(pid: 1)
+        var b = Fixtures.record(pid: 2)
+        a.activity.networkReceiveRate = .value(10)
+        a.activity.networkSendRate = .value(0)
+        b.activity.networkReceiveRate = .denied
+        b.activity.networkSendRate = .denied
+        let sort = ProcessSort(key: .network, ascending: true)
+        XCTAssertTrue(sort.areInIncreasingOrder(a, b), "measured values sort before statuses")
+        a.activity.idleWakeupsRate = .value(1)
+        b.activity.idleWakeupsRate = .value(5)
+        XCTAssertTrue(ProcessSort(key: .idleWakeups, ascending: false).areInIncreasingOrder(b, a))
+        for key in ProcessSortKey.allCases {
+            _ = ProcessSort(key: key, ascending: true).compare(a, b)
+            _ = ProcessSort(key: key, ascending: true).compare(ProcessItem.single(a), ProcessItem.single(b))
+        }
+    }
+}
+
+final class ViewFilterTreeTests: XCTestCase {
+    func testFilters() {
+        var mine = Fixtures.record(pid: 10, uid: 501, user: "alice", cpu: .value(3))
+        mine.activity.hasWindows = .value(true)
+        let root = Fixtures.record(pid: 11, uid: 0, user: "root", cpu: .denied)
+        let service = Fixtures.record(pid: 12, uid: 88, user: "_windowserver", cpu: .value(0))
+        let bob = Fixtures.record(pid: 13, uid: 502, user: "bob", cpu: .value(0))
+        let all = [mine, root, service, bob]
+        func names(_ f: ProcessViewFilter, selected: Set<ProcessIdentity> = []) -> [Int32] {
+            all.filter { f.includes($0, currentUID: 501, selected: selected) }.map(\.pid)
+        }
+        XCTAssertEqual(names(.all), [10, 11, 12, 13])
+        XCTAssertEqual(names(.mine), [10])
+        XCTAssertEqual(names(.system), [11, 12])
+        XCTAssertEqual(names(.otherUsers), [13])
+        XCTAssertEqual(names(.active), [10])
+        XCTAssertEqual(names(.inactive), [12, 13], "denied CPU is in neither active nor inactive")
+        XCTAssertEqual(ProcessViewFilter.active.undecidableCount(all), 1)
+        XCTAssertEqual(names(.windowed), [10])
+        XCTAssertEqual(names(.selected, selected: [bob.identity]), [13])
+    }
+
+    func testTreeBuildsByParentAndHandlesPIDReuse() {
+        let launchd = Fixtures.record(pid: 1, start: 100, ppid: 0, name: "launchd")
+        let app = Fixtures.record(pid: 50, start: 200, ppid: 1, name: "App")
+        let helper = Fixtures.record(pid: 60, start: 300, ppid: 50, name: "Helper")
+        // 父 PID 70 指向一个比自己晚启动的进程：PID 已被复用，不能挂在它下面。
+        let orphan = Fixtures.record(pid: 80, start: 400, ppid: 70, name: "Orphan")
+        let reused = Fixtures.record(pid: 70, start: 500, ppid: 1, name: "Reused")
+        let tree = ProcessTree.build([helper, orphan, app, launchd, reused], sort: ProcessSort(key: .pid, ascending: true))
+        XCTAssertEqual(tree.map(\.record.pid), [1, 80])
+        XCTAssertEqual(tree[0].children.map(\.record.pid), [50, 70])
+        XCTAssertEqual(tree[0].children[0].children.map(\.record.pid), [60])
+        XCTAssertEqual(ProcessTree.flatten(tree).count, 5)
+    }
+
+    func testTreeKeepsAncestorsOfMatches() {
+        let launchd = Fixtures.record(pid: 1, start: 100, ppid: 0, name: "launchd")
+        let app = Fixtures.record(pid: 50, start: 200, ppid: 1, name: "App")
+        let helper = Fixtures.record(pid: 60, start: 300, ppid: 50, name: "Needle")
+        let other = Fixtures.record(pid: 61, start: 300, ppid: 1, name: "Other")
+        let tree = ProcessTree.build([launchd, app, helper, other], sort: .default) { $0.name == "Needle" }
+        let flat = ProcessTree.flatten(tree)
+        XCTAssertEqual(flat.map(\.record.pid), [1, 50, 60])
+        XCTAssertEqual(flat.map(\.isContextOnly), [true, true, false])
+    }
+
+    func testTreeSelfParentIsRoot() {
+        let kernel = Fixtures.record(pid: 0, start: 0, ppid: 0, name: "kernel_task")
+        XCTAssertEqual(ProcessTree.build([kernel], sort: .default).count, 1)
+    }
+}
+
+final class NettopTests: XCTestCase {
+    func testParsesCSV() throws {
+        let text = """
+        time,,interface,state,bytes_in,bytes_out,rx_dupe,rx_ooo,re-tx,rtt_avg,rcvsize,tx_win,tc_class,tc_mgt,cc_algo,P,C,R,W,arch,
+        12:00:00.000001,launchd.1,,,0,0,0,0,0,,0,0,,,,,,,,,
+        12:00:00.000002,Google Chrome He.4321,,,12345,678,0,0,0,,0,0,,,,,,,,,
+        12:00:00.000003,mDNSResponder.250,,,99,11,0,0,0,,0,0,,,,,,,,,
+        """
+        let parsed = try XCTUnwrap(NettopParser.parse(text))
+        XCTAssertEqual(parsed[4321], .init(bytesIn: 12345, bytesOut: 678))
+        XCTAssertEqual(parsed[250], .init(bytesIn: 99, bytesOut: 11))
+        XCTAssertEqual(parsed[1], .init(bytesIn: 0, bytesOut: 0))
+    }
+
+    func testOnlyLastSampleIsKept() throws {
+        let text = """
+        time,,bytes_in,bytes_out,
+        12:00:00,a.1,10,10,
+        time,,bytes_in,bytes_out,
+        12:00:01,a.1,20,30,
+        """
+        XCTAssertEqual(try XCTUnwrap(NettopParser.parse(text))[1], .init(bytesIn: 20, bytesOut: 30))
+    }
+
+    func testRejectsUnknownFormat() {
+        XCTAssertNil(NettopParser.parse("nettop: error\n"))
+        XCTAssertNil(NettopParser.parse(""))
+        XCTAssertEqual(NettopParser.parse("time,,bytes_in,bytes_out,\n")?.count, 0)
+    }
+
+    func testPIDField() {
+        XCTAssertEqual(NettopParser.pid(fromProcessField: "com.apple.WebKit.Networking.987"), 987)
+        XCTAssertNil(NettopParser.pid(fromProcessField: "noPid"))
+        XCTAssertNil(NettopParser.pid(fromProcessField: "trailing."))
+    }
+
+    func testMonotonicAccumulator() {
+        var acc = MonotonicCounterAccumulator<Int32>()
+        XCTAssertEqual(acc.update([1: 100]), [1: 0], "first sight is the baseline")
+        XCTAssertEqual(acc.update([1: 150]), [1: 50])
+        XCTAssertEqual(acc.update([1: 20]), [1: 50], "a closed connection lowers the raw value; nothing is added")
+        XCTAssertEqual(acc.update([1: 30]), [1: 60])
+        XCTAssertEqual(acc.update([:]), [1: 60], "keeps totals when connections disappear")
+        XCTAssertEqual(acc.update([1: 5]), [1: 65], "after disappearing, the baseline is 0")
+        acc.retain([])
+        XCTAssertTrue(acc.values.isEmpty)
+    }
+}
+
+final class BatteryAndSignalTests: XCTestCase {
+    func testBatteryFromDescription() throws {
+        let d: [String: Any] = [
+            "Type": "InternalBattery", "Name": "InternalBattery-0", "Is Present": true,
+            "Current Capacity": 80, "Max Capacity": 100, "Is Charging": false,
+            "Power Source State": "Battery Power", "Time to Empty": 125, "BatteryHealth": "Good",
+        ]
+        let b = try XCTUnwrap(BatteryStatus.from(description: d))
+        XCTAssertEqual(b.chargePercent, 80)
+        XCTAssertEqual(b.powerSource, .battery)
+        XCTAssertEqual(b.timeRemaining.value, 125 * 60)
+        XCTAssertEqual(b.stateTitle, "正在使用电池")
+
+        var calculating = d
+        calculating["Time to Empty"] = -1
+        XCTAssertEqual(BatteryStatus.from(description: calculating)?.timeRemaining.status, .pending)
+
+        XCTAssertNil(BatteryStatus.from(description: ["Type": "UPS"]))
+        XCTAssertNil(BatteryStatus.from(description: ["Type": "InternalBattery", "Is Present": false]))
+    }
+
+    func testSignals() {
+        XCTAssertEqual(ProcessSignal.allCases.count, ProcessSignal.menuOrder.count)
+        XCTAssertFalse(ProcessSignal.resume.isDestructive)
+        XCTAssertTrue(ProcessSignal.stop.isDestructive)
+        XCTAssertEqual(Set(ProcessSignal.allCases.map(\.name)).count, ProcessSignal.allCases.count)
+    }
+
+    func testSystemTotals() {
+        let i = NetworkInterfaceCounters(bsdName: "en0", displayName: "Wi-Fi", kind: .wifi, bytesIn: 10, bytesOut: 20, packetsIn: 1, packetsOut: 2, linkSpeedBitsPerSecond: nil, isUp: true, isConfigured: true, addresses: [])
+        let lo = NetworkInterfaceCounters(bsdName: "lo0", displayName: nil, kind: .loopback, bytesIn: 1000, bytesOut: 1000, packetsIn: 9, packetsOut: 9, linkSpeedBitsPerSecond: nil, isUp: true, isConfigured: true, addresses: [])
+        var engine = SystemMetricsEngine()
+        let raw = SystemRawSample(cpuTicks: [], memory: .unavailable, disks: [], interfaces: [i, lo], gpus: [], loadAverage: nil, bootDate: nil)
+        _ = engine.ingest(raw, timestamp: 0)
+        var raw2 = raw
+        raw2.interfaces[0].packetsIn = 11
+        let m = engine.ingest(raw2, timestamp: 1)
+        XCTAssertEqual(m.totalReceivePacketRate.value, 10)
+        XCTAssertEqual(m.networkTotals.packetsIn, 11)
+        XCTAssertEqual(m.networkTotals.bytesIn, 10, "loopback is excluded")
+    }
+}

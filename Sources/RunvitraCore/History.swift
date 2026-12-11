@@ -1,0 +1,427 @@
+import Foundation
+
+/// 一个时间桶内某个应用（或进程）的资源用量累计。
+public struct HistoryUsage: Codable, Sendable, Equatable {
+    /// CPU 时间，纳秒。
+    public var cpuNanos: UInt64
+    public var diskReadBytes: UInt64
+    public var diskWriteBytes: UInt64
+    /// 该桶内观测到的最大内存占用。
+    public var peakMemoryBytes: UInt64
+    /// 在采样中被观测到运行的累计秒数。
+    public var observedSeconds: Double
+    /// 网络收发字节数；nil 表示这段时间没有逐进程网络数据（不支持），不是 0。
+    public var networkBytes: UInt64?
+    /// 内核统计的能耗（纳焦）；nil 表示不支持。
+    public var energyNanojoules: UInt64?
+
+    public init(cpuNanos: UInt64 = 0, diskReadBytes: UInt64 = 0, diskWriteBytes: UInt64 = 0, peakMemoryBytes: UInt64 = 0, observedSeconds: Double = 0, networkBytes: UInt64? = nil, energyNanojoules: UInt64? = nil) {
+        self.cpuNanos = cpuNanos
+        self.diskReadBytes = diskReadBytes
+        self.diskWriteBytes = diskWriteBytes
+        self.peakMemoryBytes = peakMemoryBytes
+        self.observedSeconds = observedSeconds
+        self.networkBytes = networkBytes
+        self.energyNanojoules = energyNanojoules
+    }
+
+    public mutating func merge(_ other: HistoryUsage) {
+        cpuNanos &+= other.cpuNanos
+        diskReadBytes &+= other.diskReadBytes
+        diskWriteBytes &+= other.diskWriteBytes
+        peakMemoryBytes = max(peakMemoryBytes, other.peakMemoryBytes)
+        observedSeconds += other.observedSeconds
+        networkBytes = Self.add(networkBytes, other.networkBytes)
+        energyNanojoules = Self.add(energyNanojoules, other.energyNanojoules)
+    }
+
+    static func add(_ a: UInt64?, _ b: UInt64?) -> UInt64? {
+        switch (a, b) {
+        case (nil, nil): return nil
+        case (let x?, nil): return x
+        case (nil, let y?): return y
+        case (let x?, let y?): return x &+ y
+        }
+    }
+
+    public var isNegligible: Bool {
+        cpuNanos < 50_000_000 && diskReadBytes < 1_048_576 && diskWriteBytes < 1_048_576
+    }
+
+    public var cpuSeconds: Double { Double(cpuNanos) / 1_000_000_000 }
+}
+
+public struct HistoryLabel: Codable, Sendable, Equatable {
+    public var displayName: String
+    public var isApp: Bool
+    /// 用于显示图标的路径（应用包或可执行文件）。
+    public var iconPath: String?
+
+    public init(displayName: String, isApp: Bool, iconPath: String?) {
+        self.displayName = displayName
+        self.isApp = isApp
+        self.iconPath = iconPath
+    }
+}
+
+public enum HistoryGranularity: String, Codable, Sendable {
+    case hour, day
+
+    public var seconds: TimeInterval { self == .hour ? 3600 : 86400 }
+}
+
+public struct HistoryBucket: Codable, Sendable, Equatable {
+    public var start: Date
+    public var granularity: HistoryGranularity
+    public var usage: [String: HistoryUsage]
+
+    public init(start: Date, granularity: HistoryGranularity, usage: [String: HistoryUsage] = [:]) {
+        self.start = start
+        self.granularity = granularity
+        self.usage = usage
+    }
+
+    public var end: Date { start.addingTimeInterval(granularity.seconds) }
+}
+
+/// Runvitra 实际在采集的时间段。
+public struct CoverageInterval: Codable, Sendable, Equatable {
+    public var start: Date
+    public var end: Date
+
+    public init(start: Date, end: Date) {
+        self.start = start
+        self.end = end
+    }
+
+    public var duration: TimeInterval { max(0, end.timeIntervalSince(start)) }
+}
+
+/// 一次采样中某个键的增量。
+public struct HistoryDelta: Sendable, Equatable {
+    public var key: String
+    public var label: HistoryLabel
+    public var usage: HistoryUsage
+
+    public init(key: String, label: HistoryLabel, usage: HistoryUsage) {
+        self.key = key
+        self.label = label
+        self.usage = usage
+    }
+}
+
+public struct HistoryRow: Sendable, Equatable, Identifiable {
+    public var id: String { key }
+    public var key: String
+    public var label: HistoryLabel
+    public var usage: HistoryUsage
+}
+
+public enum HistoryRange: String, CaseIterable, Sendable, Codable {
+    case lastHour, last24Hours, last7Days, last30Days
+
+    public var title: String {
+        switch self {
+        case .lastHour: return "最近 1 小时"
+        case .last24Hours: return "最近 24 小时"
+        case .last7Days: return "最近 7 天"
+        case .last30Days: return "最近 30 天"
+        }
+    }
+
+    public var duration: TimeInterval {
+        switch self {
+        case .lastHour: return 3600
+        case .last24Hours: return 86400
+        case .last7Days: return 7 * 86400
+        case .last30Days: return 30 * 86400
+        }
+    }
+}
+
+/// 应用历史记录数据库（本地 JSON）。
+///
+/// 时间桶：最近 48 小时按小时，更早的合并成按天，超过保留期的删除。
+/// 同时记录 Runvitra 实际采集的时间段，界面据此说明数据覆盖范围。
+public struct HistoryDatabase: Codable, Sendable, Equatable {
+    public static let currentVersion = 1
+
+    public var version: Int
+    public var createdAt: Date
+    public var buckets: [HistoryBucket]
+    public var labels: [String: HistoryLabel]
+    public var coverage: [CoverageInterval]
+    /// 最近见过的应用（「过去 12 小时内的应用」）。旧版本文件没有这个字段，解码为 nil。
+    public var recentApps: [String: RecentAppRecord]?
+
+    public init(createdAt: Date) {
+        self.version = Self.currentVersion
+        self.createdAt = createdAt
+        self.buckets = []
+        self.labels = [:]
+        self.coverage = []
+        self.recentApps = [:]
+    }
+
+    /// 按小时对齐（UTC）。用 UTC 避免夏令时导致桶重叠。
+    public static func hourStart(_ date: Date) -> Date {
+        let t = floor(date.timeIntervalSince1970 / 3600) * 3600
+        return Date(timeIntervalSince1970: t)
+    }
+
+    public static func dayStart(_ date: Date) -> Date {
+        let t = floor(date.timeIntervalSince1970 / 86400) * 86400
+        return Date(timeIntervalSince1970: t)
+    }
+
+    /// 记录一次采样的增量。
+    /// - Parameters:
+    ///   - interval: 本次采样与上一次之间的秒数，用于延长覆盖时间段。
+    public mutating func record(_ deltas: [HistoryDelta], at date: Date, interval: TimeInterval) {
+        let start = Self.hourStart(date)
+        let index: Int
+        if let last = buckets.indices.last, buckets[last].start == start, buckets[last].granularity == .hour {
+            index = last
+        } else if let found = buckets.lastIndex(where: { $0.start == start && $0.granularity == .hour }) {
+            index = found
+        } else {
+            buckets.append(HistoryBucket(start: start, granularity: .hour))
+            buckets.sort { $0.start < $1.start }
+            index = buckets.firstIndex(where: { $0.start == start && $0.granularity == .hour })!
+        }
+        for d in deltas {
+            buckets[index].usage[d.key, default: HistoryUsage()].merge(d.usage)
+            labels[d.key] = d.label
+        }
+        extendCoverage(to: date, interval: interval)
+    }
+
+    /// 延长覆盖时间段。与上一段的间隙不超过 2 倍采样间隔（且不超过 30 秒）时视为连续。
+    public mutating func extendCoverage(to date: Date, interval: TimeInterval) {
+        let tolerance = min(30, max(2, interval * 2))
+        if var last = coverage.last, date.timeIntervalSince(last.end) <= tolerance, date >= last.start {
+            last.end = max(last.end, date)
+            coverage[coverage.count - 1] = last
+        } else {
+            let begin = date.addingTimeInterval(-min(interval, tolerance))
+            coverage.append(CoverageInterval(start: begin, end: date))
+        }
+    }
+
+    /// 合并旧桶、删除过期数据和可以忽略的条目。
+    public mutating func compact(now: Date, retentionDays: Int) {
+        let retentionStart = now.addingTimeInterval(-Double(max(1, retentionDays)) * 86400)
+        let hourlyCutoff = Self.hourStart(now.addingTimeInterval(-48 * 3600))
+
+        var daily: [Date: HistoryBucket] = [:]
+        var kept: [HistoryBucket] = []
+        for bucket in buckets {
+            if bucket.end <= retentionStart { continue }
+            if bucket.granularity == .hour && bucket.start < hourlyCutoff {
+                let day = Self.dayStart(bucket.start)
+                var target = daily[day] ?? HistoryBucket(start: day, granularity: .day)
+                for (k, u) in bucket.usage { target.usage[k, default: HistoryUsage()].merge(u) }
+                daily[day] = target
+            } else if bucket.granularity == .day {
+                var target = daily[bucket.start] ?? HistoryBucket(start: bucket.start, granularity: .day)
+                for (k, u) in bucket.usage { target.usage[k, default: HistoryUsage()].merge(u) }
+                daily[bucket.start] = target
+            } else {
+                kept.append(bucket)
+            }
+        }
+        var all = Array(daily.values) + kept
+        // 按天的桶里去掉可以忽略的条目，控制文件大小。
+        for i in all.indices where all[i].granularity == .day {
+            all[i].usage = all[i].usage.filter { !$0.value.isNegligible || labels[$0.key]?.isApp == true }
+        }
+        all.sort { $0.start < $1.start }
+        buckets = all
+
+        coverage = coverage.filter { $0.end > retentionStart }
+        coverage.sort { $0.start < $1.start }
+        var merged: [CoverageInterval] = []
+        for c in coverage {
+            if var last = merged.last, c.start <= last.end {
+                last.end = max(last.end, c.end)
+                merged[merged.count - 1] = last
+            } else {
+                merged.append(c)
+            }
+        }
+        coverage = merged
+
+        let usedKeys = Set(buckets.flatMap { $0.usage.keys })
+        labels = labels.filter { usedKeys.contains($0.key) }
+    }
+
+    /// 汇总某个时间范围内的用量。部分落在范围内的桶整桶计入（小时桶误差最多 1 小时，天桶最多 1 天）。
+    public func summary(range: HistoryRange, now: Date, appsOnly: Bool) -> [HistoryRow] {
+        let from = now.addingTimeInterval(-range.duration)
+        var totals: [String: HistoryUsage] = [:]
+        for bucket in buckets where bucket.end > from && bucket.start <= now {
+            for (k, u) in bucket.usage {
+                totals[k, default: HistoryUsage()].merge(u)
+            }
+        }
+        return totals.compactMap { key, usage in
+            let label = labels[key] ?? HistoryLabel(displayName: key, isApp: false, iconPath: nil)
+            if appsOnly && !label.isApp { return nil }
+            return HistoryRow(key: key, label: label, usage: usage)
+        }
+        .sorted { $0.usage.cpuNanos > $1.usage.cpuNanos }
+    }
+
+    /// 某个时间范围内 Runvitra 实际采集了多少秒。
+    public func coveredSeconds(range: HistoryRange, now: Date) -> TimeInterval {
+        let from = now.addingTimeInterval(-range.duration)
+        return coverage.reduce(0) { acc, c in
+            let s = max(c.start, from)
+            let e = min(c.end, now)
+            return acc + max(0, e.timeIntervalSince(s))
+        }
+    }
+
+    /// 最早的采集时间。
+    public var firstCoverageDate: Date? { coverage.first?.start }
+
+    /// 范围内最早的数据桶是否比范围起点更晚（说明该范围内有一部分时间没有数据）。
+    public func earliestBucketStart(in range: HistoryRange, now: Date) -> Date? {
+        let from = now.addingTimeInterval(-range.duration)
+        return buckets.first(where: { $0.end > from })?.start
+    }
+
+    public mutating func clear(now: Date) {
+        self = HistoryDatabase(createdAt: now)
+    }
+
+    // MARK: 过去 12 小时内的应用
+
+    /// 「过去 12 小时内的应用」的时间窗口。
+    public static let recentAppsWindow: TimeInterval = 12 * 3600
+
+    /// 记下本轮采样时正在运行的普通应用（有程序坞图标的应用），并删除窗口之外的记录。
+    public mutating func observeApps(_ apps: [AppDescriptor], at date: Date) {
+        var map = recentApps ?? [:]
+        for app in apps where app.isRegular {
+            let key = app.historyKey
+            if var r = map[key] {
+                if r.lastPID != app.pid { r.launches += 1 }
+                r.name = app.name
+                r.bundlePath = app.bundlePath ?? r.bundlePath
+                r.lastPID = app.pid
+                r.lastSeen = max(r.lastSeen, date)
+                map[key] = r
+            } else {
+                map[key] = RecentAppRecord(
+                    key: key, name: app.name, bundleIdentifier: app.bundleIdentifier, bundlePath: app.bundlePath,
+                    firstSeen: date, lastSeen: date, lastPID: app.pid, launches: 1
+                )
+            }
+        }
+        let cutoff = date.addingTimeInterval(-Self.recentAppsWindow)
+        map = map.filter { $0.value.lastSeen >= cutoff }
+        recentApps = map
+    }
+
+    /// 过去 12 小时内见过的应用，最近运行的在前。
+    public func recentApps(now: Date) -> [RecentAppRecord] {
+        let cutoff = now.addingTimeInterval(-Self.recentAppsWindow)
+        return (recentApps ?? [:]).values
+            .filter { $0.lastSeen >= cutoff }
+            .sorted { ($0.lastSeen, $0.name) > ($1.lastSeen, $1.name) }
+    }
+
+    /// 最近 `duration` 秒内 Runvitra 实际采集了多少秒。
+    public func coveredSeconds(last duration: TimeInterval, now: Date) -> TimeInterval {
+        let from = now.addingTimeInterval(-duration)
+        return coverage.reduce(0) { acc, c in
+            acc + max(0, min(c.end, now).timeIntervalSince(max(c.start, from)))
+        }
+    }
+
+    /// 最近 `duration` 秒内各条目的用量合计（与 `summary` 一样，部分落在范围内的桶整桶计入）。
+    public func usage(last duration: TimeInterval, now: Date) -> [String: HistoryUsage] {
+        let from = now.addingTimeInterval(-duration)
+        var totals: [String: HistoryUsage] = [:]
+        for bucket in buckets where bucket.end > from && bucket.start <= now {
+            for (k, u) in bucket.usage { totals[k, default: HistoryUsage()].merge(u) }
+        }
+        return totals
+    }
+}
+
+/// Runvitra 在运行期间见过的一个应用。
+public struct RecentAppRecord: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { key }
+    /// 与应用历史记录相同的键（Bundle ID 或包路径）。
+    public var key: String
+    public var name: String
+    public var bundleIdentifier: String?
+    public var bundlePath: String?
+    /// 窗口内第一次 / 最后一次见到它在运行。
+    public var firstSeen: Date
+    public var lastSeen: Date
+    public var lastPID: Int32
+    /// Runvitra 看到的启动次数（PID 变化一次算一次）。
+    public var launches: Int
+
+    public init(key: String, name: String, bundleIdentifier: String?, bundlePath: String?, firstSeen: Date, lastSeen: Date, lastPID: Int32, launches: Int) {
+        self.key = key
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
+        self.bundlePath = bundlePath
+        self.firstSeen = firstSeen
+        self.lastSeen = lastSeen
+        self.lastPID = lastPID
+        self.launches = launches
+    }
+}
+
+/// 从分组后的进程生成历史增量：应用按组合计，其余进程按可执行文件路径（或名称）合计。
+public enum HistoryDeltaBuilder {
+    public static func deltas(from sections: [ProcessSection], interval: TimeInterval) -> [HistoryDelta] {
+        var result: [String: HistoryDelta] = [:]
+        func add(key: String, label: HistoryLabel, records: [ProcessRecord]) {
+            var usage = HistoryUsage()
+            var memory: UInt64 = 0
+            var any = false
+            for r in records {
+                if let d = r.cpuDeltaNanos { usage.cpuNanos &+= d; any = true }
+                if let d = r.diskReadDelta { usage.diskReadBytes &+= d; any = true }
+                if let d = r.diskWriteDelta { usage.diskWriteBytes &+= d; any = true }
+                if let m = r.memoryFootprint.value { memory &+= m; any = true }
+                if let d = r.networkDelta { usage.networkBytes = (usage.networkBytes ?? 0) &+ d }
+                if let d = r.energyDeltaNanojoules { usage.energyNanojoules = (usage.energyNanojoules ?? 0) &+ d }
+            }
+            guard any else { return }
+            usage.peakMemoryBytes = memory
+            usage.observedSeconds = interval
+            if var existing = result[key] {
+                existing.usage.cpuNanos &+= usage.cpuNanos
+                existing.usage.diskReadBytes &+= usage.diskReadBytes
+                existing.usage.diskWriteBytes &+= usage.diskWriteBytes
+                existing.usage.peakMemoryBytes &+= usage.peakMemoryBytes
+                existing.usage.networkBytes = HistoryUsage.add(existing.usage.networkBytes, usage.networkBytes)
+                existing.usage.energyNanojoules = HistoryUsage.add(existing.usage.energyNanojoules, usage.energyNanojoules)
+                result[key] = existing
+            } else {
+                result[key] = HistoryDelta(key: key, label: label, usage: usage)
+            }
+        }
+        for section in sections {
+            for item in section.items {
+                switch item {
+                case .group(let g):
+                    add(key: g.app.historyKey,
+                        label: HistoryLabel(displayName: g.app.name, isApp: true, iconPath: g.app.bundlePath ?? g.app.executablePath),
+                        records: g.members)
+                case .single(let r):
+                    let key = r.executablePath.map { "path:" + $0 } ?? "name:" + r.name
+                    add(key: key, label: HistoryLabel(displayName: r.name, isApp: false, iconPath: r.executablePath), records: [r])
+                }
+            }
+        }
+        return Array(result.values)
+    }
+}

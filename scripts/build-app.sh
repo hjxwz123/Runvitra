@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 macOS 上把 SwiftPM 可执行目标打包成 TaskScope.app。
+# 在 macOS 上把 SwiftPM 可执行目标打包成 Runvitra.app。
 #
 # 用法：
 #   ./scripts/build-app.sh                 # 通用二进制（arm64 + x86_64），release
@@ -19,7 +19,7 @@ fi
 CONFIG="${CONFIG:-release}"
 VERSION="${VERSION:-0.1.0}"
 BUILD="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
-BUNDLE_ID="${BUNDLE_ID:-com.taskscope.TaskScope}"
+BUNDLE_ID="${BUNDLE_ID:-com.runvitra.Runvitra}"
 ARCHS="${ARCHS:-arm64 x86_64}"
 OUT="${OUT:-build}"
 IDENTITY="${CODESIGN_IDENTITY:--}"
@@ -28,14 +28,14 @@ arch_flags=()
 for a in $ARCHS; do arch_flags+=(--arch "$a"); done
 
 echo "==> swift build ($CONFIG, $ARCHS)"
-swift build -c "$CONFIG" --product TaskScope "${arch_flags[@]}"
+swift build -c "$CONFIG" --product Runvitra "${arch_flags[@]}"
 BIN_DIR="$(swift build -c "$CONFIG" "${arch_flags[@]}" --show-bin-path)"
 
-APP="$OUT/TaskScope.app"
+APP="$OUT/Runvitra.app"
 echo "==> assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_DIR/TaskScope" "$APP/Contents/MacOS/TaskScope"
+cp "$BIN_DIR/Runvitra" "$APP/Contents/MacOS/Runvitra"
 sed -e "s/__VERSION__/$VERSION/g" \
     -e "s/__BUILD__/$BUILD/g" \
     -e "s/__BUNDLE_ID__/$BUNDLE_ID/g" \
@@ -58,6 +58,6 @@ fi
 echo "==> codesign ($IDENTITY)"
 codesign --force --deep --sign "$IDENTITY" --timestamp=none "$APP"
 codesign --verify --verbose=2 "$APP"
-lipo -info "$APP/Contents/MacOS/TaskScope"
+lipo -info "$APP/Contents/MacOS/Runvitra"
 
 echo "==> done: $APP"

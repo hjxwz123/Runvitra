@@ -1,0 +1,255 @@
+import Foundation
+
+// 系统自带工具的输出解析和命令构造：
+// - top：setuid root 且带 com.apple.system-task-ports.read 权利，普通用户运行也能读到
+//   所有进程的 CPU、内存、被压缩内存、Mach 端口数、线程数和 POWER。
+// - spindump / sysdiagnose：必须以 root 运行，由用户在系统授权对话框里输入管理员密码后执行。
+
+// MARK: - top
+
+/// top 报告的单个进程数据。读不到或格式不符的字段为 nil。
+public struct TopProcessStats: Sendable, Equatable {
+    /// %CPU，单个核心 = 100%（与活动监视器相同）。
+    public var cpuPercent: Double?
+    /// 累计 CPU 时间（TIME 列）。
+    public var cpuTimeSeconds: Double?
+    /// MEM：进程的物理内存占用（footprint）。
+    public var memoryBytes: UInt64?
+    /// CMPRS：被压缩的内存。
+    public var compressedBytes: UInt64?
+    /// #PORTS：Mach 端口数。
+    public var ports: Int?
+    /// #TH：线程数。
+    public var threads: Int?
+    /// POWER：top 计算的能耗分数。
+    public var power: Double?
+    /// PURG：可清除的内存。
+    public var purgeableBytes: UInt64?
+
+    public init(cpuPercent: Double? = nil, cpuTimeSeconds: Double? = nil, memoryBytes: UInt64? = nil,
+                compressedBytes: UInt64? = nil, ports: Int? = nil, threads: Int? = nil, power: Double? = nil,
+                purgeableBytes: UInt64? = nil) {
+        self.cpuPercent = cpuPercent
+        self.cpuTimeSeconds = cpuTimeSeconds
+        self.memoryBytes = memoryBytes
+        self.compressedBytes = compressedBytes
+        self.ports = ports
+        self.threads = threads
+        self.power = power
+        self.purgeableBytes = purgeableBytes
+    }
+}
+
+public enum TopParser {
+    public static let executable = "/usr/bin/top"
+    /// 不包含 COMMAND 列（进程名可能含空格），按 PID 对应。
+    public static let statsKeys = ["pid", "cpu", "time", "mem", "cmprs", "purg", "ports", "threads", "power"]
+    /// 旧系统不认识 purg 时退回这一组。
+    public static let fallbackStatsKeys = ["pid", "cpu", "time", "mem", "cmprs", "ports", "threads", "power"]
+
+    /// 日志模式采样两次、间隔 1 秒：第二次采样的 %CPU 是这 1 秒内的实测值。
+    public static func arguments(keys: [String] = statsKeys) -> [String] {
+        ["-l", "2", "-s", "1", "-stats", keys.joined(separator: ",")]
+    }
+
+    /// 解析 top 日志模式的输出，返回最后一次采样的表格。只有一次采样时 %CPU 不可信，置为 nil。
+    /// 返回 nil 表示没有找到可识别的表头。
+    public static func parse(_ text: String) -> [Int32: TopProcessStats]? {
+        var tables: [[Int32: TopProcessStats]] = []
+        var columns: [String: Int]?
+        var current: [Int32: TopProcessStats] = [:]
+
+        for line in text.split(whereSeparator: \.isNewline) {
+            let fields = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+            guard let first = fields.first else { continue }
+            if first == "PID" {
+                if columns != nil { tables.append(current) }
+                var map: [String: Int] = [:]
+                for (i, name) in fields.enumerated() { map[name] = i }
+                columns = map
+                current = [:]
+                continue
+            }
+            guard let columns, let pid = Int32(first), fields.count >= columns.count else { continue }
+            func field(_ name: String) -> String? {
+                guard let i = columns[name], i < fields.count else { return nil }
+                return stripMarker(fields[i])
+            }
+            current[pid] = TopProcessStats(
+                cpuPercent: field("%CPU").flatMap(Double.init),
+                cpuTimeSeconds: field("TIME").flatMap(parseTime),
+                memoryBytes: field("MEM").flatMap(parseBytes),
+                compressedBytes: field("CMPRS").flatMap(parseBytes),
+                ports: field("#PORTS").flatMap { Int($0) },
+                threads: field("#TH").flatMap { Int($0.split(separator: "/").first ?? "") },
+                power: field("POWER").flatMap(Double.init),
+                purgeableBytes: field("PURG").flatMap(parseBytes)
+            )
+        }
+        guard columns != nil else { return nil }
+        tables.append(current)
+        guard var last = tables.last else { return nil }
+        if tables.count < 2 {
+            for key in last.keys { last[key]?.cpuPercent = nil }
+        }
+        return last
+    }
+
+    /// top 在数值后面加 + / - 表示与上次相比的变化方向。
+    static func stripMarker(_ s: String) -> String {
+        var t = Substring(s)
+        while let c = t.last, c == "+" || c == "-" { t = t.dropLast() }
+        return String(t)
+    }
+
+    /// 「5137K」「82M」「1.5G」「0B」→ 字节（1024 进制）。
+    public static func parseBytes(_ s: String) -> UInt64? {
+        guard let unit = s.last else { return nil }
+        let factor: Double
+        switch unit {
+        case "B": factor = 1
+        case "K": factor = 1024
+        case "M": factor = 1024 * 1024
+        case "G": factor = 1024 * 1024 * 1024
+        case "T": factor = 1024 * 1024 * 1024 * 1024
+        default: return UInt64(s)
+        }
+        guard let number = Double(s.dropLast()), number >= 0 else { return nil }
+        return UInt64((number * factor).rounded())
+    }
+
+    /// 「00:12.73」（分:秒.百分之一秒）、「1:02:03」（时:分:秒）→ 秒。
+    public static func parseTime(_ s: String) -> Double? {
+        let parts = s.split(separator: ":")
+        guard (2...3).contains(parts.count), let last = parts.last, let seconds = Double(last) else { return nil }
+        var total = seconds
+        var factor = 60.0
+        for part in parts.dropLast().reversed() {
+            guard let v = Double(part) else { return nil }
+            total += v * factor
+            factor *= 60
+        }
+        return total
+    }
+}
+
+// MARK: - 需要管理员权限的命令
+
+/// POSIX shell 与 AppleScript 字符串转义。
+public enum ShellQuoting {
+    /// 单引号包裹，内部的单引号写成 '\''。结果在 /bin/sh 中总是一个完整的字面参数。
+    public static func quote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    public static func command(_ argv: [String]) -> String {
+        argv.map(quote).joined(separator: " ")
+    }
+
+    /// AppleScript 字符串字面量。
+    public static func appleScriptString(_ s: String) -> String {
+        "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+}
+
+/// 以 root 运行的一条命令（若干步骤，前一步成功才执行下一步）。只由固定模板构造，
+/// 参数全部经过转义，不拼接用户输入的命令文本。
+public struct PrivilegedCommand: Sendable, Equatable {
+    public enum Kind: String, Sendable {
+        case spindump, sysdiagnose
+    }
+
+    public var kind: Kind
+    /// 每一步是完整的 argv（第一个元素为可执行文件的绝对路径）。
+    public var steps: [[String]]
+    /// 结果文件。
+    public var outputPath: String
+
+    public var shellScript: String {
+        steps.map(ShellQuoting.command).joined(separator: " && ")
+    }
+
+    /// 交给 osascript 执行：系统会弹出标准的管理员授权对话框。
+    public var appleScript: String {
+        "do shell script " + ShellQuoting.appleScriptString(shellScript) + " with administrator privileges"
+    }
+
+    /// 对进程（或整个系统）取样 `duration` 秒，写入 `output`，再把文件交还给当前用户。
+    public static func spindump(pid: Int32?, duration: Int, output: String, ownerUID: UInt32) -> PrivilegedCommand {
+        let target = pid.map { String($0) } ?? "-noTarget"
+        return PrivilegedCommand(
+            kind: .spindump,
+            steps: [
+                ["/usr/sbin/spindump", target, String(max(1, min(60, duration))), "10", "-o", output],
+                ["/usr/sbin/chown", String(ownerUID), output],
+            ],
+            outputPath: output
+        )
+    }
+
+    /// 系统诊断：结果为 `<directory>/<archiveName>.tar.gz`，完成后交还给当前用户。
+    /// `-u` 不显示界面反馈，`-b` 完成后不自动打开访达窗口（Runvitra 自己显示结果）。
+    public static func sysdiagnose(directory: String, archiveName: String, ownerUID: UInt32) -> PrivilegedCommand {
+        let output = (directory as NSString).appendingPathComponent(archiveName + ".tar.gz")
+        return PrivilegedCommand(
+            kind: .sysdiagnose,
+            steps: [
+                ["/usr/bin/sysdiagnose", "-u", "-b", "-f", directory, "-A", archiveName],
+                ["/usr/sbin/chown", String(ownerUID), output],
+            ],
+            outputPath: output
+        )
+    }
+}
+
+// MARK: - 把 top 的数据合并进进程记录
+
+public enum TopMerge {
+    /// - Parameters:
+    ///   - stats: 最近一次 top 采样；nil 表示还没有数据或 top 不可用（见 `status`）。
+    ///   - status: stats 为 nil 时的原因（等待首次采样 / 不支持）。
+    ///
+    /// 被压缩内存、Mach 端口数、能耗分数对所有进程都来自 top。CPU、CPU 时间、内存、线程数
+    /// 只在 libproc 无权限读取时用 top 的值补上，并在 `topFilledFields` 里记下来源。
+    /// top 的数据比本轮采样最多早一个 top 周期；在那之后才启动的进程显示「等待首次采样」。
+    public static func apply(_ stats: [Int32: TopProcessStats]?, status: MeasurementStatus, to records: inout [ProcessRecord]) {
+        for i in records.indices {
+            guard let stats else {
+                let s: MeasurementStatus = status == .measured ? .unavailable : status
+                records[i].activity.compressedMemory = .withoutValue(s)
+                records[i].activity.machPorts = .withoutValue(s)
+                records[i].activity.powerScore = .withoutValue(s)
+                records[i].activity.purgeableMemory = .withoutValue(s)
+                continue
+            }
+            guard let t = stats[records[i].pid] else {
+                records[i].activity.compressedMemory = .pending
+                records[i].activity.machPorts = .pending
+                records[i].activity.powerScore = .pending
+                records[i].activity.purgeableMemory = .pending
+                continue
+            }
+            records[i].activity.compressedMemory = t.compressedBytes.map { .value($0) } ?? .unavailable
+            records[i].activity.machPorts = t.ports.map { .value($0) } ?? .unavailable
+            records[i].activity.powerScore = t.power.map { .value($0) } ?? .unavailable
+            records[i].activity.purgeableMemory = t.purgeableBytes.map { .value($0) } ?? .unsupported
+
+            if records[i].cpuCorePercent.status == .denied, let v = t.cpuPercent {
+                records[i].cpuCorePercent = .value(v)
+                records[i].topFilledFields.insert(.cpu)
+            }
+            if records[i].cpuTimeTotal.status == .denied, let v = t.cpuTimeSeconds {
+                records[i].cpuTimeTotal = .value(v)
+                records[i].topFilledFields.insert(.cpuTime)
+            }
+            if records[i].memoryFootprint.status == .denied, let v = t.memoryBytes {
+                records[i].memoryFootprint = .value(v)
+                records[i].topFilledFields.insert(.memory)
+            }
+            if records[i].threadCount.status == .denied, let v = t.threads {
+                records[i].threadCount = .value(v)
+                records[i].topFilledFields.insert(.threads)
+            }
+        }
+    }
+}

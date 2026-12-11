@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the TaskScope logo.
+"""Generate the Runvitra logo.
 
 The mark is a magnifying lens. Its rim is a ring split into four arcs that use the
 app's metric colours (CPU blue, memory purple, disk green, network orange). Inside
@@ -80,7 +80,7 @@ def build(small=False):
     out = []
     a = out.append
     a('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">')
-    a("<title>TaskScope</title>")
+    a("<title>Runvitra</title>")
     a("<defs>")
     a(f'<path id="body" d="{squircle()}"/>')
     a('<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">'

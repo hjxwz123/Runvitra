@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - name: swift test (TaskScopeCore)
+      - name: swift test (RunvitraCore)
         run: swift test
 
   macos:
@@ -41,7 +41,7 @@ jobs:
       - name: swift test (core + macOS integration)
         run: swift test
 
-      - name: Build TaskScope.app
+      - name: Build Runvitra.app
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export VERSION="${GITHUB_REF_NAME#v}"
@@ -50,7 +50,7 @@ jobs:
 
       - name: Self-test and UI snapshots (release build under lldb)
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 24
         run: |
           mkdir -p snapshots
           sudo DevToolsSecurity -enable || true
@@ -59,19 +59,19 @@ jobs:
           lldb --batch \
             -o "process launch -- --ui-snapshot $PWD/snapshots" \
             -k "thread backtrace all" -k "quit 1" \
-            ./build/TaskScope.app/Contents/MacOS/TaskScope > snapshots/lldb.log 2>&1 || true
+            ./build/Runvitra.app/Contents/MacOS/Runvitra > snapshots/lldb.log 2>&1 || true
           grep -n -A60 -E "stop reason|Fatal error|BUG IN" snapshots/lldb.log | head -300 || true
           tail -20 snapshots/lldb.log
           echo "---- summary ----"; cat snapshots/summary.txt || true
           echo "---- self-test ----"; cat snapshots/selftest.txt || true
 
       - name: Package
-        run: ditto -c -k --keepParent build/TaskScope.app build/TaskScope.zip
+        run: ditto -c -k --keepParent build/Runvitra.app build/Runvitra.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TaskScope-app
-          path: build/TaskScope.zip
+          name: Runvitra-app
+          path: build/Runvitra.zip
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -91,6 +91,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/TaskScope.zip \
-            --title "TaskScope $GITHUB_REF_NAME" \
+          gh release create "$GITHUB_REF_NAME" build/Runvitra.zip \
+            --title "Runvitra $GITHUB_REF_NAME" \
             --notes "通用二进制（Apple 芯片 + Intel），ad-hoc 签名，未经公证。首次打开方法见 README。"

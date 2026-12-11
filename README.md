@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/logo/icon.svg" width="132" height="132" alt="TaskScope app icon">
+<img src="assets/logo/icon.svg" width="132" height="132" alt="Runvitra app icon">
 
-# TaskScope
+# Runvitra
 
 **A native macOS task manager with the layout of the Windows 11 Task Manager<br>and everything Activity Monitor can show you.**
 
@@ -19,16 +19,16 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" alt="TaskScope showing the Activity Monitor CPU tab and the Performance page">
+  <img src="docs/images/hero-light.png" alt="Runvitra showing the Activity Monitor CPU tab and the Performance page">
 </picture>
 
-## Why TaskScope
+## Why Runvitra
 
 - **Familiar.** Seven pages and a "Run new task" dialog follow the Windows 11 Task Manager: Processes, Performance, App history, Startup apps, Users, Details and Services.
 - **Complete.** A dedicated Activity Monitor page covers the CPU, Memory, Energy, Disk, Network, GPU and Cache tabs. It also has the View filters, the process hierarchy, the inspector, Sample Process, Send Signal, Dock icon graphs and the floating CPU/GPU windows.
 - **Honest.** Every number is either measured or labelled as *waiting for first sample*, *no permission* or *not supported*. Nothing that couldn't be read is ever shown as 0, and nothing is estimated.
 - **Safe by default.** Public APIs only: no private frameworks, no kernel extension, no root helper, no shell. Quitting and force-quitting are separate actions, and the PID and start time are checked again before any signal is sent.
-- **Private.** TaskScope has no networking code. History stays in `~/Library/Application Support/TaskScope`.
+- **Private.** Runvitra has no networking code. History stays in `~/Library/Application Support/Runvitra`.
 
 > [!NOTE]
 > The interface is currently in Simplified Chinese.
@@ -39,8 +39,8 @@
 | --- | --- |
 | **Processes** | Apps, background processes and macOS processes, with helpers grouped under their app only when the bundle path proves it. Columns for CPU, memory, disk, network, GPU and **listening ports**. Search, sort, a context menu, Quit and Force Quit. |
 | **Performance** | Live CPU (total and per core), memory and memory pressure, every disk, every network interface and the GPU. Rates and totals are kept apart, as are whole-system and per-process numbers. |
-| **App history** | Per-app CPU time, disk, network and energy that TaskScope itself recorded. Choose a time range or clear it. A banner says when recording is paused. |
-| **Startup apps** | launchd login items and agents that can be identified reliably. You can switch TaskScope's own login item on or off; everything else links to *System Settings › Login Items & Extensions*. |
+| **App history** | Per-app CPU time, disk, network and energy that Runvitra itself recorded. Choose a time range or clear it. A banner says when recording is paused. |
+| **Startup apps** | launchd login items and agents that can be identified reliably. You can switch Runvitra's own login item on or off; everything else links to *System Settings › Login Items & Extensions*. |
 | **Users** | Logged-in sessions next to accounts that only own background processes, with resources totalled per user. |
 | **Details** | A PID-centric table with parent, start time, nice, architecture, path and **ports**. The inspector has four tabs: Overview, Memory, Statistics, and Files & Ports. |
 | **Services** | launchd services and their state, per user and system-wide. Read-only. |
@@ -50,7 +50,7 @@
 <details>
 <summary><b>Activity Monitor parity: what's included and what macOS doesn't allow</b></summary>
 
-| Activity Monitor | TaskScope |
+| Activity Monitor | Runvitra |
 | --- | --- |
 | CPU tab: % CPU, CPU time, threads, idle wake-ups, GPU, kind, PID, user | ✅ |
 | Memory tab: memory, real, virtual and peak memory; pressure chart | ✅ |
@@ -61,7 +61,7 @@
 | View menu: all, hierarchical, mine, system, other users, active, inactive, windowed, GPU, selected | ✅ |
 | Inspector, Sample Process, Send Signal, Quit and Force Quit | ✅ for your own processes |
 | Dock icon graphs; CPU Usage, CPU History and GPU History windows | ✅ |
-| Compressed memory per process, Mach ports per process, spindump, sysdiagnose | ❌ These need `task_for_pid` or root, which TaskScope will not request |
+| Compressed memory per process, Mach ports per process, spindump, sysdiagnose | ❌ These need `task_for_pid` or root, which Runvitra will not request |
 
 The full item-by-item record, with the macOS mechanism behind each feature, lives in [docs/feature-parity.md](docs/feature-parity.md).
 
@@ -82,7 +82,7 @@ The full item-by-item record, with the macOS mechanism behind each feature, live
 
 ## Honest numbers
 
-macOS lets an unprivileged app read resource usage only for its own processes. TaskScope does not escalate privileges, so it shows you exactly what it could and couldn't read:
+macOS lets an unprivileged app read resource usage only for its own processes. Runvitra does not escalate privileges, so it shows you exactly what it could and couldn't read:
 
 | Shown as | Meaning |
 | --- | --- |
@@ -93,11 +93,11 @@ macOS lets an unprivileged app read resource usage only for its own processes. T
 
 ## Install
 
-1. Get `TaskScope.zip` from [Releases](https://github.com/hjxwz123/Runvitra/releases). Untagged commits are available as the `TaskScope-app` artifact of their [CI run](https://github.com/hjxwz123/Runvitra/actions).
-2. Unzip it and drag **TaskScope.app** to *Applications*.
+1. Get `Runvitra.zip` from [Releases](https://github.com/hjxwz123/Runvitra/releases). Untagged commits are available as the `Runvitra-app` artifact of their [CI run](https://github.com/hjxwz123/Runvitra/actions).
+2. Unzip it and drag **Runvitra.app** to *Applications*.
 3. The build is ad-hoc signed and not notarized, so the first launch is blocked. Open *System Settings › Privacy & Security* and click **Open Anyway**.
 
-TaskScope can't run in the App Sandbox, because the sandbox blocks reading other processes and running `launchctl`.
+Runvitra can't run in the App Sandbox, because the sandbox blocks reading other processes and running `launchctl`.
 
 ## Build from source
 
@@ -105,17 +105,17 @@ You need Xcode 15 or later (Swift 5.9+) on macOS 14 or later.
 
 ```bash
 swift test                          # unit + integration tests
-./scripts/build-app.sh              # build/TaskScope.app (universal)
+./scripts/build-app.sh              # build/Runvitra.app (universal)
 ARCHS=arm64 ./scripts/build-app.sh  # Apple silicon only, faster
-open build/TaskScope.app
+open build/Runvitra.app
 ```
 
-You can also open `Package.swift` in Xcode and run the `TaskScope` target. Optional variables: `VERSION`, `BUILD_NUMBER`, `BUNDLE_ID` and `CODESIGN_IDENTITY` (Developer ID signing; then run `xcrun notarytool submit`).
+You can also open `Package.swift` in Xcode and run the `Runvitra` target. Optional variables: `VERSION`, `BUILD_NUMBER`, `BUNDLE_ID` and `CODESIGN_IDENTITY` (Developer ID signing; then run `xcrun notarytool submit`).
 
 **On Linux** the platform-independent core builds and tests on its own, which makes it easy to work on the logic without a Mac:
 
 ```bash
-swift test   # TaskScopeCore only: CPU deltas, grouping, search and sort, ports, history, CSV…
+swift test   # RunvitraCore only: CPU deltas, grouping, search and sort, ports, history, CSV…
 ```
 
 ## Keyboard shortcuts
@@ -137,7 +137,7 @@ swift test   # TaskScopeCore only: CPU deltas, grouping, search and sort, ports,
 | --- | --- |
 | Process list; system-wide CPU, memory, disk, network and GPU | Nothing |
 | CPU, memory, disk I/O, ports and open files of your own processes | Nothing |
-| The same for other users' processes | Root. TaskScope shows "no permission" instead |
+| The same for other users' processes | Root. Runvitra shows "no permission" instead |
 | Quit, signal or deprioritize your own processes | Nothing |
 | Per-process network (`nettop`) | Nothing. It sees every user's processes |
 | Reading "Open at Login" items | *Automation › System Events*, asked only after you click the button |
@@ -147,20 +147,20 @@ swift test   # TaskScopeCore only: CPU deltas, grouping, search and sort, ports,
 
 ```mermaid
 flowchart LR
-    subgraph Core["TaskScopeCore · builds on Linux"]
+    subgraph Core["RunvitraCore · builds on Linux"]
         direction TB
         M[Metrics engine<br/>CPU deltas · rates]
         Q[Grouping · search · sort]
         H[History · alerts · CSV]
         S[Safety checks<br/>PID + start time]
     end
-    subgraph Mac["TaskScopeMac · macOS APIs"]
+    subgraph Mac["RunvitraMac · macOS APIs"]
         direction TB
         P[libproc · sysctl · Mach]
         I[IOKit · Metal · SystemConfiguration]
         T[nettop · launchctl · NSWorkspace]
     end
-    App["TaskScopeApp<br/>SwiftUI · Swift Charts"]
+    App["RunvitraApp<br/>SwiftUI · Swift Charts"]
     Mac --> Core
     App --> Core
     App --> Mac
@@ -171,21 +171,21 @@ flowchart LR
 Every push runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 1. **Linux:** the core unit tests run in a `swift:6.1` container.
-2. **macOS 15:** all tests run, including integration tests against the real system. Then a universal `TaskScope.app` is built.
+2. **macOS 15:** all tests run, including integration tests against the real system. Then a universal `Runvitra.app` is built.
 3. **Self-test:** the packaged app is launched under `lldb` in `--ui-snapshot` mode and drives itself through 60+ checks. These cover sampling, every sort key, filters, ports, CSV, signals, priority, quit vs. force quit, PID-reuse protection, shell-free task launch, startup items, services, users, history, the menu bar icon, floating windows, the Dock icon and settings.
 4. **Screenshots:** every page, tab and inspector panel is captured in light and dark mode, and the shots are uploaded with `selftest.txt`. Any failed check fails the build.
 5. **Release:** pushing a `v*` tag publishes a GitHub Release with the zipped app.
 
 ## Privacy
 
-TaskScope makes no network requests and collects no analytics. The system tools it runs (`nettop`, `launchctl`, `sample`, `AssetCacheManagerUtil`) only read local information. Running in the menu bar after the window closes and background history recording are both **off** by default.
+Runvitra makes no network requests and collects no analytics. The system tools it runs (`nettop`, `launchctl`, `sample`, `AssetCacheManagerUtil`) only read local information. Running in the menu bar after the window closes and background history recording are both **off** by default.
 
 ## Project layout
 
 ```
-Sources/TaskScopeCore   platform-independent logic (Linux + macOS)
-Sources/TaskScopeMac    libproc, Mach, IOKit, nettop, launchd, NSWorkspace
-Sources/TaskScopeApp    SwiftUI app, menu bar, floating windows, CI self-test
+Sources/RunvitraCore   platform-independent logic (Linux + macOS)
+Sources/RunvitraMac    libproc, Mach, IOKit, nettop, launchd, NSWorkspace
+Sources/RunvitraApp    SwiftUI app, menu bar, floating windows, CI self-test
 Tests/                  core unit tests and macOS integration tests
 assets/logo             icon sources (SVG); scripts/logo.py renders the iconset
 docs/feature-parity.md  Windows 11 and Activity Monitor feature record

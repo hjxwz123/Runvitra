@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/logo/icon.svg" width="132" height="132" alt="TaskScope 应用图标">
+<img src="assets/logo/icon.svg" width="132" height="132" alt="Runvitra 应用图标">
 
-# TaskScope
+# Runvitra
 
 **macOS 原生任务管理器：Windows 11 任务管理器的布局，加上「活动监视器」的全部信息。**
 
@@ -19,16 +19,16 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" alt="TaskScope 的活动监视器 CPU 标签和性能页">
+  <img src="docs/images/hero-light.png" alt="Runvitra 的活动监视器 CPU 标签和性能页">
 </picture>
 
-## 为什么用 TaskScope
+## 为什么用 Runvitra
 
 - **熟悉**：七个页面和「运行新任务」对话框沿用 Windows 11 任务管理器的布局，包括进程、性能、应用历史记录、启动应用、用户、详细信息和服务。
 - **完整**：单独的「活动监视器」页提供 CPU、内存、能耗、磁盘、网络、GPU 和缓存七个标签。「显示」筛选、分层显示、检查器、对进程取样、发送信号、Dock 图标实时图和 CPU / GPU 浮动窗口也都在这一页。
 - **诚实**：每个数字要么是实测值，要么明确标出「等待采样」「无权限」或「不支持」。读不到的值绝不显示成 0，也不用估算值冒充实测。
 - **默认安全**：只用公开接口。没有私有框架、内核扩展或提权服务，不经过 shell。正常退出和强制结束是两个独立动作，发送任何信号前都会再核对一次 PID 和启动时间。
-- **数据不出本机**：TaskScope 没有任何网络请求代码，历史记录保存在 `~/Library/Application Support/TaskScope`。
+- **数据不出本机**：Runvitra 没有任何网络请求代码，历史记录保存在 `~/Library/Application Support/Runvitra`。
 
 ## 功能
 
@@ -36,8 +36,8 @@
 | --- | --- |
 | **进程** | 按应用、后台进程和 macOS 系统进程分组。辅助进程只在 .app 包路径能证明归属时才并入应用。列包括 CPU、内存、磁盘、网络、GPU 和**监听端口**；支持搜索、排序、右键菜单、结束任务和强制结束。 |
 | **性能** | 实时显示整机 CPU（含每个核心）、内存和内存压力、每块磁盘、每个网络接口和 GPU。速率和累计量分开显示，整机指标和逐进程指标也分开。 |
-| **应用历史记录** | TaskScope 自己采集到的各应用 CPU 时间、磁盘、网络和能耗。可以选时间范围或清空，暂停采集时页面顶部会提示。 |
-| **启动应用** | 能可靠识别的 launchd 登录项和代理。只能开关 TaskScope 自己的登录项，其他项跳转到「系统设置 › 登录项与扩展」。 |
+| **应用历史记录** | Runvitra 自己采集到的各应用 CPU 时间、磁盘、网络和能耗。可以选时间范围或清空，暂停采集时页面顶部会提示。 |
+| **启动应用** | 能可靠识别的 launchd 登录项和代理。只能开关 Runvitra 自己的登录项，其他项跳转到「系统设置 › 登录项与扩展」。 |
 | **用户** | 区分已登录的用户和只拥有后台进程的系统账号，按用户汇总资源。 |
 | **详细信息** | 以 PID 为中心的平铺表格，列出父进程、启动时间、nice、架构、路径和**端口**。右侧检查器有概览、内存、统计、文件和端口四个标签。 |
 | **服务** | 列出 launchd 服务和状态，分用户和系统两个范围，只读。 |
@@ -47,7 +47,7 @@
 <details>
 <summary><b>活动监视器功能对照：哪些已实现，哪些 macOS 不允许</b></summary>
 
-| 活动监视器 | TaskScope |
+| 活动监视器 | Runvitra |
 | --- | --- |
 | CPU 标签：% CPU、CPU 时间、线程、空闲唤醒、GPU、种类、PID、用户 | ✅ |
 | 内存标签：内存、实际内存、虚拟内存、峰值内存，以及内存压力图 | ✅ |
@@ -58,7 +58,7 @@
 | 「显示」菜单：所有进程、分层、我的、系统、其他用户、活跃、不活跃、有窗口、使用 GPU、所选进程 | ✅ |
 | 检查器、对进程取样、发送信号、退出和强制退出 | ✅（限自己的进程） |
 | Dock 图标实时图；CPU 使用率、CPU 历史记录、GPU 历史记录窗口 | ✅ |
-| 逐进程被压缩内存、逐进程 Mach 端口数、spindump、系统诊断 | ❌。需要 `task_for_pid` 或 root，TaskScope 不申请 |
+| 逐进程被压缩内存、逐进程 Mach 端口数、spindump、系统诊断 | ❌。需要 `task_for_pid` 或 root，Runvitra 不申请 |
 
 每项功能的 macOS 实现方式、限制和验证状态，见 [docs/feature-parity.md](docs/feature-parity.md)。
 
@@ -79,7 +79,7 @@
 
 ## 诚实的数据
 
-macOS 只允许普通权限的应用读取自己进程的资源用量。TaskScope 不提权，读到什么就显示什么，读不到的也照实标出：
+macOS 只允许普通权限的应用读取自己进程的资源用量。Runvitra 不提权，读到什么就显示什么，读不到的也照实标出：
 
 | 显示 | 含义 |
 | --- | --- |
@@ -90,11 +90,11 @@ macOS 只允许普通权限的应用读取自己进程的资源用量。TaskScop
 
 ## 安装
 
-1. 从 [Releases](https://github.com/hjxwz123/Runvitra/releases) 下载 `TaskScope.zip`。没有打标签的提交，可以在对应 [CI 运行](https://github.com/hjxwz123/Runvitra/actions)的 `TaskScope-app` 构件里下载。
-2. 解压后把 **TaskScope.app** 拖到「应用程序」。
+1. 从 [Releases](https://github.com/hjxwz123/Runvitra/releases) 下载 `Runvitra.zip`。没有打标签的提交，可以在对应 [CI 运行](https://github.com/hjxwz123/Runvitra/actions)的 `Runvitra-app` 构件里下载。
+2. 解压后把 **Runvitra.app** 拖到「应用程序」。
 3. 应用只做了临时签名，没有经过苹果公证，第一次打开会被拦下。打开「系统设置 › 隐私与安全性」，点「仍要打开」。
 
-TaskScope 不能放进 App Sandbox：沙盒会阻止读取其他进程的信息，也不允许运行 `launchctl`。
+Runvitra 不能放进 App Sandbox：沙盒会阻止读取其他进程的信息，也不允许运行 `launchctl`。
 
 ## 从源码编译
 
@@ -102,17 +102,17 @@ TaskScope 不能放进 App Sandbox：沙盒会阻止读取其他进程的信息�
 
 ```bash
 swift test                          # 单元测试和集成测试
-./scripts/build-app.sh              # 生成 build/TaskScope.app（通用二进制）
+./scripts/build-app.sh              # 生成 build/Runvitra.app（通用二进制）
 ARCHS=arm64 ./scripts/build-app.sh  # 只构建 Apple 芯片版本，更快
-open build/TaskScope.app
+open build/Runvitra.app
 ```
 
-也可以用 Xcode 打开 `Package.swift`，运行 `TaskScope` 目标。可选环境变量：`VERSION`、`BUILD_NUMBER`、`BUNDLE_ID`、`CODESIGN_IDENTITY`。用 Developer ID 签名后，再执行 `xcrun notarytool submit` 完成公证。
+也可以用 Xcode 打开 `Package.swift`，运行 `Runvitra` 目标。可选环境变量：`VERSION`、`BUILD_NUMBER`、`BUNDLE_ID`、`CODESIGN_IDENTITY`。用 Developer ID 签名后，再执行 `xcrun notarytool submit` 完成公证。
 
 **在 Linux 上**可以单独编译和测试平台无关的核心库，没有 Mac 也能改逻辑：
 
 ```bash
-swift test   # 只包含 TaskScopeCore：CPU 差值、分组、搜索排序、端口、历史、CSV……
+swift test   # 只包含 RunvitraCore：CPU 差值、分组、搜索排序、端口、历史、CSV……
 ```
 
 ## 快捷键
@@ -134,7 +134,7 @@ swift test   # 只包含 TaskScopeCore：CPU 差值、分组、搜索排序、�
 | --- | --- |
 | 进程列表；整机 CPU、内存、磁盘、网络、GPU | 不需要 |
 | 自己进程的 CPU、内存、磁盘 I/O、端口、打开的文件 | 不需要 |
-| 其他用户进程的上述信息 | 需要 root。TaskScope 不提权，显示「无权限」 |
+| 其他用户进程的上述信息 | 需要 root。Runvitra 不提权，显示「无权限」 |
 | 退出自己的进程、向它发送信号、调低优先级 | 不需要 |
 | 逐进程网络（`nettop`） | 不需要，nettop 能看到所有用户的进程 |
 | 读取「登录时打开」列表 | 「自动化 › 系统事件」，点按钮后才请求 |
@@ -144,20 +144,20 @@ swift test   # 只包含 TaskScopeCore：CPU 差值、分组、搜索排序、�
 
 ```mermaid
 flowchart LR
-    subgraph Core["TaskScopeCore · 可在 Linux 上编译"]
+    subgraph Core["RunvitraCore · 可在 Linux 上编译"]
         direction TB
         M[指标引擎<br/>CPU 差值 · 速率]
         Q[分组 · 搜索 · 排序]
         H[历史 · 提醒 · CSV]
         S[安全核对<br/>PID + 启动时间]
     end
-    subgraph Mac["TaskScopeMac · macOS 系统接口"]
+    subgraph Mac["RunvitraMac · macOS 系统接口"]
         direction TB
         P[libproc · sysctl · Mach]
         I[IOKit · Metal · SystemConfiguration]
         T[nettop · launchctl · NSWorkspace]
     end
-    App["TaskScopeApp<br/>SwiftUI · Swift Charts"]
+    App["RunvitraApp<br/>SwiftUI · Swift Charts"]
     Mac --> Core
     App --> Core
     App --> Mac
@@ -168,21 +168,21 @@ flowchart LR
 每次推送都会运行 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：
 
 1. **Linux**：在 `swift:6.1` 容器里运行核心单元测试。
-2. **macOS 15**：运行全部测试，包括在真实系统上的集成测试，然后构建通用二进制的 `TaskScope.app`。
+2. **macOS 15**：运行全部测试，包括在真实系统上的集成测试，然后构建通用二进制的 `Runvitra.app`。
 3. **自检**：在 `lldb` 下以 `--ui-snapshot` 模式启动打包好的应用，由它自己逐项操作，共 60 多项检查。覆盖采样、全部排序键、筛选、端口、CSV、信号、优先级、正常退出与强制结束、PID 复用保护、不经 shell 运行任务、启动项、服务、用户、历史记录、菜单栏图标、浮动窗口、Dock 图标和设置。
 4. **截图**：每个页面、标签和检查器面板都截取浅色和深色两张，连同 `selftest.txt` 一起上传。任何一项检查失败，CI 就失败。
 5. **发布**：推送 `v*` 标签时创建 GitHub Release，并附上打包好的应用。
 
 ## 隐私
 
-TaskScope 不发起任何网络请求，也不收集统计数据。它运行的系统工具（`nettop`、`launchctl`、`sample`、`AssetCacheManagerUtil`）只读取本机信息。「关闭主窗口后继续在菜单栏运行」和后台记录历史默认都是**关闭**的。
+Runvitra 不发起任何网络请求，也不收集统计数据。它运行的系统工具（`nettop`、`launchctl`、`sample`、`AssetCacheManagerUtil`）只读取本机信息。「关闭主窗口后继续在菜单栏运行」和后台记录历史默认都是**关闭**的。
 
 ## 目录结构
 
 ```
-Sources/TaskScopeCore   平台无关逻辑（Linux 和 macOS）
-Sources/TaskScopeMac    libproc、Mach、IOKit、nettop、launchd、NSWorkspace
-Sources/TaskScopeApp    SwiftUI 应用、菜单栏、浮动窗口、CI 自检
+Sources/RunvitraCore   平台无关逻辑（Linux 和 macOS）
+Sources/RunvitraMac    libproc、Mach、IOKit、nettop、launchd、NSWorkspace
+Sources/RunvitraApp    SwiftUI 应用、菜单栏、浮动窗口、CI 自检
 Tests/                  核心单元测试和 macOS 集成测试
 assets/logo             图标源文件（SVG），由 scripts/logo.py 渲染成 iconset
 docs/feature-parity.md  Windows 11 任务管理器与活动监视器功能对照
