@@ -77,9 +77,10 @@ public final class ProcessSampler {
         pathCache = nextCache
         // 能耗计数只有 Apple 芯片的内核会填写；所有可读进程都是 0 时（Intel、虚拟机）视为不支持，
         // 不能显示成 0。
+        // 这种情况下其他用户的进程即使有权限也读不到，因此一律显示「不支持」而不是「无权限」。
         let anyEnergy = result.contains { ($0.extras.energyNanojoules.value ?? 0) > 0 }
         if !anyEnergy {
-            for i in result.indices where result[i].extras.energyNanojoules.isMeasured {
+            for i in result.indices where result[i].extras.energyNanojoules.status != .pending {
                 result[i].extras.energyNanojoules = .unsupported
             }
         }

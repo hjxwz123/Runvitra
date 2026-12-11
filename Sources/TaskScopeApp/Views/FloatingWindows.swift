@@ -62,7 +62,7 @@ private struct CPUUsageMeters: View {
             }
         }
         .padding(10)
-        .frame(minWidth: 160, idealWidth: CGFloat(max(4, cores.count)) * 16 + 20, minHeight: 120, idealHeight: 180)
+        .frame(minWidth: 160, idealWidth: max(160, CGFloat(cores.count) * 16 + 20), minHeight: 120, idealHeight: 180)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }
@@ -77,13 +77,18 @@ private struct CoreMeter: View {
             ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.07))
                 VStack(spacing: 0) {
-                    Rectangle().fill(Color.green).frame(height: h * min(1, max(0, user)))
-                    Rectangle().fill(Color.red).frame(height: h * min(1, max(0, system)))
+                    Rectangle().fill(Color.green).frame(height: Self.height(h, user))
+                    Rectangle().fill(Color.red).frame(height: Self.height(h, system))
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 2))
             }
         }
         .frame(minWidth: 6)
+    }
+
+    private static func height(_ total: CGFloat, _ fraction: Double) -> CGFloat {
+        guard total.isFinite, total > 0, fraction.isFinite else { return 0 }
+        return total * CGFloat(min(1, max(0, fraction)))
     }
 }
 

@@ -6,6 +6,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         NavigationSplitView {
@@ -60,6 +61,7 @@ struct RootView: View {
         .onAppear {
             model.windowDidAppear()
             model.openWindowHandler = { id in openWindow(id: id) }
+            model.openSettingsHandler = { openSettings() }
         }
         .onDisappear { model.windowDidDisappear() }
         .frame(minWidth: 820, minHeight: 520)

@@ -120,6 +120,8 @@ final class AppModel: ObservableObject {
     @Published var inspectorTab: ProcessInspector.Tab = .overview
     /// 由主窗口提供的 openWindow 动作（菜单命令之外打开浮动窗口用，也供 CI 自检使用）。
     var openWindowHandler: ((String) -> Void)?
+    /// 由主窗口提供的 openSettings 动作（macOS 14 起不能再用 showSettingsWindow: 选择器）。
+    var openSettingsHandler: (() -> Void)?
     @Published var signalRequest: SignalRequest?
     @Published var showRunTask = false
     @Published var terminationRequest: TerminationRequest?

@@ -406,7 +406,8 @@ final class SnapshotDriver {
 
     private func settingsWindow(_ model: AppModel) async {
         let before = Set(NSApp.windows.map(ObjectIdentifier.init))
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        NSApp.activate()
+        model.openSettingsHandler?()
         await sleep(1.5)
         let window = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible }
         check("设置窗口：可以打开", window != nil)

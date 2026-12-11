@@ -144,6 +144,11 @@ private struct MenuBarContent: View {
                     .keyboardShortcut(.defaultAction)
                 Button("活动监视器") { open(.activity) }
                 Spacer()
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                }
+                .help("设置")
+                .accessibilityLabel("设置")
                 Button("退出") { NSApp.terminate(nil) }
             }
             .controlSize(.small)
