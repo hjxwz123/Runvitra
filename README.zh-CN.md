@@ -19,7 +19,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" alt="Runvitra 的活动监视器 CPU 标签和性能页">
+  <img src="docs/images/hero-light.png" alt="Runvitra 的进程页和性能页">
 </picture>
 
 ## 为什么用 Runvitra
@@ -70,7 +70,11 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/performance.png" alt="性能页"><br><sub><b>性能</b>：CPU、内存、磁盘、网络和 GPU 的实时曲线</sub></td>
+    <td width="50%"><img src="docs/images/performance.png" alt="性能页"><br><sub><b>性能</b>：设备磁贴带实时小曲线，下面是图表和详细数据</sub></td>
+    <td width="50%"><img src="docs/images/memory.png" alt="活动监视器内存标签"><br><sub><b>内存标签</b>：每个进程的被压缩内存和 Mach 端口数</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/recent-apps.png" alt="过去 12 小时内的应用"><br><sub><b>过去 12 小时</b>：正在运行的应用，以及 Runvitra 记录期间退出的应用</sub></td>
     <td width="50%"><img src="docs/images/inspector.png" alt="进程检查器"><br><sub><b>检查器</b>：概览、内存、统计、打开的文件和端口</sub></td>
   </tr>
   <tr>

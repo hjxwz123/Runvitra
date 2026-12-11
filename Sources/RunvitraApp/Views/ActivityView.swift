@@ -325,7 +325,7 @@ struct ActivityView: View {
                 TableColumn("能耗分数", sortUsing: ActivitySort(.powerScore)) { MetricCell(metric: $0.powerScore, heatEnabled: false) }
                     .width(min: 56, ideal: 72, max: 110).customizationID("powerScore")
                 TableColumn("CPU 功耗", sortUsing: ActivitySort(.power)) { MetricCell(metric: $0.power, heatEnabled: false) }
-                    .width(min: 64, ideal: 84, max: 120).customizationID("power")
+                    .width(min: 78, ideal: 96, max: 130).customizationID("power")
                 TableColumn("累计能耗", sortUsing: ActivitySort(.energy)) { MetricCell(metric: $0.energy, heatEnabled: false) }
                     .width(min: 64, ideal: 84, max: 120).customizationID("energy")
                 TableColumn("阻止睡眠", sortUsing: ActivitySort(.preventingSleep)) { MetricCell(metric: $0.sleep, heatEnabled: false) }

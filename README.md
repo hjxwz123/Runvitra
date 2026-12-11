@@ -19,7 +19,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" alt="Runvitra showing the Activity Monitor CPU tab and the Performance page">
+  <img src="docs/images/hero-light.png" alt="Runvitra showing the Processes page and the Performance page">
 </picture>
 
 ## Why Runvitra
@@ -73,7 +73,11 @@ The full item-by-item record, with the macOS mechanism behind each feature, live
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/performance.png" alt="Performance page"><br><sub><b>Performance:</b> live CPU, memory, disk, network and GPU charts</sub></td>
+    <td width="50%"><img src="docs/images/performance.png" alt="Performance page"><br><sub><b>Performance:</b> device tiles with live sparklines, then the chart and details</sub></td>
+    <td width="50%"><img src="docs/images/memory.png" alt="Activity Monitor memory tab"><br><sub><b>Memory tab:</b> compressed memory and Mach ports for every process</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/recent-apps.png" alt="Applications in last 12 hours"><br><sub><b>Last 12 hours:</b> running apps, plus apps that quit while Runvitra was recording</sub></td>
     <td width="50%"><img src="docs/images/inspector.png" alt="Process inspector"><br><sub><b>Inspector:</b> overview, memory, statistics, open files and ports</sub></td>
   </tr>
   <tr>
