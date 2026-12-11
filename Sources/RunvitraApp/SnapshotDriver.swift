@@ -335,8 +335,82 @@ final class SnapshotDriver {
         }
     }
 
+    // MARK: CPU 与能耗
+
+    private struct CPUSnapshot {
+        var selfSeconds: Double
+        var childSeconds: Double
+        var uptime: Double
+        var wakeups: UInt64
+        var energyNJ: UInt64
+    }
+
+    private func cpuSnapshot() -> CPUSnapshot {
+        func seconds(_ r: rusage) -> Double {
+            Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1_000_000
+        }
+        var me = rusage()
+        getrusage(RUSAGE_SELF, &me)
+        var children = rusage()
+        getrusage(RUSAGE_CHILDREN, &children)
+        var info = rusage_info_v6()
+        let ok = withUnsafeMutablePointer(to: &info) { p in
+            p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V6, $0) }
+        } == 0
+        return CPUSnapshot(selfSeconds: seconds(me), childSeconds: seconds(children), uptime: ProcessInfo.processInfo.systemUptime,
+                           wakeups: ok ? info.ri_pkg_idle_wkups + info.ri_interrupt_wkups : 0, energyNJ: ok ? info.ri_energy_nj : 0)
+    }
+
+    /// 记录一段时间内 Runvitra 自身（以及它运行的 top、nettop 等子进程）的 CPU 占用、唤醒次数和采样耗时。
+    @discardableResult
+    private func measureCPU(_ model: AppModel, _ label: String, seconds: Double = 20) async -> Double {
+        let a = cpuSnapshot()
+        var durations: [Double] = []
+        var lastSequence = model.store.result?.sequence
+        let end = ProcessInfo.processInfo.systemUptime + seconds
+        while ProcessInfo.processInfo.systemUptime < end {
+            await sleep(0.5)
+            if let r = model.store.result, r.sequence != lastSequence {
+                durations.append(r.duration)
+                lastSequence = r.sequence
+            }
+        }
+        let b = cpuSnapshot()
+        let wall = max(0.001, b.uptime - a.uptime)
+        let selfPercent = (b.selfSeconds - a.selfSeconds) / wall * 100
+        let childPercent = (b.childSeconds - a.childSeconds) / wall * 100
+        let average = durations.isEmpty ? 0 : durations.reduce(0, +) / Double(durations.count)
+        info("CPU 占用（\(label)）", String(format: "Runvitra %.1f%% · 子进程 %.1f%% · 唤醒 %.0f 次/秒 · 采样 %d 次、平均 %.0f ms%@",
+                                           selfPercent, childPercent, Double(b.wakeups &- a.wakeups) / wall, durations.count, average * 1000,
+                                           b.energyNJ > a.energyNJ ? String(format: " · 能耗 %.2f W", Double(b.energyNJ - a.energyNJ) / 1e9 / wall) : ""))
+        return selfPercent + childPercent
+    }
+
+    /// 各种状态下的 CPU 占用：进程页、性能页、设置页（几乎没有图表）和关闭窗口后。
+    private func energyProfile(_ model: AppModel) async {
+        model.searchText = ""
+        model.showInspector = false
+        model.processLens = .overview
+        model.processLayout = .grouped
+        model.page = .processes
+        await sleep(3)
+        await measureCPU(model, "进程页")
+        model.processLens = .memory
+        await sleep(3)
+        await measureCPU(model, "进程页 · 内存透镜")
+        model.processLens = .overview
+        model.page = .performance
+        await sleep(3)
+        await measureCPU(model, "性能页")
+        model.page = .settings
+        await sleep(3)
+        await measureCPU(model, "设置页")
+        model.page = .processes
+    }
+
     /// 关闭主窗口：Runvitra 继续运行（只留菜单栏图标），再从菜单栏重新打开。
     private func backgroundModeTest(_ model: AppModel) async {
+        await energyProfile(model)
         memory(model, "前台")
         guard let window = model.window else {
             check("后台运行：主窗口存在", false)
@@ -355,6 +429,7 @@ final class SnapshotDriver {
         await sleep(4)
         check("后台运行：继续采样", model.performance.cpu.values.compactMap { $0 }.count >= samples, "")
         memory(model, "后台")
+        await measureCPU(model, "关闭窗口后")
         model.showMainWindow()
         await waitUntil(5) { model.window?.isVisible == true }
         check("后台运行：从菜单栏重新打开主窗口", model.window?.isVisible == true && NSApp.activationPolicy() == .regular)
