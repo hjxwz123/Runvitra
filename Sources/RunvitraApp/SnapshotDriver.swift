@@ -333,6 +333,157 @@ final class SnapshotDriver {
         }
     }
 
+    /// 进程表：真实点按表头排序、点按选中、方向键展开、右键菜单、透镜换列；刷新时保持滚动位置和选中项。
+    private func processTableTests(_ model: AppModel) async {
+        guard let window = model.window else { return }
+        model.page = .processes
+        model.searchText = ""
+        model.processFilter = .all
+        model.processLayout = .grouped
+        model.processLens = .cpu
+        await sleep(0.5)
+        model.processLens = .overview
+        model.processSelection = []
+        model.expandedGroups = []
+        await sleep(1.5)
+        guard let table = findView(ProcTableView.self, in: window.contentView), let controller = table.controller,
+              let scroll = table.enclosingScrollView else {
+            check("进程表：AppKit 表格", false, "没有找到")
+            return
+        }
+        check("进程表：AppKit 表格", table.numberOfRows > 50, "\(table.numberOfRows) 行")
+
+        // 每个透镜显示自己的默认列。
+        for lens in [ProcessLens.network, .memory, .overview] {
+            model.processLens = lens
+            await sleep(0.8)
+            let shown = Set(table.tableColumns.filter { !$0.isHidden }.map(\.identifier.rawValue))
+            check("进程表：\(lens.title)透镜的列", shown == lens.defaultColumns, shown.sorted().joined(separator: ","))
+        }
+
+        // 点按表头：按名称升序，再点一次降序；排序箭头跟着移动。
+        model.processLayout = .flat
+        await sleep(1.2)
+        func headerClick(_ id: String) async {
+            guard let header = table.headerView,
+                  let index = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == id }) else { return }
+            let rect = header.headerRect(ofColumn: index)
+            click(window, at: header.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil))
+            await sleep(0.8)
+        }
+        func names(_ count: Int) -> [String] {
+            (0..<min(count, table.numberOfRows)).compactMap { controller.row(at: $0)?.name }
+        }
+        func indicator(_ id: String) -> Bool {
+            table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(id)).map { table.indicatorImage(in: $0) != nil } ?? false
+        }
+        check("进程表：默认按 CPU 排序", indicator("cpu") && !indicator("trend"), "")
+        await headerClick("name")
+        let records = model.store.result?.processes ?? []
+        let ascending = records.sorted(by: ProcessSort(key: .name, ascending: true).areInIncreasingOrder).prefix(15).map(\.name)
+        check("进程表：点按「名称」表头按名称升序", names(15) == Array(ascending) && indicator("name"), names(5).joined(separator: ", "))
+        await headerClick("name")
+        let descending = (model.store.result?.processes ?? []).sorted(by: ProcessSort(key: .name, ascending: false).areInIncreasingOrder).prefix(15).map(\.name)
+        check("进程表：再点一次按名称降序", names(15) == Array(descending), names(5).joined(separator: ", "))
+        await headerClick("memory")
+        let memory = (0..<min(10, table.numberOfRows)).compactMap { controller.row(at: $0)?.primary?.memoryFootprint.value }
+        check("进程表：点按「内存」表头从大到小", indicator("memory") && memory == memory.sorted(by: >) && !memory.isEmpty,
+              memory.prefix(3).map { Format.bytes($0) }.joined(separator: ", "))
+
+        // 点按一行：选中它，检查器跟着它。
+        let target = min(4, table.numberOfRows - 1)
+        let rowRect = table.rect(ofRow: target)
+        click(window, at: table.convert(NSPoint(x: rowRect.minX + 60, y: rowRect.midY), to: nil))
+        await sleep(0.6)
+        let clickedID = controller.row(at: target)?.id
+        check("进程表：点按一行选中它", clickedID != nil && model.processSelection == [clickedID!], "\(model.processSelection.count) 项")
+
+        // 刷新几次后，滚动位置和选中项不变（行会按 CPU 重新排序，选中项跟着进程走）。
+        model.processLayout = .grouped
+        model.processLens = .cpu
+        await sleep(1.2)
+        table.scrollRowToVisible(min(table.numberOfRows - 1, 300))
+        await sleep(0.3)
+        let selectedRow = (280..<max(280, table.numberOfRows)).first { index in
+            guard let row = controller.row(at: index) else { return false }
+            return !row.isSection && row.depth == 0
+        }
+        if let selectedRow, let id = controller.row(at: selectedRow)?.id {
+            model.processSelection = [id]
+            await sleep(0.4)
+            let origin = scroll.contentView.bounds.origin.y
+            let sequence = model.store.result?.sequence
+            await waitUntil(12) { (model.store.result?.sequence ?? 0) >= (sequence ?? 0) + 2 }
+            await sleep(0.3)
+            let moved = abs(scroll.contentView.bounds.origin.y - origin)
+            check("进程表：刷新时保持滚动位置", moved < 1, String(format: "刷新 2 次后移动 %.0f pt", moved))
+            let still = table.selectedRowIndexes.compactMap { controller.row(at: $0)?.id }
+            check("进程表：刷新时保持选中项", still == [id] && model.processSelection == [id], "")
+        } else {
+            check("进程表：刷新时保持滚动位置", false, "没有找到第 280 行之后的进程")
+        }
+        table.scrollRowToVisible(0)
+        model.processSelection = []
+
+        // 方向键展开 / 收起应用组。
+        model.processLens = .overview
+        await sleep(1.0)
+        let groupIndex = (0..<table.numberOfRows).first { index in
+            guard let row = controller.row(at: index), case .group = row.kind else { return false }
+            return row.childCount > 0
+        }
+        if let groupIndex, let group = controller.row(at: groupIndex), case .group(let g) = group.kind {
+            model.processSelection = [group.id]
+            await sleep(0.4)
+            window.makeFirstResponder(table)
+            key(window, code: 124, character: NSRightArrowFunctionKey)
+            await sleep(0.6)
+            let expanded = model.expandedGroups.contains(g.id)
+            key(window, code: 123, character: NSLeftArrowFunctionKey)
+            await sleep(0.6)
+            check("进程表：方向键展开和收起应用组", expanded && !model.expandedGroups.contains(g.id), g.app.name)
+
+            // 右键菜单：针对这一行，包含检查、退出、强制退出、发送信号、拷贝。
+            let rect = table.rect(ofRow: groupIndex)
+            let point = table.convert(NSPoint(x: rect.minX + 60, y: rect.midY), to: nil)
+            if let event = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+               let menu = table.menu(for: event) {
+                menu.delegate?.menuNeedsUpdate?(menu)
+                let titles = menu.items.map(\.title)
+                let expected = [L("检查"), L("退出"), L("强制退出…"), L("发送信号"), L("拷贝 PID")]
+                check("进程表：右键菜单", expected.allSatisfy(titles.contains) && menu.items.first?.isEnabled == true,
+                      titles.filter { !$0.isEmpty }.joined(separator: "、"))
+            } else {
+                check("进程表：右键菜单", false, "没有菜单")
+            }
+        } else {
+            check("进程表：方向键展开和收起应用组", false, "没有可展开的应用组")
+        }
+        model.processSelection = []
+        model.processLayout = .grouped
+    }
+
+    private func key(_ window: NSWindow, code: UInt16, character: Int) {
+        let text = String(Character(UnicodeScalar(UInt32(character))!))
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.numericPad, .function], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
+                                            isARepeat: false, keyCode: code) {
+                window.sendEvent(event)
+            }
+        }
+    }
+
+    private func findView<T: NSView>(_ type: T.Type, in view: NSView?) -> T? {
+        guard let view else { return nil }
+        if let match = view as? T { return match }
+        for sub in view.subviews {
+            if let match = findView(type, in: sub) { return match }
+        }
+        return nil
+    }
+
     private func click(_ window: NSWindow, at point: NSPoint) {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -707,6 +858,9 @@ final class SnapshotDriver {
 
         // 11f. 页眉按钮能点（隐藏的标题栏不吞掉点按）
         await headerClickTest(model)
+
+        // 11f2. 进程表（AppKit）的交互
+        await processTableTests(model)
 
         // 11g. 外观与检查更新
         await appearanceAndUpdateTests(model)

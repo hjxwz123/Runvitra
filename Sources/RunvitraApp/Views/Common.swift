@@ -66,38 +66,6 @@ struct PortsDisplay: Equatable {
     var copyText: String { ports?.summary ?? "" }
 }
 
-struct PortsCell: View {
-    let display: PortsDisplay
-
-    var body: some View {
-        content
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .help(display.help)
-            .accessibilityLabel(display.accessibility)
-    }
-
-    private var content: Text {
-        guard let ports = display.ports else {
-            return Text(display.status.shortLabel).font(.caption).foregroundStyle(.secondary)
-        }
-        var text = Text("")
-        var first = true
-        for transport in ListeningPort.Transport.allCases {
-            let list = ports.ports(transport)
-            guard !list.isEmpty else { continue }
-            if !first { text = text + Text("  ") }
-            first = false
-            text = text
-                + Text(transport.label + " ").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                + Text(list.map { String($0) }.joined(separator: ", ")).monospacedDigit()
-        }
-        if display.missing > 0 && !first { text = text + Text("*").foregroundStyle(.secondary) }
-        return text
-    }
-}
-
 struct MetricCell: View {
     let metric: MetricDisplay
     var heatEnabled = true

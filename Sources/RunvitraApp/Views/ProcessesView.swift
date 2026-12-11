@@ -183,13 +183,6 @@ enum ProcColumns {
                       "readRate", "writeRate", "readTotal", "writeTotal", "netRate", "sendRate", "recvRate", "sentTotal", "recvTotal", "packetsOut",
                       "packetsIn", "gpu", "gpuTime", "kind", "ports", "pid", "user", "ppid", "pgid", "nice",
                       "status", "start", "path"]
-
-    static func customization(for lens: ProcessLens) -> TableColumnCustomization<ProcRow> {
-        var c = TableColumnCustomization<ProcRow>()
-        let visible = lens.defaultColumns
-        for id in all { c[visibility: id] = visible.contains(id) ? .visible : .hidden }
-        return c
-    }
 }
 
 // MARK: - 页面
@@ -201,7 +194,6 @@ struct ProcessesView: View {
     @ObservedObject var performance: PerformanceStore
 
     @State private var sortOrder: [ProcSort] = [ProcSort(.cpu, order: .reverse)]
-    @State private var columns = ProcColumns.customization(for: .overview)
     @State private var loadedLens: ProcessLens?
     /// 页面可用大小：窗口小时收窄检查器、压矮汇总面板。
     @State private var pageSize: CGSize = .zero
@@ -256,10 +248,6 @@ struct ProcessesView: View {
         }
         .onAppear { switchLens(to: model.processLens) }
         .onChange(of: model.processLens) { _, lens in switchLens(to: lens) }
-        .onChange(of: model.columnsResetToken) { _, _ in columns = ProcColumns.customization(for: model.processLens) }
-        .onChange(of: columns) { _, value in
-            if let loadedLens { settings.save(value, key: SettingsKeys.lensColumnsPrefix + loadedLens.rawValue) }
-        }
     }
 
     // MARK: 工具条
@@ -330,7 +318,9 @@ struct ProcessesView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            table(rows)
+            ProcessTable(rows: rows, model: model, lens: model.processLens, layout: model.processLayout,
+                         heat: settings.heatColoring, resetToken: model.columnsResetToken,
+                         selection: model.processSelection, sortOrder: $sortOrder)
                 .overlay {
                     if rows.isEmpty {
                         if model.searchText.isEmpty {
@@ -340,186 +330,6 @@ struct ProcessesView: View {
                         }
                     }
                 }
-        }
-    }
-
-    private func table(_ rows: [ProcRow]) -> some View {
-        let heat = settings.heatColoring
-        return Table(rows, selection: $model.processSelection, sortOrder: $sortOrder, columnCustomization: $columns) {
-            Group {
-                TableColumn(L("名称"), sortUsing: ProcSort(.name)) { row in nameCell(row) }
-                    .width(min: 150, ideal: 190)
-                    .customizationID("name")
-                    .disabledCustomizationBehavior(.visibility)
-                TableColumn(L("趋势"), sortUsing: ProcSort(.cpu, order: .reverse, column: "trend")) { row in TrendCell(values: row.trend) }
-                    .width(min: 44, ideal: 53, max: 90).customizationID("trend")
-                TableColumn("CPU", sortUsing: ProcSort(.cpu)) { MetricCell(metric: $0.cpu, heatEnabled: heat) }
-                    .width(min: 54, ideal: 60, max: 100).customizationID("cpu")
-                TableColumn(L("CPU 时间"), sortUsing: ProcSort(.cpuTime)) { MetricCell(metric: $0.cpuTime, heatEnabled: false) }
-                    .width(min: 64, ideal: 70, max: 120).customizationID("cpuTime")
-                TableColumn(L("线程"), sortUsing: ProcSort(.threads)) { MetricCell(metric: $0.threads, heatEnabled: false) }
-                    .width(min: 40, ideal: 46, max: 80).customizationID("threads")
-                TableColumn(L("空闲唤醒"), sortUsing: ProcSort(.idleWakeups)) { MetricCell(metric: $0.wakeups, heatEnabled: false) }
-                    .width(min: 54, ideal: 62, max: 100).customizationID("wakeups")
-                TableColumn(L("内存"), sortUsing: ProcSort(.memory)) { MetricCell(metric: $0.memory, heatEnabled: heat, tint: Theme.memory) }
-                    .width(min: 64, ideal: 76, max: 130).customizationID("memory")
-                TableColumn(L("被压缩"), sortUsing: ProcSort(.compressedMemory)) { MetricCell(metric: $0.compressed, heatEnabled: false) }
-                    .width(min: 60, ideal: 70, max: 130).customizationID("compressed")
-                TableColumn(L("实际内存"), sortUsing: ProcSort(.realMemory)) { MetricCell(metric: $0.realMemory, heatEnabled: false) }
-                    .width(min: 64, ideal: 76, max: 130).customizationID("realMemory")
-                TableColumn(L("峰值内存"), sortUsing: ProcSort(.peakMemory)) { MetricCell(metric: $0.peakMemory, heatEnabled: false) }
-                    .width(min: 64, ideal: 76, max: 130).customizationID("peakMemory")
-            }
-            Group {
-                TableColumn(L("可清除"), sortUsing: ProcSort(.purgeableMemory)) { MetricCell(metric: $0.purgeable, heatEnabled: false) }
-                    .width(min: 56, ideal: 67, max: 130).customizationID("purgeable")
-                TableColumn(L("Mach 端口"), sortUsing: ProcSort(.machPorts)) { MetricCell(metric: $0.machPorts, heatEnabled: false) }
-                    .width(min: 50, ideal: 63, max: 100).customizationID("machPorts")
-                TableColumn(L("运行中线程"), sortUsing: ProcSort(.runningThreads)) { MetricCell(metric: $0.runningThreads, heatEnabled: false) }
-                    .width(min: 56, ideal: 67, max: 110).customizationID("runningThreads")
-                TableColumn(L("能耗分数"), sortUsing: ProcSort(.powerScore)) { MetricCell(metric: $0.powerScore, heatEnabled: false) }
-                    .width(min: 56, ideal: 63, max: 110).customizationID("powerScore")
-                TableColumn(L("CPU 功耗"), sortUsing: ProcSort(.power)) { MetricCell(metric: $0.power, heatEnabled: false) }
-                    .width(min: 78, ideal: 84, max: 130).customizationID("power")
-                TableColumn(L("累计能耗"), sortUsing: ProcSort(.energy)) { MetricCell(metric: $0.energy, heatEnabled: false) }
-                    .width(min: 64, ideal: 74, max: 120).customizationID("energy")
-                TableColumn(L("阻止睡眠"), sortUsing: ProcSort(.preventingSleep)) { MetricCell(metric: $0.sleep, heatEnabled: false) }
-                    .width(min: 56, ideal: 62, max: 100).customizationID("sleep")
-                TableColumn(L("沙盒"), sortUsing: ProcSort(.sandbox)) { MetricCell(metric: $0.sandbox, heatEnabled: false) }
-                    .width(min: 40, ideal: 46, max: 80).customizationID("sandbox")
-                TableColumn(L("窗口"), sortUsing: ProcSort(.windowed)) { MetricCell(metric: $0.windowed, heatEnabled: false) }
-                    .width(min: 40, ideal: 46, max: 80).customizationID("windowed")
-                TableColumn(L("磁盘"), sortUsing: ProcSort(.disk)) { MetricCell(metric: $0.diskRate, heatEnabled: heat, tint: Theme.diskRead) }
-                    .width(min: 64, ideal: 76, max: 130).customizationID("diskRate")
-            }
-            Group {
-                TableColumn(L("读取速率"), sortUsing: ProcSort(.diskRead)) { MetricCell(metric: $0.readRate, heatEnabled: heat, tint: Theme.diskRead) }
-                    .width(min: 70, ideal: 79, max: 130).customizationID("readRate")
-                TableColumn(L("写入速率"), sortUsing: ProcSort(.diskWrite)) { MetricCell(metric: $0.writeRate, heatEnabled: heat, tint: Theme.diskWrite) }
-                    .width(min: 70, ideal: 79, max: 130).customizationID("writeRate")
-                TableColumn(L("读取的字节"), sortUsing: ProcSort(.diskReadTotal)) { MetricCell(metric: $0.readTotal, heatEnabled: false) }
-                    .width(min: 76, ideal: 84, max: 140).customizationID("readTotal")
-                TableColumn(L("写入的字节"), sortUsing: ProcSort(.diskWriteTotal)) { MetricCell(metric: $0.writeTotal, heatEnabled: false) }
-                    .width(min: 76, ideal: 84, max: 140).customizationID("writeTotal")
-                TableColumn(L("网络"), sortUsing: ProcSort(.network)) { MetricCell(metric: $0.netRate, heatEnabled: heat, tint: Theme.netReceive) }
-                    .width(min: 64, ideal: 74, max: 130).customizationID("netRate")
-                TableColumn(L("发送速率"), sortUsing: ProcSort(.networkSend)) { MetricCell(metric: $0.sendRate, heatEnabled: false) }
-                    .width(min: 70, ideal: 79, max: 130).customizationID("sendRate")
-                TableColumn(L("接收速率"), sortUsing: ProcSort(.networkReceive)) { MetricCell(metric: $0.recvRate, heatEnabled: false) }
-                    .width(min: 70, ideal: 79, max: 130).customizationID("recvRate")
-                TableColumn(L("发送的字节"), sortUsing: ProcSort(.networkSentTotal)) { MetricCell(metric: $0.sentTotal, heatEnabled: false) }
-                    .width(min: 76, ideal: 84, max: 140).customizationID("sentTotal")
-                TableColumn(L("接收的字节"), sortUsing: ProcSort(.networkReceivedTotal)) { MetricCell(metric: $0.recvTotal, heatEnabled: false) }
-                    .width(min: 76, ideal: 84, max: 140).customizationID("recvTotal")
-                TableColumn(L("发送的包"), sortUsing: ProcSort(.packetsOut)) { MetricCell(metric: $0.packetsOut, heatEnabled: false) }
-                    .width(min: 64, ideal: 70, max: 130).customizationID("packetsOut")
-            }
-            Group {
-                TableColumn(L("接收的包"), sortUsing: ProcSort(.packetsIn)) { MetricCell(metric: $0.packetsIn, heatEnabled: false) }
-                    .width(min: 64, ideal: 70, max: 130).customizationID("packetsIn")
-                TableColumn("GPU", sortUsing: ProcSort(.gpu)) { MetricCell(metric: $0.gpu, heatEnabled: false) }
-                    .width(min: 50, ideal: 55, max: 100).customizationID("gpu")
-                TableColumn(L("GPU 时间"), sortUsing: ProcSort(.gpuTime)) { MetricCell(metric: $0.gpuTime, heatEnabled: false) }
-                    .width(min: 60, ideal: 67, max: 120).customizationID("gpuTime")
-                TableColumn(L("种类"), sortUsing: ProcSort(.architecture)) { row in Text(row.kindText).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
-                    .width(min: 50, ideal: 62, max: 120).customizationID("kind")
-                TableColumn(L("端口"), sortUsing: ProcSort(.ports)) { PortsCell(display: $0.ports) }
-                    .width(min: 60, ideal: 97, max: 260).customizationID("ports")
-                TableColumn("PID", sortUsing: ProcSort(.pid)) { row in
-                    Text(row.pidText).font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 44, ideal: 51, max: 90).customizationID("pid")
-                TableColumn(L("用户"), sortUsing: ProcSort(.user)) { row in Text(row.user).font(.system(size: 12)).lineLimit(1) }
-                    .width(min: 60, ideal: 77, max: 160).customizationID("user")
-                TableColumn(L("父进程"), sortUsing: ProcSort(.parentPID)) { row in Text(row.parentText).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
-                    .width(min: 80, ideal: 123, max: 220).customizationID("ppid")
-                TableColumn(L("进程组"), sortUsing: ProcSort(.processGroup)) { row in
-                    Text(row.primary?.activity.processGroupID.map { String($0) } ?? "").font(.system(size: 12).monospacedDigit()).frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 44, ideal: 53, max: 90).customizationID("pgid")
-                TableColumn("nice", sortUsing: ProcSort(.nice)) { row in
-                    Text(row.primary?.nice.map { String($0) } ?? "").font(.system(size: 12).monospacedDigit()).frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 36, ideal: 39, max: 70).customizationID("nice")
-            }
-            Group {
-                TableColumn(L("状态"), sortUsing: ProcSort(.status)) { row in Text(row.statusText).font(.system(size: 12)).foregroundStyle(.secondary) }
-                    .width(min: 50, ideal: 56, max: 100).customizationID("status")
-                TableColumn(L("启动时间"), sortUsing: ProcSort(.startTime)) { row in
-                    Text(row.primary.map { DateText.string($0.startDate) } ?? "").font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
-                }
-                .width(min: 90, ideal: 123, max: 200).customizationID("start")
-                TableColumn(L("路径"), sortUsing: ProcSort(.path)) { row in
-                    Text(row.isSection ? "" : (row.path.isEmpty ? L("无权限") : row.path))
-                        .font(.system(size: 12)).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                }
-                .width(min: 120, ideal: 229).customizationID("path")
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .contextMenu(forSelectionType: String.self) { ids in
-            ProcessContextMenu(model: model, ids: ids)
-        } primaryAction: { ids in
-            if let r = model.records(forRowIDs: ids).first { model.inspect(r.identity) }
-        }
-        .onDeleteCommand { if model.canTerminateSelection { model.showStopDialog = true } }
-        .accessibilityLabel(L("进程列表，\(model.processLens.title)"))
-    }
-
-    private func nameCell(_ row: ProcRow) -> some View {
-        HStack(spacing: 5) {
-            if row.isSection {
-                Text(row.name)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
-                    .accessibilityAddTraits(.isHeader)
-            } else {
-                if row.depth > 0 {
-                    Color.clear.frame(width: CGFloat(row.depth) * 14, height: 1)
-                }
-                if row.childCount > 0 {
-                    Button {
-                        toggle(row)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .bold))
-                            .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
-                            .frame(width: 12, height: 14)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(row.isExpanded ? L("收起") : L("展开"))
-                } else if model.processLayout != .flat {
-                    Color.clear.frame(width: 12, height: 1)
-                }
-                FileIcon(path: row.iconPath)
-                Text(row.name)
-                    .font(.system(size: 12.5))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .foregroundStyle(row.isContext ? HierarchicalShapeStyle.secondary : HierarchicalShapeStyle.primary)
-                if case .group(let g) = row.kind, g.members.count > 1 {
-                    Text("\(g.members.count)")
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Theme.groupFill, in: Capsule())
-                }
-            }
-        }
-    }
-
-    private func toggle(_ row: ProcRow) {
-        switch row.kind {
-        case .group(let g):
-            if model.expandedGroups.contains(g.id) { model.expandedGroups.remove(g.id) } else { model.expandedGroups.insert(g.id) }
-        case .process(let r):
-            if model.collapsedTree.contains(r.identity) { model.collapsedTree.remove(r.identity) } else { model.collapsedTree.insert(r.identity) }
-        case .section:
-            break
         }
     }
 
@@ -591,9 +401,6 @@ struct ProcessesView: View {
 
     private func switchLens(to lens: ProcessLens) {
         guard loadedLens != lens else { return }
-        loadedLens = nil
-        columns = settings.load(TableColumnCustomization<ProcRow>.self, key: SettingsKeys.lensColumnsPrefix + lens.rawValue)
-            ?? ProcColumns.customization(for: lens)
         sortOrder = [ProcSort(lens.defaultSort, order: .reverse)]
         loadedLens = lens
     }
@@ -614,50 +421,6 @@ struct ProcessesView: View {
             }
         }
         return lines.joined(separator: "\n")
-    }
-}
-
-// MARK: - 右键菜单
-
-struct ProcessContextMenu: View {
-    let model: AppModel
-    let ids: Set<String>
-
-    var body: some View {
-        let records = model.records(forRowIDs: ids)
-        let usable = !records.isEmpty
-        Button(L("检查")) { if let r = records.first { model.inspect(r.identity) } }
-            .disabled(records.count != 1)
-        Divider()
-        Button(L("退出")) { model.requestTermination(kind: .quit, rowIDs: ids) }
-            .disabled(!usable)
-        Button(L("强制退出…")) { model.requestTermination(kind: .forceKill, rowIDs: ids) }
-            .disabled(!usable)
-        Menu(L("发送信号")) {
-            ForEach(ProcessSignal.menuOrder) { s in
-                Button(s.title) { model.requestSignal(s, identities: Set(records.map(\.identity))) }
-            }
-        }
-        .disabled(!usable)
-        Divider()
-        Button(L("在访达中显示")) { model.revealInFinder(records) }
-            .disabled(!usable)
-        Button(L("只显示所选进程")) {
-            model.processSelection = ids
-            model.processFilter = .selected
-        }
-        .disabled(!usable)
-        Divider()
-        Button(L("拷贝名称")) { model.copyToPasteboard(records.map(\.name).joined(separator: "\n")) }
-            .disabled(!usable)
-        Button(L("拷贝 PID")) { model.copyToPasteboard(records.map { String($0.pid) }.joined(separator: "\n")) }
-            .disabled(!usable)
-        Button(L("拷贝路径")) { model.copyToPasteboard(records.compactMap(\.executablePath).joined(separator: "\n")) }
-            .disabled(records.allSatisfy { $0.executablePath == nil })
-        Button(L("拷贝端口")) {
-            model.copyToPasteboard(records.compactMap { r in r.activity.ports.value.flatMap { $0.isEmpty ? nil : L("\(r.name) (\(r.pid))：\($0.summary)") } }.joined(separator: "\n"))
-        }
-        .disabled(records.allSatisfy { $0.activity.ports.value?.isEmpty ?? true })
     }
 }
 

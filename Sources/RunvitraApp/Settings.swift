@@ -247,7 +247,7 @@ enum SettingsKeys {
     static let activityFilter = "activityFilter"
     static let processLens = "processLens"
     static let processLayout = "processLayout"
-    static let lensColumnsPrefix = "lensColumns.v1."
+    static let lensColumnsPrefix = "lensColumns.v2."
     static let showSummary = "showLensSummary"
     static let alerts = "alertSettings"
     static let launchHiddenAtLogin = "launchHiddenAtLogin"

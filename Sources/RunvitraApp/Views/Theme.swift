@@ -29,7 +29,8 @@ enum Theme {
     // MARK: 表面
     static let canvas = dynamic(light: (0.957, 0.961, 0.973), dark: (0.067, 0.071, 0.082))
     static let sidebar = dynamic(light: (0.925, 0.929, 0.945), dark: (0.090, 0.094, 0.110))
-    static let surface = dynamic(light: (1, 1, 1), dark: (0.106, 0.110, 0.129))
+    static let surface = Color(nsColor: surfaceNSColor)
+    static let surfaceNSColor = dynamicNS(light: (1, 1, 1), dark: (0.106, 0.110, 0.129))
     static let raised = dynamic(light: (0.965, 0.969, 0.980), dark: (0.141, 0.145, 0.169))
     static let hairline = Color.primary.opacity(0.075)
     static let groupFill = Color.primary.opacity(0.04)
@@ -39,11 +40,15 @@ enum Theme {
     static let pagePadding: CGFloat = 16
 
     private static func dynamic(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+        Color(nsColor: dynamicNS(light: light, dark: dark))
+    }
+
+    private static func dynamicNS(light: (Double, Double, Double), dark: (Double, Double, Double)) -> NSColor {
+        NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let c = isDark ? dark : light
             return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
-        })
+        }
     }
 }
 

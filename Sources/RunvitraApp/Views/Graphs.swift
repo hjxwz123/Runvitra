@@ -148,25 +148,6 @@ struct Sparkline: View {
 }
 
 /// 表格里的逐进程 CPU 趋势（0...100，按整机容量换算）。
-struct TrendCell: View {
-    let values: [UInt8]
-    var color: Color = Theme.cpu
-
-    var body: some View {
-        Canvas { context, size in
-            guard values.count > 1 else { return }
-            let peak = max(10, Double(values.max() ?? 0))
-            let top = min(100, GraphMath.niceCeiling(peak))
-            let rect = CGRect(x: 0, y: 2, width: size.width, height: size.height - 4)
-            let paths = GraphMath.path(values.map { Double($0) }, in: rect, capacity: ProcessStore.trendCapacity, top: top)
-            context.fill(paths.area, with: .color(color.opacity(0.16)))
-            context.stroke(paths.line, with: .color(color.opacity(0.9)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
-        }
-        .frame(height: 16)
-        .accessibilityHidden(true)
-    }
-}
-
 struct LegendDot: View {
     let color: Color
     let title: String
