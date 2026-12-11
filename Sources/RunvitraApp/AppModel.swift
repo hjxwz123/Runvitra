@@ -132,10 +132,14 @@ final class AppModel: ObservableObject {
     /// 菜单栏面板正在显示（它列出 CPU 占用最高的进程，后台也要采逐进程数据）。
     @Published var menuPanelVisible = false
     /// 面板显示时每次采样发一次变化，面板据此刷新。
-    let menuPanelFeed = MenuPanelFeed()
+    let menuPanelFeed = RefreshFeed()
+    /// 菜单栏图标显示实时数据时每次采样刷新。
+    let trayFeed = RefreshFeed()
     /// 主窗口确实在屏幕上（没有最小化、隐藏或被其他窗口完全挡住）。
     @Published private(set) var mainWindowOnScreen = true
     private var occlusionObserver: NSObjectProtocol?
+    /// 最近一次的主窗口（关闭后 mainWindow 为 nil，但它可能还在 NSApp.windows 里）。
+    private weak var lastMainWindow: NSWindow?
 
     /// 有人在看主窗口：按正在看的页面全速采样；否则按后台档位。
     var uiActive: Bool { windowVisible && mainWindowOnScreen }
@@ -259,8 +263,7 @@ final class AppModel: ObservableObject {
     /// 主窗口关闭后的采样间隔：菜单栏或程序坞图标显示实时数据、菜单栏面板或浮动窗口开着时每 2 秒，否则每 5 秒。
     private var backgroundInterval: TimeInterval {
         let showsLiveData = (settings.menuBarLabel != .icon && UserDefaults.standard.bool(forKey: SettingsKeys.showMenuBarExtra))
-            || settings.dockIconMode != .appIcon || menuPanelVisible
-            || NSApp.windows.contains { $0.isVisible && $0 !== mainWindow && !$0.className.contains("StatusBar") && !($0 is NSPanel) }
+            || settings.dockIconMode != .appIcon || menuPanelVisible || auxiliaryWindowVisible
         return showsLiveData ? 2 : 5
     }
 
@@ -360,6 +363,7 @@ final class AppModel: ObservableObject {
     private func handle(_ result: SamplingResult) {
         let started = ProcessInfo.processInfo.systemUptime
         defer { processingSeconds += ProcessInfo.processInfo.systemUptime - started }
+        updatePublishing()
         if result.processesSampled {
             store.update(result)
         }
@@ -379,6 +383,7 @@ final class AppModel: ObservableObject {
         alerts.evaluate(sections: store.sections, system: result.system, settings: settings, logicalCores: store.logicalCores, now: result.date)
         if result.date.timeIntervalSince(lastSessionRefresh) > 10 { refreshSessions() }
         if menuPanelVisible { menuPanelFeed.tick() }
+        trayFeed.tick()
     }
 
     private func updateHistoryState(samplingPaused: Bool) {
@@ -399,6 +404,7 @@ final class AppModel: ObservableObject {
     func attach(window: NSWindow) {
         guard mainWindow !== window else { return }
         mainWindow = window
+        lastMainWindow = window
         window.level = settings.alwaysOnTop ? .floating : .normal
         if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
         mainWindowOnScreen = true
@@ -411,9 +417,24 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 只有主窗口（或浮动窗口）在屏幕上时，进程和性能数据的变化才通知界面。
+    private func updatePublishing() {
+        performance.publishes = uiActive || auxiliaryWindowVisible
+        store.publishes = uiActive
+    }
+
+    /// 主窗口以外的普通窗口（CPU 使用率等浮动窗口）在屏幕上。
+    private var auxiliaryWindowVisible: Bool {
+        NSApp.windows.contains {
+            $0.isVisible && $0 !== mainWindow && $0 !== lastMainWindow
+                && !($0 is NSPanel) && !$0.className.contains("StatusBar")
+        }
+    }
+
     private func setMainWindowOnScreen(_ onScreen: Bool) {
         guard onScreen != mainWindowOnScreen else { return }
         mainWindowOnScreen = onScreen
+        updatePublishing()
         updateSamplingProfile()
         // 回到窗口时立即刷新，不显示被挡住期间的旧数据。
         if onScreen && settings.updateSpeed != .paused { refreshNow() }
@@ -435,6 +456,7 @@ final class AppModel: ObservableObject {
         }
         hasShownWindowOnce = true
         windowVisible = true
+        updatePublishing()
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         apply(speed: settings.updateSpeed)
     }
@@ -442,6 +464,7 @@ final class AppModel: ObservableObject {
     func windowDidDisappear() {
         windowVisible = false
         mainWindow = nil
+        updatePublishing()
         apply(speed: settings.updateSpeed)
         history.saveNow()
         // 后台运行：去掉程序坞图标，只留菜单栏图标，并归还窗口占用的内存。

@@ -9,7 +9,14 @@ import UserNotifications
 
 @MainActor
 final class ProcessStore: ObservableObject {
-    @Published private(set) var result: SamplingResult?
+    /// 最近一轮采样。变化只在 `publishes` 为真（有人在看主窗口）时通知界面：
+    /// 窗口关闭或被挡住时，SwiftUI 仍保留着这些视图，每次采样都通知会白白重绘整张进程表。
+    private(set) var result: SamplingResult?
+
+    /// 是否把数据变化通知界面。从假变真时补发一次，界面立即显示最新数据。
+    var publishes = true {
+        didSet { if publishes && !oldValue { objectWillChange.send() } }
+    }
     /// 分组后的完整快照（未搜索、未排序）。
     private(set) var sections: [ProcessSection] = []
     private(set) var recordsByIdentity: [ProcessIdentity: ProcessRecord] = [:]
@@ -27,6 +34,7 @@ final class ProcessStore: ObservableObject {
     }
 
     func update(_ r: SamplingResult) {
+        if publishes { objectWillChange.send() }
         sections = ProcessGrouper.group(records: r.processes, apps: r.apps)
         var byID: [ProcessIdentity: ProcessRecord] = [:]
         var byPID: [Int32: ProcessRecord] = [:]
@@ -105,9 +113,14 @@ enum PerfDevice: Hashable, Identifiable {
 final class PerformanceStore: ObservableObject {
     static let capacity = 60
 
-    @Published private(set) var system: SystemMetrics = .empty
-    @Published private(set) var volumes: [VolumeInfo] = []
-    @Published private(set) var processCount = 0
+    // 这些属性的变化只在 `publishes` 为真时通知界面（主窗口或浮动窗口在屏幕上）；菜单栏图标和面板各有自己的刷新信号。
+    private(set) var system: SystemMetrics = .empty
+    private(set) var volumes: [VolumeInfo] = []
+    private(set) var processCount = 0
+
+    var publishes = true {
+        didSet { if publishes && !oldValue { objectWillChange.send() } }
+    }
 
     private(set) var cpu = TimeSeries<Double?>(capacity: capacity)
     private(set) var cpuSystem = TimeSeries<Double?>(capacity: capacity)
@@ -133,8 +146,8 @@ final class PerformanceStore: ObservableObject {
     private(set) var processPower = TimeSeries<Double?>(capacity: capacity)
     private(set) var batteryCharge = TimeSeries<Double?>(capacity: capacity)
     /// 可读进程的线程合计与读不到的进程数。
-    @Published private(set) var threadTotal: MeasuredSum<Int> = MeasuredSum(total: .pending, missingCount: 0)
-    @Published private(set) var powerTotal: MeasuredSum<Double> = MeasuredSum(total: .pending, missingCount: 0)
+    private(set) var threadTotal: MeasuredSum<Int> = MeasuredSum(total: .pending, missingCount: 0)
+    private(set) var powerTotal: MeasuredSum<Double> = MeasuredSum(total: .pending, missingCount: 0)
     private(set) var interval: TimeInterval = 1
     private var lastVolumeRefresh: Date?
 
@@ -145,6 +158,7 @@ final class PerformanceStore: ObservableObject {
     }
 
     func append(_ m: SystemMetrics, interval: TimeInterval, processCount: Int) {
+        if publishes { objectWillChange.send() }
         if interval > 0 { self.interval = interval }
         cpu.append(m.cpu.value.map { $0.busy * 100 })
         cpuSystem.append(m.cpu.value.map { $0.system * 100 })
@@ -189,7 +203,11 @@ final class PerformanceStore: ObservableObject {
         lastVolumeRefresh = Date()
         Task.detached(priority: .utility) {
             let list = DiskSampler.volumes()
-            await MainActor.run { [weak self] in self?.volumes = list }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if self.publishes { self.objectWillChange.send() }
+                self.volumes = list
+            }
         }
     }
 
@@ -235,6 +253,7 @@ final class PerformanceStore: ObservableObject {
     }
 
     func reset() {
+        objectWillChange.send()
         cpu.removeAll(); cpuSystem.removeAll(); memory.removeAll()
         perCore = []
         diskRead = [:]; diskWrite = [:]; netReceive = [:]; netSend = [:]; gpuUtilization = [:]
@@ -639,11 +658,11 @@ final class ServicesStore: ObservableObject {
     }
 }
 
-// MARK: - 菜单栏面板刷新
+// MARK: - 刷新信号
 
-/// 菜单栏面板显示时，每次采样发一次变化。
+/// 每次采样发一次变化。菜单栏图标和菜单栏面板观察它，而不是观察整个 PerformanceStore。
 @MainActor
-final class MenuPanelFeed: ObservableObject {
+final class RefreshFeed: ObservableObject {
     @Published private(set) var revision = 0
 
     func tick() { revision &+= 1 }

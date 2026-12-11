@@ -113,6 +113,11 @@ final class SnapshotDriver {
             for lens in ProcessLens.allCases where lens != .overview {
                 model.processLens = lens
                 await sleep(1.6)
+                // 能耗分数要等 top 采样两次（打开能耗透镜后约 1–3 秒）。
+                if lens == .energy {
+                    await waitUntil(8) { (model.store.result?.processes ?? []).contains { $0.activity.powerScore.value != nil } }
+                    await sleep(0.4)
+                }
                 shot(model.window, "lens-\(lens.rawValue)-\(suffix)")
             }
             model.processLens = .overview
@@ -438,6 +443,11 @@ final class SnapshotDriver {
         model.processLens = .network
         await sleep(3)
         await measureCPU(model, "进程页 · 网络透镜")
+        // 平时 top 只采样一次（没有能耗分数）；打开能耗透镜后改为采样两次，几秒内应有实测值。
+        model.processLens = .energy
+        await waitUntil(10) { (model.store.result?.processes ?? []).contains { $0.activity.powerScore.value != nil } }
+        let scored = (model.store.result?.processes ?? []).filter { $0.activity.powerScore.value != nil }.count
+        check("能耗分数：打开能耗视图后几秒内有实测值", scored > 0, "\(scored) 个进程")
         model.processLens = .memory
         await sleep(3)
         await measureCPU(model, "进程页 · 内存透镜")
@@ -472,13 +482,36 @@ final class SnapshotDriver {
         await sleep(4)
         check("后台运行：继续采样", model.performance.cpu.values.compactMap { $0 }.count >= samples, "")
         memory(model, "后台")
+        let rendersBeforeClosed = RenderCounter.counts
         await measureCPU(model, "关闭窗口后")
+        let closedRedraws = ["ProcessesView", "LensBar", "PulseCard", "PerformanceView"]
+            .map { (RenderCounter.counts[$0] ?? 0) - (rendersBeforeClosed[$0] ?? 0) }.reduce(0, +)
+        check("关闭窗口后主窗口的视图不再重绘", closedRedraws == 0, "\(closedRedraws) 次")
+        check("关闭窗口后只采整机指标", !model.samplingProfile().processes)
         model.showMainWindow()
         await waitUntil(5) { model.window?.isVisible == true }
         check("后台运行：从菜单栏重新打开主窗口", model.window?.isVisible == true && NSApp.activationPolicy() == .regular)
         await sleep(2)
         shot(model.window, "reopened-light")
         memory(model, "重新打开后")
+
+        // 最小化：窗口不在屏幕上时按后台档位采样，进程表和性能图不重绘；还原后立即恢复。
+        if let window = model.window {
+            window.miniaturize(nil)
+            await waitUntil(6) { !model.mainWindowOnScreen }
+            check("最小化后按后台档位采样", !model.uiActive && !model.samplingProfile().processes,
+                  "窗口在屏幕上：\(model.mainWindowOnScreen)")
+            await sleep(2)
+            let before = RenderCounter.counts
+            await measureCPU(model, "最小化后", seconds: 12)
+            let tableRedraws = (RenderCounter.counts["ProcessesView"] ?? 0) - (before["ProcessesView"] ?? 0)
+            check("最小化后进程表不重绘", tableRedraws == 0, "\(tableRedraws) 次")
+            window.deminiaturize(nil)
+            await waitUntil(6) { model.mainWindowOnScreen }
+            let sequence = model.store.result?.sequence ?? 0
+            await waitUntil(6) { (model.store.result?.sequence ?? 0) > sequence && model.samplingProfile().processes }
+            check("还原后恢复全速采样", model.uiActive && (model.store.result?.sequence ?? 0) > sequence)
+        }
     }
 
     private func memory(_ model: AppModel, _ label: String) {

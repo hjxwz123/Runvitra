@@ -25,7 +25,7 @@ struct MenuBarLabel: View {
             Image(nsImage: TrayIcon.image)
                 .accessibilityLabel("Runvitra")
         } else {
-            LiveMenuBarLabel(style: settings.menuBarLabel, performance: performance)
+            LiveMenuBarLabel(style: settings.menuBarLabel, feed: model.trayFeed, performance: performance)
         }
     }
 }
@@ -33,7 +33,8 @@ struct MenuBarLabel: View {
 /// 显示实时数据的菜单栏图标样式。
 private struct LiveMenuBarLabel: View {
     let style: MenuBarLabelStyle
-    @ObservedObject var performance: PerformanceStore
+    @ObservedObject var feed: RefreshFeed
+    let performance: PerformanceStore
 
     var body: some View {
         let _ = RenderCounter.hit("LiveMenuBarLabel")
@@ -150,7 +151,7 @@ private struct MenuBarContent: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
     /// 面板只在显示时随采样刷新：面板关上后 SwiftUI 可能仍保留这棵视图，不能让它每次采样都重绘。
-    @ObservedObject var feed: MenuPanelFeed
+    @ObservedObject var feed: RefreshFeed
     let performance: PerformanceStore
     let store: ProcessStore
     let thermal: ThermalStore
