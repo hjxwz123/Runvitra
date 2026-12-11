@@ -44,8 +44,10 @@ final class UpdateChecker: ObservableObject {
         let verdict: UpdateVerdict
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            verdict = UpdateVerdict.evaluate(status: status, data: data, currentVersion: Self.currentVersion)
+            let http = response as? HTTPURLResponse
+            let reset = (http?.value(forHTTPHeaderField: "X-RateLimit-Reset")).flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:))
+            verdict = UpdateVerdict.evaluate(status: http?.statusCode ?? 0, data: data,
+                                             currentVersion: Self.currentVersion, rateLimitReset: reset)
         } catch {
             verdict = .failed((error as NSError).localizedDescription)
         }

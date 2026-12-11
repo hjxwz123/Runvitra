@@ -50,6 +50,10 @@ final class UpdateVerdictTests: XCTestCase {
     func testStatusCodes() {
         XCTAssertEqual(UpdateVerdict.evaluate(status: 404, data: Data(), currentVersion: "0.1.0"), .noReleases)
         if case .failed = UpdateVerdict.evaluate(status: 403, data: Data(), currentVersion: "0.1.0") {} else { XCTFail() }
+        let reset = Date(timeIntervalSince1970: 1_800_000_000)   // 2027-01-15 08:00:00 UTC
+        XCTAssertEqual(UpdateVerdict.evaluate(status: 403, data: Data(), currentVersion: "0.1.0",
+                                              rateLimitReset: reset, timeZone: TimeZone(identifier: "UTC")!),
+                       .failed("GitHub 暂时限制了请求次数，请在 08:00 后再试"))
         if case .failed = UpdateVerdict.evaluate(status: 200, data: Data("{}".utf8), currentVersion: "0.1.0") {} else { XCTFail() }
         if case .failed = UpdateVerdict.evaluate(status: 200, data: release(tag: "nightly"), currentVersion: "0.1.0") {} else { XCTFail() }
     }

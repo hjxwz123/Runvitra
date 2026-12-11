@@ -109,8 +109,9 @@ public enum UpdateVerdict: Equatable, Sendable {
     case noReleases
     case failed(String)
 
-    /// 由 HTTP 状态码和响应体得出结论。
-    public static func evaluate(status: Int, data: Data, currentVersion: String) -> UpdateVerdict {
+    /// 由 HTTP 状态码和响应体得出结论。`rateLimitReset`：GitHub 的 `X-RateLimit-Reset`（限流时何时恢复）。
+    public static func evaluate(status: Int, data: Data, currentVersion: String,
+                                rateLimitReset: Date? = nil, timeZone: TimeZone = .current) -> UpdateVerdict {
         switch status {
         case 200:
             guard let release = try? GitHubRelease.decode(data) else { return .failed("无法解析 GitHub 的响应") }
@@ -122,7 +123,11 @@ public enum UpdateVerdict: Equatable, Sendable {
         case 404:
             return .noReleases
         case 403, 429:
-            return .failed("GitHub 暂时限制了请求次数，请稍后再试")
+            guard let reset = rateLimitReset else { return .failed("GitHub 暂时限制了请求次数，请稍后再试") }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            let c = calendar.dateComponents([.hour, .minute], from: reset)
+            return .failed(String(format: "GitHub 暂时限制了请求次数，请在 %02d:%02d 后再试", c.hour ?? 0, c.minute ?? 0))
         default:
             return .failed("GitHub 返回 HTTP \(status)")
         }

@@ -53,7 +53,7 @@ private struct RepositoryHero: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
                 HStack(spacing: 6) {
-                    HeroChip(symbol: "scale.3d", text: RunvitraRepository.licenseID)
+                    HeroChip(symbol: "scroll", text: RunvitraRepository.licenseID)
                     HeroChip(symbol: "swift", text: "Swift")
                     HeroChip(symbol: "apple.logo", text: "macOS 14+")
                     HeroChip(symbol: "tag", text: "v\(UpdateChecker.currentVersion)")
@@ -235,7 +235,7 @@ private struct LicenseCard: View {
             SectionLabel("许可证").padding(.leading, 4)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    Image(systemName: "scale.3d")
+                    Image(systemName: "scroll")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.diskRead)
                         .frame(width: 32, height: 32)
@@ -484,7 +484,7 @@ struct LicenseSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "scale.3d")
+                Image(systemName: "scroll")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.diskRead)
                     .frame(width: 30, height: 30)

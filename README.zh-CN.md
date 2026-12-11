@@ -86,7 +86,7 @@
     <td width="50%"><img src="docs/images/menubar.png" alt="菜单栏面板"><br><sub><b>菜单栏</b>：实时概览和占用最高的进程</sub></td>
   <tr>
     <td width="50%"><img src="docs/images/settings.png" alt="设置页的外观"><br><sub><b>设置</b>：外观跟随系统或固定浅色 / 深色，强调色可选</sub></td>
-    <td width="50%"><img src="docs/images/about.png" alt="关于页"><br><sub><b>关于</b>：版本、检查更新和这台 Mac 的信息</sub></td>
+    <td width="50%"><img src="docs/images/repository.png" alt="仓库页"><br><sub><b>仓库</b>：源代码、发布版本、问题反馈的入口，许可证和版本</sub></td>
   </tr>
 </table>
 

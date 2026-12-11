@@ -90,7 +90,7 @@ How each feature is implemented on macOS, its limits and its verification status
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/settings.png" alt="Appearance settings"><br><sub><b>Settings</b>: follow the system or fix light / dark, and pick an accent colour</sub></td>
-    <td width="50%"><img src="docs/images/about.png" alt="About page"><br><sub><b>About</b>: version, Check for Updates and this Mac's details</sub></td>
+    <td width="50%"><img src="docs/images/repository.png" alt="Repository page"><br><sub><b>Repository</b>: links to the source, releases and issues, plus licence and version</sub></td>
   </tr>
 </table>
 
