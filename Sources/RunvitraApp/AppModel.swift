@@ -131,6 +131,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var windowVisible = false
     /// 菜单栏面板正在显示（它列出 CPU 占用最高的进程，后台也要采逐进程数据）。
     @Published var menuPanelVisible = false
+    /// 面板显示时每次采样发一次变化，面板据此刷新。
+    let menuPanelFeed = MenuPanelFeed()
     /// 主窗口确实在屏幕上（没有最小化、隐藏或被其他窗口完全挡住）。
     @Published private(set) var mainWindowOnScreen = true
     private var occlusionObserver: NSObjectProtocol?
@@ -317,6 +319,7 @@ final class AppModel: ObservableObject {
     private func setMenuPanelVisible(_ visible: Bool) {
         guard visible != menuPanelVisible else { return }
         menuPanelVisible = visible
+        if visible { menuPanelFeed.tick() }
         if visible && !uiActive && appliedProfile?.processes != true {
             DispatchQueue.main.async { [weak self] in
                 self?.updateSamplingProfile()
@@ -351,7 +354,12 @@ final class AppModel: ObservableObject {
         sampler?.sampleOnce()
     }
 
+    /// 主线程处理采样结果累计用掉的秒数（自检用来区分数据处理和界面重绘的开销）。
+    private(set) var processingSeconds: Double = 0
+
     private func handle(_ result: SamplingResult) {
+        let started = ProcessInfo.processInfo.systemUptime
+        defer { processingSeconds += ProcessInfo.processInfo.systemUptime - started }
         if result.processesSampled {
             store.update(result)
         }
@@ -370,6 +378,7 @@ final class AppModel: ObservableObject {
         )
         alerts.evaluate(sections: store.sections, system: result.system, settings: settings, logicalCores: store.logicalCores, now: result.date)
         if result.date.timeIntervalSince(lastSessionRefresh) > 10 { refreshSessions() }
+        if menuPanelVisible { menuPanelFeed.tick() }
     }
 
     private func updateHistoryState(samplingPaused: Bool) {
@@ -378,8 +387,11 @@ final class AppModel: ObservableObject {
 
     func refreshSessions() {
         lastSessionRefresh = Date()
-        sessions = UserSessions.sessions()
-        consoleUID = UserSessions.consoleUID()
+        // 没变就不赋值：AppModel 的每次发布都会让整个窗口重新求值。
+        let next = UserSessions.sessions()
+        if next != sessions { sessions = next }
+        let uid = UserSessions.consoleUID()
+        if uid != consoleUID { consoleUID = uid }
     }
 
     // MARK: 窗口

@@ -215,6 +215,7 @@ struct ProcessesView: View {
     }
 
     var body: some View {
+        let _ = RenderCounter.hit("ProcessesView")
         VStack(spacing: 12) {
             LensBar(performance: performance, store: store)
             HStack(spacing: 12) {
@@ -667,6 +668,7 @@ struct LensBar: View {
     @ObservedObject var store: ProcessStore
 
     var body: some View {
+        let _ = RenderCounter.hit("LensBar")
         HStack(spacing: 8) {
             ForEach(ProcessLens.allCases) { lens in
                 let info = summary(lens)

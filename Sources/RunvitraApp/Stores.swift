@@ -638,3 +638,13 @@ final class ServicesStore: ObservableObject {
         }
     }
 }
+
+// MARK: - 菜单栏面板刷新
+
+/// 菜单栏面板显示时，每次采样发一次变化。
+@MainActor
+final class MenuPanelFeed: ObservableObject {
+    @Published private(set) var revision = 0
+
+    func tick() { revision &+= 1 }
+}

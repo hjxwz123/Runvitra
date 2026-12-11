@@ -39,6 +39,7 @@ final class SnapshotDriver {
     }
 
     func start(model: AppModel) {
+        RenderCounter.enabled = true
         Task { @MainActor [weak model] in
             try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
             try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -341,9 +342,24 @@ final class SnapshotDriver {
     private struct CPUSnapshot {
         var selfSeconds: Double
         var childSeconds: Double
+        var mainThreadSeconds: Double
         var uptime: Double
         var wakeups: UInt64
         var energyNJ: UInt64
+    }
+
+    /// 主线程累计 CPU 时间（这个函数在主线程上调用）。
+    private func mainThreadSeconds() -> Double {
+        let thread = mach_thread_self()
+        defer { mach_port_deallocate(mach_task_self_, thread) }
+        var info = thread_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count) }
+        }
+        guard kr == KERN_SUCCESS else { return 0 }
+        return Double(info.user_time.seconds + info.system_time.seconds)
+            + Double(info.user_time.microseconds + info.system_time.microseconds) / 1_000_000
     }
 
     private func cpuSnapshot() -> CPUSnapshot {
@@ -358,13 +374,16 @@ final class SnapshotDriver {
         let ok = withUnsafeMutablePointer(to: &info) { p in
             p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V6, $0) }
         } == 0
-        return CPUSnapshot(selfSeconds: seconds(me), childSeconds: seconds(children), uptime: ProcessInfo.processInfo.systemUptime,
+        return CPUSnapshot(selfSeconds: seconds(me), childSeconds: seconds(children), mainThreadSeconds: mainThreadSeconds(),
+                           uptime: ProcessInfo.processInfo.systemUptime,
                            wakeups: ok ? info.ri_pkg_idle_wkups + info.ri_interrupt_wkups : 0, energyNJ: ok ? info.ri_energy_nj : 0)
     }
 
     /// 记录一段时间内 Runvitra 自身（以及它运行的 top、nettop 等子进程）的 CPU 占用、唤醒次数和采样耗时。
     @discardableResult
     private func measureCPU(_ model: AppModel, _ label: String, seconds: Double = 20) async -> Double {
+        let renders = RenderCounter.counts
+        let processing = model.processingSeconds
         let a = cpuSnapshot()
         var durations: [Double] = []
         var lastSequence = model.store.result?.sequence
@@ -381,10 +400,24 @@ final class SnapshotDriver {
         let selfPercent = (b.selfSeconds - a.selfSeconds) / wall * 100
         let childPercent = (b.childSeconds - a.childSeconds) / wall * 100
         let average = durations.isEmpty ? 0 : durations.reduce(0, +) / Double(durations.count)
+        let mainPercent = (b.mainThreadSeconds - a.mainThreadSeconds) / wall * 100
+        let processingPercent = (model.processingSeconds - processing) / wall * 100
+        let redraws = RenderCounter.counts
+            .map { ($0.key, $0.value - (renders[$0.key] ?? 0)) }
+            .filter { $0.1 > 0 }
+            .sorted { $0.1 > $1.1 }
+            .map { "\($0.0) \($0.1)" }
+            .joined(separator: "、")
+        info("CPU 细分（\(label)）", String(format: "主线程 %.1f%%（其中处理采样结果 %.1f%%）· 其他线程 %.1f%% · 重绘：%@",
+                                         mainPercent, processingPercent, selfPercentOf(a, b, wall) - mainPercent, redraws.isEmpty ? "无" : redraws))
         info("CPU 占用（\(label)）", String(format: "Runvitra %.1f%% · 子进程 %.1f%% · 唤醒 %.0f 次/秒 · 采样 %d 次、平均 %.0f ms%@",
                                            selfPercent, childPercent, Double(b.wakeups &- a.wakeups) / wall, durations.count, average * 1000,
                                            b.energyNJ > a.energyNJ ? String(format: " · 能耗 %.2f W", Double(b.energyNJ - a.energyNJ) / 1e9 / wall) : ""))
         return selfPercent + childPercent
+    }
+
+    private func selfPercentOf(_ a: CPUSnapshot, _ b: CPUSnapshot, _ wall: Double) -> Double {
+        (b.selfSeconds - a.selfSeconds) / wall * 100
     }
 
     /// 各种状态下的 CPU 占用：进程页、性能页、设置页（几乎没有图表）和关闭窗口后。

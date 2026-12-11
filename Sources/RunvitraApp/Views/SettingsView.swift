@@ -51,6 +51,7 @@ struct SettingsPage: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        let _ = RenderCounter.hit("SettingsPage")
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(SettingsCategory.allCases) { category in

@@ -4,12 +4,14 @@ import RunvitraCore
 
 /// 菜单栏（托盘）图标。内容由设置决定：图标、CPU 百分比、CPU + 内存或 CPU 历史小图。
 struct MenuBarLabel: View {
-    @ObservedObject var model: AppModel
+    // 不观察 model 和 performance：只显示图标时不随采样重绘，实时样式由 LiveMenuBarLabel 观察。
+    let model: AppModel
     @ObservedObject var settings: AppSettings
-    @ObservedObject var performance: PerformanceStore
+    let performance: PerformanceStore
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let _ = RenderCounter.hit("MenuBarLabel")
         label
             .onAppear {
                 // 菜单栏图标一直存在：主窗口关闭后，也能从这里重新打开主窗口和设置。
@@ -19,9 +21,25 @@ struct MenuBarLabel: View {
 
     @ViewBuilder
     private var label: some View {
+        if settings.menuBarLabel == .icon {
+            Image(nsImage: TrayIcon.image)
+                .accessibilityLabel("Runvitra")
+        } else {
+            LiveMenuBarLabel(style: settings.menuBarLabel, performance: performance)
+        }
+    }
+}
+
+/// 显示实时数据的菜单栏图标样式。
+private struct LiveMenuBarLabel: View {
+    let style: MenuBarLabelStyle
+    @ObservedObject var performance: PerformanceStore
+
+    var body: some View {
+        let _ = RenderCounter.hit("LiveMenuBarLabel")
         let s = performance.system
         let cpu = s.cpu.value.map { Format.percent($0.busy * 100, digits: 0) } ?? "—"
-        switch settings.menuBarLabel {
+        switch style {
         case .icon:
             Image(nsImage: TrayIcon.image)
                 .accessibilityLabel("Runvitra")
@@ -119,7 +137,7 @@ struct MenuBarOverview: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        MenuBarContent(performance: model.performance, store: model.store, thermal: model.thermal, open: { page in
+        MenuBarContent(feed: model.menuPanelFeed, performance: model.performance, store: model.store, thermal: model.thermal, open: { page in
             if let page { model.page = page }
             model.showMainWindow()
         })
@@ -131,12 +149,15 @@ struct MenuBarOverview: View {
 private struct MenuBarContent: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
-    @ObservedObject var performance: PerformanceStore
-    @ObservedObject var store: ProcessStore
-    @ObservedObject var thermal: ThermalStore
+    /// 面板只在显示时随采样刷新：面板关上后 SwiftUI 可能仍保留这棵视图，不能让它每次采样都重绘。
+    @ObservedObject var feed: MenuPanelFeed
+    let performance: PerformanceStore
+    let store: ProcessStore
+    let thermal: ThermalStore
     let open: (Page?) -> Void
 
     var body: some View {
+        let _ = RenderCounter.hit("MenuBarContent")
         let s = performance.system
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {

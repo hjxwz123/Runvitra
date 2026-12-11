@@ -15,6 +15,7 @@ struct LensSummary: View {
     @State private var networkShowsData = true
 
     var body: some View {
+        let _ = RenderCounter.hit("LensSummary")
         // 窄的时候（例如打开检查器、窗口缩小）去掉图表，只留数字；还放不下就横向滚动，不把卡片撑出窗口。
         ViewThatFits(in: .horizontal) {
             panel.environment(\.summaryChartsHidden, false)

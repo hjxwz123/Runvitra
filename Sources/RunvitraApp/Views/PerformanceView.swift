@@ -9,6 +9,7 @@ struct PerformanceView: View {
     @ObservedObject var thermal: ThermalStore
 
     var body: some View {
+        let _ = RenderCounter.hit("PerformanceView")
         let devices = orderedDevices
         let selected = devices.first { $0.id == model.performanceDevice } ?? .cpu
         VStack(spacing: 12) {

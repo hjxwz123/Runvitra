@@ -9,6 +9,7 @@ struct RootView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let _ = RenderCounter.hit("RootView")
         HStack(spacing: 0) {
             // 换强调色或语言时重建侧栏和页面，让自绘控件重新取色、文字换成新语言（窗口本身不重建）。
             Sidebar(performance: model.performance, diagnostics: model.diagnostics, thermal: model.thermal)
@@ -82,11 +83,13 @@ struct RootView: View {
 private struct Sidebar: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
-    @ObservedObject var performance: PerformanceStore
+    // 不观察 performance / thermal：每次采样只重绘用到它们的小卡片，不重排整列侧栏。
+    let performance: PerformanceStore
     @ObservedObject var diagnostics: DiagnosticsController
-    @ObservedObject var thermal: ThermalStore
+    let thermal: ThermalStore
 
     var body: some View {
+        let _ = RenderCounter.hit("Sidebar")
         // 窗口矮时先去掉 CPU / 内存小曲线卡片；还放不下就让整列滚动，不溢出窗口。
         ViewThatFits(in: .vertical) {
             column(showsPulse: true)
@@ -120,20 +123,7 @@ private struct Sidebar: View {
                 if let job = diagnostics.job {
                     DiagnosticsProgress(job: job, startedAt: diagnostics.startedAt)
                 }
-                if thermal.snapshot?.anyManual == true {
-                    Button {
-                        model.page = .performance
-                        model.performanceDevice = PerfDevice.thermal.id
-                    } label: {
-                        Label(L("风扇为手动模式"), systemImage: "fanblades.fill")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Theme.fan)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(8)
-                            .background(Theme.fan.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
+                ManualFanNotice(thermal: thermal)
                 if showsPulse {
                     PulseCard(performance: performance)
                 }
@@ -141,6 +131,29 @@ private struct Sidebar: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
+        }
+    }
+}
+
+/// 风扇处于手动模式时在侧栏底部提醒。
+private struct ManualFanNotice: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var thermal: ThermalStore
+
+    var body: some View {
+        if thermal.snapshot?.anyManual == true {
+            Button {
+                model.page = .performance
+                model.performanceDevice = PerfDevice.thermal.id
+            } label: {
+                Label(L("风扇为手动模式"), systemImage: "fanblades.fill")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.fan)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(Theme.fan.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }
     }
 }
@@ -240,6 +253,7 @@ private struct PulseCard: View {
     @ObservedObject var performance: PerformanceStore
 
     var body: some View {
+        let _ = RenderCounter.hit("PulseCard")
         let s = performance.system
         Button {
             model.page = .performance
@@ -314,6 +328,7 @@ private struct PageHeader: View {
     @FocusState private var searchFocused: Bool
 
     var body: some View {
+        let _ = RenderCounter.hit("PageHeader")
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.page.title)
@@ -445,6 +460,7 @@ private struct PageContainer: View {
     let page: Page
 
     var body: some View {
+        let _ = RenderCounter.hit("PageContainer")
         switch page {
         case .processes:
             ProcessesView(store: model.store, performance: model.performance)

@@ -373,39 +373,44 @@ extension ColumnSort: @unchecked Sendable {}
 
 // MARK: - 电池图标
 
-/// 自绘的电池图标：按实际电量填充，按电量和充电状态着色；充电时叠加闪电，接着电源但没有充电时叠加插头。
+/// 自绘的电池图标：按实际电量填充，按电量和充电状态着色。充电时左侧带闪电，接着电源但没有充电时带插头
+/// （标记放在电池外面，电量多少都看得清）。
 struct BatteryGlyph: View {
     let battery: BatteryStatus
     var height: CGFloat = 11
 
     var body: some View {
         let width = (height * 2.15).rounded()
-        HStack(spacing: max(1, height * 0.08)) {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: height * 0.3, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.42), lineWidth: 1)
-                RoundedRectangle(cornerRadius: height * 0.17, style: .continuous)
-                    .fill(Self.color(for: battery))
-                    .frame(width: max(height * 0.2, (width - 4) * fraction))
-                    .padding(2)
+        HStack(spacing: max(2, height * 0.18)) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: height * 0.86, weight: .semibold))
+                    .foregroundStyle(symbolColor)
+                    .frame(width: height * 0.85)
             }
-            .frame(width: width, height: height)
-            .overlay {
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: height * 0.72, weight: .black))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.55), radius: 0.6)
+            HStack(spacing: max(1, height * 0.08)) {
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: height * 0.3, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.42), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: height * 0.17, style: .continuous)
+                        .fill(Self.color(for: battery))
+                        .frame(width: max(height * 0.2, (width - 4) * fraction))
+                        .padding(2)
                 }
+                .frame(width: width, height: height)
+                RoundedRectangle(cornerRadius: 1, style: .continuous)
+                    .fill(Color.primary.opacity(0.42))
+                    .frame(width: max(1.5, height * 0.14), height: height * 0.42)
             }
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                .fill(Color.primary.opacity(0.42))
-                .frame(width: max(1.5, height * 0.14), height: height * 0.42)
         }
         .accessibilityElement()
         .accessibilityLabel(L("电池"))
         .accessibilityValue(Text(verbatim: "\(Format.percent(battery.chargePercent, digits: 0)), \(battery.stateTitle)"))
         .help(Text(verbatim: "\(Format.percent(battery.chargePercent, digits: 0)) · \(battery.stateTitle)"))
+    }
+
+    private var symbolColor: Color {
+        battery.chargeState == .notCharging ? Color.secondary : Color(nsColor: .systemGreen)
     }
 
     private var fraction: CGFloat { CGFloat(min(100, max(0, battery.chargePercent)) / 100) }
@@ -428,5 +433,20 @@ struct BatteryGlyph: View {
         case .medium: return Color(nsColor: .systemYellow)
         case .high: return Color(nsColor: .systemGreen)
         }
+    }
+}
+
+// MARK: - 自检用的重绘计数
+
+/// 自检时统计主要视图的 body 求值次数，用来找出每次采样都被重绘、但其实不需要重绘的视图。
+/// 只在自检模式下计数。
+@MainActor
+enum RenderCounter {
+    static var enabled = false
+    private(set) static var counts: [String: Int] = [:]
+
+    static func hit(_ name: String) {
+        guard enabled else { return }
+        counts[name, default: 0] += 1
     }
 }

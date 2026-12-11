@@ -33,6 +33,7 @@ struct ProcessInspector: View {
     @State private var loadingFiles = false
 
     var body: some View {
+        let _ = RenderCounter.hit("ProcessInspector")
         VStack(spacing: 0) {
             if let identity, let r = store.recordsByIdentity[identity] {
                 header(r)
