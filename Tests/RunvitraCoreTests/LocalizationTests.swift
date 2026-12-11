@@ -27,6 +27,14 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(Localization.substitute("%d items", ["x"]), "%d items")
     }
 
+    func testContextSuffix() {
+        Localization.language = .zhHans
+        XCTAssertEqual(L("用户@@页面"), "用户")
+        Localization.language = .en
+        XCTAssertEqual(L("用户@@页面"), "Users")
+        XCTAssertEqual(L("用户"), "User")
+    }
+
     func testEnglishLookup() {
         Localization.language = .en
         XCTAssertEqual(L("进程"), "Processes")

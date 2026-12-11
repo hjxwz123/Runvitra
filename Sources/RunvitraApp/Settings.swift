@@ -16,7 +16,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .appHistory: return L("应用历史")
         case .startup: return L("启动项")
         case .services: return L("服务")
-        case .users: return L("用户")
+        case .users: return L("用户@@页面")
         case .settings: return L("设置")
         case .repository: return L("仓库")
         case .about: return L("关于")

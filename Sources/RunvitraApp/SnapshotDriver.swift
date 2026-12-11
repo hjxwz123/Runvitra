@@ -932,7 +932,7 @@ final class SnapshotDriver {
             info("屏幕可用区域", "\(Int(frame.width))×\(Int(frame.height))")
         }
         NSApp.appearance = NSAppearance(named: .aqua)
-        for size in [NSSize(width: 960, height: 600), NSSize(width: 1100, height: 660)] {
+        for size in [NSSize(width: 960, height: 600), NSSize(width: 1000, height: 650)] {
             model.window?.setContentSize(size)
             await sleep(1.0)
             let actual = model.window?.contentLayoutRect.size ?? .zero
@@ -983,13 +983,15 @@ final class SnapshotDriver {
         model.page = .processes
         await sleep(0.5)
         if let appMenu = NSApp.mainMenu?.items.first?.submenu,
-           let index = appMenu.items.firstIndex(where: { $0.title == L("设置…") }) {
-            check("设置：「设置…」菜单项（⌘,）", appMenu.items[index].keyEquivalent == ",")
+           let index = appMenu.items.firstIndex(where: { $0.keyEquivalent == "," }) {
+            check("设置：「设置…」菜单项（⌘,）", appMenu.items[index].title == L("设置…"),
+                  "「\(appMenu.items[index].title)」；应用菜单：" + appMenu.items.map(\.title).filter { !$0.isEmpty }.joined(separator: " | "))
             appMenu.performActionForItem(at: index)
             await sleep(1.0)
             check("设置：菜单项打开主窗口里的设置页", model.page == .settings)
         } else {
-            check("设置：「设置…」菜单项（⌘,）", false, "没有找到菜单项")
+            check("设置：「设置…」菜单项（⌘,）", false,
+                  "没有找到 ⌘, 菜单项；应用菜单：" + (NSApp.mainMenu?.items.first?.submenu?.items.map(\.title).joined(separator: " | ") ?? "无"))
         }
         model.page = .processes
     }

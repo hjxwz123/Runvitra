@@ -87,7 +87,7 @@ final class DiagnosticsController: ObservableObject {
         guard let work = makeWorkDirectory(model: model) else { return completion(.failed(L("无法创建临时目录"))) }
         let temp = work.appendingPathComponent("spindump.txt")
         let command = PrivilegedCommand.spindump(pid: target?.pid, duration: Self.spindumpSeconds, output: temp.path, ownerUID: getuid())
-        let label = target.map { L("\($0.name)（PID \(String($0.pid))）") } ?? L("所有进程")
+        let label = target.map { L("\($0.name)（PID \(String($0.pid))）") } ?? L("所有进程@@取样对象")
         start(.spindump(label))
         PrivilegedRunner.run(command, prompt: L("Runvitra 需要管理员权限来运行 spindump，对\(label)取样 \(Self.spindumpSeconds) 秒。")) { [weak self] outcome in
             self?.finish(outcome, temp: temp, destination: destination, work: work, model: model, success: L("spindump 报告已保存到 \(destination.path)。"), completion: completion)

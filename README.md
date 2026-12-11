@@ -29,12 +29,9 @@
 - **Complete.** Per-process compressed memory, Mach ports, packets and listening ports; *Applications in last 12 hours*, Sample Process, Spindump, System Diagnostics, Send Signal, Dock icon graphs and floating windows; plus **fan speeds, temperatures and fan control**.
 - **Honest.** Every number is either measured or clearly marked *waiting for first sample*, *no permission* or *not supported*. Nothing that couldn't be read is shown as 0, and nothing is estimated.
 - **Stays out of the way.** The close button only closes the window: Runvitra keeps working in the menu bar, and you quit it from the menu bar icon.
-- **Safe by default.** No kernel extension and no resident privileged helper. Spindump, System Diagnostics and fan control ask for your administrator password through the standard macOS dialog every time. Quit and Force Quit are separate actions, and the PID and start time are checked again before any signal is sent.
+- **Safe by default.** No kernel extension, and nothing privileged keeps running in the background. Spindump and System Diagnostics ask for your administrator password through the standard macOS dialog every time. Fan control does too, unless you turn on *Passwordless Fan Control*: you authorize once, and Runvitra installs a small helper that accepts only fan commands and only from administrator accounts. Quit and Force Quit are separate actions, and the PID and start time are checked again before any signal is sent.
 - **Your data stays on your Mac.** No analytics. History lives in `~/Library/Application Support/Runvitra`. The only network request is *Check for Updates*: when you click it (or turn on automatic checks) Runvitra asks GitHub once for the latest version, and sends nothing about your Mac.
-- **Matches your Mac.** Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick.
-
-> [!NOTE]
-> The interface is currently in Simplified Chinese.
+- **Matches your Mac.** Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick. The interface is in English and Simplified Chinese: it follows your macOS language, or you can choose one in Settings.
 
 ## Features
 
@@ -42,12 +39,12 @@
 | --- | --- |
 | **Processes** | Seven lenses that switch the columns, default sort and bottom summary chart; three layouts: grouped by type (helpers join their app only when the `.app` bundle path proves it), flat list, and process tree. 40+ columns including a CPU trend sparkline, memory, disk, network, GPU, **listening ports**, PID and parent. The filter menu matches Activity Monitor's *View* menu; the inspector has Overview, Memory, Statistics, and Files & Ports tabs. |
 | **Performance** | A row of device tiles (CPU, memory, GPU, fans, every disk, every network interface, content cache) with live sparklines; pick one for its chart and details. Rates and totals are kept apart, as are whole-system and per-process numbers. |
-| **Fans** | Current, minimum, maximum and target speed of every fan, auto or manual, plus the hottest and average temperature sensor. Set a fan to automatic, a fixed speed or maximum; each change asks for an administrator password. |
+| **Fans** | Current, minimum, maximum and target speed of every fan, auto or manual, plus the hottest and average temperature sensor. Set a fan to automatic, a fixed speed or maximum. Each change asks for an administrator password, or turn on *Passwordless Fan Control* once. |
 | **App history** | Per-app CPU time, disk, network and energy that Runvitra itself recorded. Choose a time range or clear it; the toolbar shows whether recording is on and how much time was actually covered. |
 | **Startup items** | launchd login items and agents that can be identified reliably. Runvitra's own login item is in *Settings › General* (with an optional menu-bar-only start); everything else links to *System Settings › Login Items & Extensions*. |
 | **Users** | Logged-in users next to accounts that only own background processes, with resources totalled per user. |
 | **Services** | launchd services and their state, per user and system-wide. Read-only. |
-| **Settings** | Inside the main window (<kbd>⌘,</kbd>). Appearance (system / light / dark, nine accent colours), launch at login and what the close button does, update speed, menu bar and Dock icons, app history, alerts, privacy and updates. |
+| **Settings** | Inside the main window (<kbd>⌘,</kbd>). Language (system / English / 简体中文), appearance (system / light / dark, nine accent colours), launch at login and what the close button does, update speed, menu bar and Dock icons, app history, alerts, privacy and updates. |
 | **Repository & About** | A repository banner with links to the source, releases, issues, CI and the parity document, plus licence and version cards; the About page has the version, *Check for Updates*, this Mac's system, processor and memory, and the copyright and licence notice. |
 | **Menu bar** | A tray icon with four styles (icon, CPU %, CPU + memory, CPU graph). The panel shows CPU, memory, network and disk tiles, fans and the top processes, with *Open Runvitra*, *Settings* and *Quit*. |
 
@@ -161,7 +158,7 @@ swift test   # RunvitraCore only: CPU deltas, grouping, search and sort, ports, 
 | Per-process network bytes and packets (`nettop`) | Nothing; nettop sees every user's processes |
 | Spindump, System Diagnostics | Administrator password, asked by macOS each time |
 | Fan speeds and temperatures | Nothing |
-| Changing fan speed | Administrator password, asked by macOS each time; the bundled `runvitra-fan` exits as soon as it has written the value |
+| Changing fan speed | Administrator password, asked by macOS each time; the bundled `runvitra-fan` exits as soon as it has written the value. With *Passwordless Fan Control* on: one authorization installs `runvitra-fan` as a root-owned setuid helper in `/Library/PrivilegedHelperTools`. It accepts only fan commands, works only for administrator accounts, never stays running, and can be removed from Settings › Privacy |
 | Open Runvitra at login | Nothing; macOS may ask you to approve it in *Login Items & Extensions* |
 | Reading the "Open at Login" list | *Automation › System Events*, asked only when you click the button |
 | CPU / memory alerts | Notifications, asked only when you turn alerts on |
@@ -198,8 +195,8 @@ Every push runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 1. **Linux**: the core unit tests in a `swift:6.1` container.
 2. **macOS 15**: all tests, including integration tests against the real system, then a universal `Runvitra.app`.
-3. **Self-test**: the packaged app starts under `lldb` in `--ui-snapshot` mode and drives itself through nearly 100 checks. They cover sampling, `top` and `nettop` data, every sort key, filters, ports, CSV, signals, priority, Quit and Force Quit, PID-reuse protection, running a task without a shell, startup items and launch at login, services, users, history and *Applications in last 12 hours*, Spindump and System Diagnostics, the fan helper (with passwordless `sudo` on the CI machine), real clicks on the header buttons, closing the window and reopening it from the background, appearance switching, the Settings page, *Check for Updates*, the menu bar icon, floating windows and Dock icons. It also records Runvitra's own memory use in the foreground and background.
-4. **Screenshots**: every page, lens, layout, inspector tab and settings category in light and dark, uploaded with `selftest.txt`. The CI virtual machine has no fans, so the fan page is screenshotted with mock values clearly labelled as preview data. Any failed check fails CI.
+3. **Self-test**: the packaged app starts under `lldb` in `--ui-snapshot` mode and drives itself through nearly 100 checks. They cover sampling, `top` and `nettop` data, every sort key, filters, ports, CSV, signals, priority, Quit and Force Quit, PID-reuse protection, running a task without a shell, startup items and launch at login, services, users, history and *Applications in last 12 hours*, Spindump and System Diagnostics, the fan helper and the passwordless helper's install, use and removal (with passwordless `sudo` on the CI machine), real clicks on the header buttons, closing the window and reopening it from the background, appearance switching, the English interface (no untranslated text), the Settings page, *Check for Updates*, the menu bar icon, floating windows and Dock icons. It also records Runvitra's own memory use in the foreground and background.
+4. **Screenshots**: every page, lens, layout, inspector tab and settings category in light and dark, in Chinese and English, plus every page at the smallest window size, uploaded with `selftest.txt`. The CI virtual machine has no fans, so the fan page is screenshotted with mock values clearly labelled as preview data. Any failed check fails CI.
 5. **Release**: pushing a `v*` tag creates a GitHub Release with the packaged app attached.
 
 ## Privacy

@@ -13,7 +13,7 @@ struct PerformanceView: View {
         let selected = devices.first { $0.id == model.performanceDevice } ?? .cpu
         VStack(spacing: 12) {
             ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
+                FadingHScroll {
                     HStack(spacing: 8) {
                         ForEach(devices) { device in
                             let info = DeviceSummary.make(device, performance, thermal)
@@ -666,9 +666,9 @@ private struct FanControlCard: View {
                     }
                 } label: {
                     if passwordless {
-                        Text(busy ? L("正在应用…") : L("应用"))
+                        Text(busy ? L("正在应用…") : L("应用@@按钮"))
                     } else {
-                        Label(busy ? L("正在应用…") : L("应用"), systemImage: "lock.fill")
+                        Label(busy ? L("正在应用…") : L("应用@@按钮"), systemImage: "lock.fill")
                     }
                 }
                 .buttonStyle(SoftButtonStyle(prominent: true))

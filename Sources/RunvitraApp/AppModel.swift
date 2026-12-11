@@ -179,6 +179,15 @@ final class AppModel: ObservableObject {
             .removeDuplicates()
             .sink { appearance in NSApp?.appearance = appearance.nsAppearance }
             .store(in: &cancellables)
+        settings.$language
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.startup.reloadIfLoaded()
+                self?.services.reloadIfLoaded()
+            }
+            .store(in: &cancellables)
         settings.$alerts
             .map(\.enabled)
             .removeDuplicates()

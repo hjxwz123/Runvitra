@@ -182,7 +182,7 @@ struct ProcessInspector: View {
                     }
                     .labelsHidden()
                     .fixedSize()
-                    Button(L("应用")) { applyPriority(r) }
+                    Button(L("应用@@按钮")) { applyPriority(r) }
                         .buttonStyle(SoftButtonStyle())
                         .help(L("普通用户只能降低自己进程的优先级（nice）"))
                 }

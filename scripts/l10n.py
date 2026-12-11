@@ -8,6 +8,7 @@ Sources/RunvitraCore/Translations.swift。
   scripts/l10n.py check           检查每个键都有英文译文、占位符数量一致（CI 运行）
   scripts/l10n.py wrap <文件…>    把含中文的字符串字面量包进 L(…)（一次性迁移用）
   scripts/l10n.py generate <json> 由 {键: 译文} 的 JSON 生成 Translations.swift
+  scripts/l10n.py add <键> <译文>  添加或修改一条译文
 """
 import json
 import os
@@ -203,8 +204,9 @@ def swift_escape(s):
     return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t")
 
 
-def generate(json_path):
-    table = json.load(open(json_path, encoding="utf-8"))
+def generate(json_path=None, table=None):
+    if table is None:
+        table = json.load(open(json_path, encoding="utf-8"))
     lines = [
         "// 由 scripts/l10n.py generate 生成：界面文字的英文译文。",
         "// 键是源代码里 L(\"…\") 的简体中文原文，插值记作 %@。",
@@ -247,5 +249,10 @@ if __name__ == "__main__":
         wrap(sys.argv[2:] or list(swift_files()))
     elif cmd == "generate":
         generate(sys.argv[2])
+    elif cmd == "add":
+        table = load_translations()
+        for k, v in zip(sys.argv[2::2], sys.argv[3::2]):
+            table[k] = v
+        generate(table=table)
     else:
         sys.exit(check())

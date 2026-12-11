@@ -412,7 +412,21 @@ struct AlertRecord: Identifiable, Equatable {
 @MainActor
 final class AlertController: ObservableObject {
     @Published private(set) var recent: [AlertRecord] = []
-    @Published private(set) var notificationStatus: String = L("未请求")
+    /// 系统通知的授权状态；显示时才翻译，切换界面语言后文字随之更新。
+    enum NotificationStatus {
+        case notRequested, notAnApp, granted, denied
+
+        var title: String {
+            switch self {
+            case .notRequested: return L("未请求")
+            case .notAnApp: return L("未以 .app 运行，只在应用内显示提醒")
+            case .granted: return L("已允许系统通知")
+            case .denied: return L("系统通知未获允许，只在应用内显示")
+            }
+        }
+    }
+
+    @Published private(set) var notificationStatus: NotificationStatus = .notRequested
 
     private var processCPU = SustainedThresholdDetector<String>(threshold: 80, duration: 60, cooldown: 900)
     private var processMemory = SustainedThresholdDetector<String>(threshold: 0, duration: 60, cooldown: 900)
@@ -435,12 +449,12 @@ final class AlertController: ObservableObject {
 
     func requestAuthorization() {
         guard canUseNotifications else {
-            notificationStatus = L("未以 .app 运行，只在应用内显示提醒")
+            notificationStatus = .notAnApp
             return
         }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
             Task { @MainActor [weak self] in
-                self?.notificationStatus = granted ? L("已允许系统通知") : L("系统通知未获允许，只在应用内显示")
+                self?.notificationStatus = granted ? .granted : .denied
             }
         }
     }
@@ -525,6 +539,11 @@ final class StartupStore: ObservableObject {
         }
     }
 
+    /// 切换界面语言后重新读取（列表里有读取时生成的文字）。
+    func reloadIfLoaded() {
+        if loaded { refresh() } else { refreshThisApp() }
+    }
+
     /// 只刷新 Runvitra 自己的登录项状态（设置窗口用，不读取第三方启动项）。
     func refreshThisApp() {
         thisApp = StartupItemsReader.thisAppItem()
@@ -576,6 +595,11 @@ final class ServicesStore: ObservableObject {
     func loadIfNeeded() {
         guard !loaded else { return }
         refresh()
+    }
+
+    /// 切换界面语言后重新读取（错误信息等是读取时生成的文字）。
+    func reloadIfLoaded() {
+        if loaded { refresh() }
     }
 
     func refresh() {

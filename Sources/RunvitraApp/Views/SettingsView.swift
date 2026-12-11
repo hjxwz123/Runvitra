@@ -514,7 +514,7 @@ private struct AlertSettingsView: View {
 
     var body: some View {
         SettingsSection {
-            SettingRow(title: L("CPU 或内存持续过高时提醒"), detail: L("通知：\(model.alerts.notificationStatus)")) {
+            SettingRow(title: L("CPU 或内存持续过高时提醒"), detail: L("通知：\(model.alerts.notificationStatus.title)")) {
                 SwitchControl(isOn: $settings.alerts.enabled, label: L("提醒"))
             }
         }

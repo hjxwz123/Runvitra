@@ -64,11 +64,19 @@ public enum Localization {
     }
 
     /// 查找译文；没有译文时返回原文（简体中文），并记下来（自检会报告）。
+    ///
+    /// 同一个中文词在不同位置需要不同译文时，在键后面加 `@@说明`，例如 `L("用户@@页面")`（Users）
+    /// 和 `L("用户")`（User）。中文界面只显示 `@@` 之前的部分。
     public static func translate(_ key: String) -> String {
-        guard language == .en else { return key }
+        guard language == .en else { return stripContext(key) }
         if let t = Translations.en[key] { return t }
         lock.lock(); missing.insert(key); lock.unlock()
-        return key
+        return stripContext(key)
+    }
+
+    static func stripContext(_ key: String) -> String {
+        guard let r = key.range(of: "@@") else { return key }
+        return String(key[..<r.lowerBound])
     }
 
     /// 本次运行中请求过、但没有英文译文的文字。

@@ -55,10 +55,11 @@ struct AppHistoryView: View {
 
         VStack(spacing: 0) {
             CardToolbar {
-                SegmentedPills(options: HistoryRange.allCases, selection: $range, title: { $0.title })
-                SegmentedPills(options: [true, false], selection: $appsOnly, title: { $0 ? L("应用") : L("全部进程") })
-                Spacer(minLength: 8)
-                statusBadge(covered: covered)
+                // 窗口窄时：时间范围改为菜单，记录状态只留圆点和文字。
+                ViewThatFits(in: .horizontal) {
+                    toolbarLeading(compact: false, covered: covered)
+                    toolbarLeading(compact: true, covered: covered)
+                }
                 Button {
                     history.pausedByUser.toggle()
                     history.updateState(settings: settings, samplingPaused: settings.updateSpeed == .paused, windowVisible: model.windowVisible)
@@ -88,7 +89,7 @@ struct AppHistoryView: View {
                         FileIcon(path: row.iconPath)
                         Text(row.name).lineLimit(1)
                         if !row.isApp {
-                            Pill(text: L("进程"))
+                            Pill(text: L("进程@@标签"))
                         }
                     }
                     .help(row.id)
@@ -145,7 +146,26 @@ struct AppHistoryView: View {
     }
 
     /// 记录状态：圆点 + 「记录中 / 已暂停」+ 这个范围内实际采集的时长。悬停显示完整说明。
-    private func statusBadge(covered: TimeInterval) -> some View {
+    @ViewBuilder
+    private func toolbarLeading(compact: Bool, covered: TimeInterval) -> some View {
+        HStack(spacing: 10) {
+            if compact {
+                Picker(L("时间范围"), selection: $range) {
+                    ForEach(HistoryRange.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+            } else {
+                SegmentedPills(options: HistoryRange.allCases, selection: $range, title: { $0.title })
+            }
+            SegmentedPills(options: [true, false], selection: $appsOnly, title: { $0 ? L("应用") : L("全部进程") })
+            Spacer(minLength: 8)
+            statusBadge(covered: covered, compact: compact)
+        }
+    }
+
+    private func statusBadge(covered: TimeInterval, compact: Bool = false) -> some View {
         let state = history.state
         let percent = min(100, covered / range.duration * 100)
         return HStack(spacing: 6) {
@@ -155,10 +175,12 @@ struct AppHistoryView: View {
             Text(state.isRecording ? L("记录中") : state.title)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(state.isRecording ? Color.primary : Color.orange)
-            Text(L("已采集 \(Format.duration(covered)) · \(Format.percent(percent, digits: 0))"))
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+            if !compact {
+                Text(L("已采集 \(Format.duration(covered)) · \(Format.percent(percent, digits: 0))"))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
         }
         .padding(.horizontal, 8)
         .frame(height: 24)

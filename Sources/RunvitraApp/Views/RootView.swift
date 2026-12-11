@@ -20,6 +20,10 @@ struct RootView: View {
                 PageContainer(page: model.page)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            // 内容区始终等于窗口剩余的宽度：即使某个页面的最小宽度超出，也只在内容区右侧被裁掉，
+            // 不会把整个窗口（包括侧栏）挤出屏幕。
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .clipped()
             .background(Theme.canvas)
             .id(ViewIdentity(accent: settings.accent, language: settings.language))
         }

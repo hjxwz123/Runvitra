@@ -209,8 +209,9 @@ struct ProcessesView: View {
     private var compactWidth: Bool { pageSize.width > 0 && pageSize.width < 860 }
     private var summaryHeight: CGFloat? {
         guard pageSize.height > 0 else { return 150 }
-        if pageSize.height < 470 { return nil }
-        return pageSize.height < 620 ? 118 : 150
+        // 窗口较矮时把空间留给进程表：汇总区先变矮，再隐藏（「显示汇总」仍保持开启）。
+        if pageSize.height < 540 { return nil }
+        return pageSize.height < 660 ? 118 : 150
     }
 
     var body: some View {

@@ -81,7 +81,7 @@ struct CardToolbar<Content: View>: View {
             // 放得下就正常排列；放不下（窗口窄、英文较长）就横向滚动，不撑出卡片。
             ViewThatFits(in: .horizontal) {
                 row
-                ScrollView(.horizontal, showsIndicators: false) { row }
+                FadingHScroll { row }
             }
             .frame(height: 40)
             Rectangle().fill(Theme.hairline).frame(height: 1)
@@ -94,6 +94,49 @@ struct CardToolbar<Content: View>: View {
             .controlSize(.small)
             .padding(.horizontal, 12)
     }
+}
+
+/// 横向滚动的一行：内容超出时在被截断的一侧渐隐，提示还可以滚动（而不是像被裁掉）。
+struct FadingHScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var contentFrame: CGRect = .zero
+    @State private var viewportWidth: CGFloat = 0
+    private let space = "FadingHScroll"
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            content
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: FadingHScrollFrameKey.self, value: g.frame(in: .named(space)))
+                })
+        }
+        .coordinateSpace(name: space)
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { viewportWidth = g.size.width }
+                .onChange(of: g.size.width) { _, w in viewportWidth = w }
+        })
+        .onPreferenceChange(FadingHScrollFrameKey.self) { contentFrame = $0 }
+        .mask(mask)
+    }
+
+    private var fadesLeading: Bool { contentFrame.minX < -1 }
+    private var fadesTrailing: Bool { contentFrame.maxX > viewportWidth + 1 }
+
+    private var mask: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [fadesLeading ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 28)
+            Rectangle()
+            LinearGradient(colors: [.black, fadesTrailing ? .clear : .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 28)
+        }
+    }
+}
+
+private struct FadingHScrollFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
 }
 
 /// 小标题（卡片内分组）。

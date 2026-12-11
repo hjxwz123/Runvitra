@@ -15,10 +15,11 @@ struct LensSummary: View {
     @State private var networkShowsData = true
 
     var body: some View {
-        // 窄的时候（例如打开检查器、窗口缩小）去掉图表，只留数字，不把卡片撑出窗口。
+        // 窄的时候（例如打开检查器、窗口缩小）去掉图表，只留数字；还放不下就横向滚动，不把卡片撑出窗口。
         ViewThatFits(in: .horizontal) {
             panel.environment(\.summaryChartsHidden, false)
             panel.environment(\.summaryChartsHidden, true)
+            FadingHScroll { panel.environment(\.summaryChartsHidden, true) }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -105,8 +106,7 @@ struct LensSummary: View {
             (L("每秒读取次数"), Format.measured(s.totalDiskReadOpsRate) { Format.fixed($0, 0) }, nil),
             (L("每秒写入次数"), Format.measured(s.totalDiskWriteOpsRate) { Format.fixed($0, 0) }, nil),
         ])
-        VStack(alignment: .leading, spacing: 4) {
-            SegmentedPills(options: [true, false], selection: $diskShowsData, title: { $0 ? L("数据") : "IO" })
+        ChartWithPicker(showsData: $diskShowsData) {
             if diskShowsData {
                 SummaryChart(title: nil, series: [
                     ChartSeries(id: "r", name: L("读取"), color: Theme.diskRead, values: performance.diskReadTotal.values),
@@ -135,8 +135,7 @@ struct LensSummary: View {
             (L("每秒接收包"), Format.measured(s.totalReceivePacketRate) { Format.fixed($0, 0) }, nil),
             (L("每秒发送包"), Format.measured(s.totalSendPacketRate) { Format.fixed($0, 0) }, nil),
         ])
-        VStack(alignment: .leading, spacing: 4) {
-            SegmentedPills(options: [true, false], selection: $networkShowsData, title: { $0 ? L("数据") : L("包") })
+        ChartWithPicker(showsData: $networkShowsData, otherTitle: L("包")) {
             if networkShowsData {
                 SummaryChart(title: nil, series: [
                     ChartSeries(id: "in", name: L("接收"), color: Theme.netReceive, values: performance.netReceiveTotal.values),
@@ -211,6 +210,23 @@ private struct SummaryColumn: View {
         }
         .font(.system(size: 12))
         .frame(minWidth: 160, alignment: .leading)
+    }
+}
+
+/// 带「数据 / IO（包）」切换的汇总图表；图表被隐藏时切换也一起隐藏。
+private struct ChartWithPicker<Content: View>: View {
+    @Binding var showsData: Bool
+    var otherTitle = "IO"
+    @ViewBuilder let content: Content
+    @Environment(\.summaryChartsHidden) private var hidden
+
+    var body: some View {
+        if !hidden {
+            VStack(alignment: .leading, spacing: 4) {
+                SegmentedPills(options: [true, false], selection: $showsData, title: { $0 ? L("数据") : otherTitle })
+                content
+            }
+        }
     }
 }
 
@@ -367,7 +383,7 @@ struct RecentQuitAppsStrip: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
+                FadingHScroll {
                     HStack(spacing: 8) {
                         ForEach(info.apps) { app in
                             chip(app, usage: info.usage[app.key])
