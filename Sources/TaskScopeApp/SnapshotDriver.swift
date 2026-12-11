@@ -433,6 +433,8 @@ final class SnapshotDriver {
         if let launchd = model.store.result?.processes.first(where: { $0.pid == 1 }) {
             model.requestTermination(kind: .forceKill, rowIDs: [AppModel.rowID(for: launchd.identity)])
             check("保护：拒绝结束 launchd", model.terminationRequest == nil)
+            info("保护：提示文字", model.toast?.text ?? "无")
+            model.toast = nil
         }
         model.page = .processes
     }

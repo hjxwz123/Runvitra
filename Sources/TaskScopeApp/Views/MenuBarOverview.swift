@@ -13,7 +13,7 @@ struct MenuBarLabel: View {
         let cpu = s.cpu.value.map { Format.percent($0.busy * 100, digits: 0) } ?? "—"
         switch settings.menuBarLabel {
         case .icon:
-            Image(systemName: "gauge.with.dots.needle.33percent")
+            Image(nsImage: TrayIcon.image)
                 .accessibilityLabel("TaskScope")
         case .cpu:
             HStack(spacing: 3) {
@@ -31,6 +31,48 @@ struct MenuBarLabel: View {
                 .accessibilityLabel("TaskScope，CPU \(cpu)")
         }
     }
+}
+
+/// 菜单栏图标：与应用图标同一造型（分成四段的镜圈、镜片里的脉搏线、手柄），
+/// 绘制为模板图像，自动适配浅色 / 深色菜单栏。
+enum TrayIcon {
+    static let image: NSImage = {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            NSColor.black.set()
+            let center = NSPoint(x: 7.6, y: 10.4)
+            let radius: CGFloat = 5.5
+            // 镜圈：四段弧，段间留缝（对应 CPU、内存、磁盘、网络）。
+            for (start, end) in [(-36.0, 52.0), (60.0, 128.0), (136.0, 214.0), (222.0, 316.0)] {
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: center, radius: radius, startAngle: CGFloat(start), endAngle: CGFloat(end))
+                arc.lineWidth = 1.7
+                arc.stroke()
+            }
+            // 手柄：从镜圈右下方 45° 伸出。
+            let handle = NSBezierPath()
+            let d = CGFloat(0.7071)
+            handle.move(to: NSPoint(x: center.x + (radius + 1.4) * d, y: center.y - (radius + 1.4) * d))
+            handle.line(to: NSPoint(x: 16.4, y: 1.6))
+            handle.lineWidth = 2.6
+            handle.lineCapStyle = .round
+            handle.stroke()
+            // 脉搏线。
+            let pulse = NSBezierPath()
+            let points: [(CGFloat, CGFloat)] = [(-3.7, -0.2), (-1.7, -0.2), (-0.7, 2.7), (0.6, -2.7), (1.6, 0.4), (3.7, 0.4)]
+            for (i, p) in points.enumerated() {
+                let point = NSPoint(x: center.x + p.0, y: center.y + p.1)
+                if i == 0 { pulse.move(to: point) } else { pulse.line(to: point) }
+            }
+            pulse.lineWidth = 1.25
+            pulse.lineJoinStyle = .round
+            pulse.lineCapStyle = .round
+            pulse.stroke()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "TaskScope"
+        return image
+    }()
 }
 
 /// 菜单栏小图：绘制为模板图像，自动适配浅色 / 深色菜单栏。

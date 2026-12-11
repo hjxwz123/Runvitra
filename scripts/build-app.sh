@@ -48,17 +48,11 @@ for bundle in "$BIN_DIR"/*.bundle; do
 done
 
 echo "==> icon"
-ICONSET="$OUT/AppIcon.iconset"
-if [[ ! -f "$OUT/AppIcon.icns" ]]; then
-  rm -rf "$ICONSET"
-  if swift scripts/make-icon.swift "$ICONSET" && iconutil -c icns "$ICONSET" -o "$OUT/AppIcon.icns"; then
-    echo "icon generated"
-  else
-    echo "warning: 图标生成失败，继续打包（使用系统默认图标）" >&2
-  fi
-fi
-if [[ -f "$OUT/AppIcon.icns" ]]; then
-  cp "$OUT/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+# 图标源文件是 assets/logo/*.svg，Resources/AppIcon.iconset 由 scripts/logo.py --png 渲染后提交。
+if iconutil -c icns Resources/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"; then
+  echo "icon: AppIcon.icns"
+else
+  echo "warning: 图标转换失败，继续打包（使用系统默认图标）" >&2
 fi
 
 echo "==> codesign ($IDENTITY)"
