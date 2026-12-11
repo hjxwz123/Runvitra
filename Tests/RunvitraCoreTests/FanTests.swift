@@ -67,6 +67,20 @@ private struct FakeSMC {
         return s
     }
 
+    /// 较新的 Apple 芯片机型：模式键是小写的 `F<n>md`，没有 Ftst（可以直接写模式键）。
+    static func appleSiliconLowercase(fans: Int, manual: Set<Int> = []) -> FakeSMC {
+        var s = FakeSMC()
+        s.ui8("FNum", UInt8(fans))
+        for i in 0..<fans {
+            s.float("F\(i)Ac", 1400)
+            s.float("F\(i)Mn", 1000)
+            s.float("F\(i)Mx", 6000)
+            s.float("F\(i)Tg", 1000)
+            s.ui8("F\(i)md", manual.contains(i) ? 1 : 0)
+        }
+        return s
+    }
+
     /// 旧款 Intel 风格：fpe2 类型、没有 Md 键，用 FS! 位图。
     static func intelLegacy(fans: Int, mask: UInt16 = 0) -> FakeSMC {
         var s = FakeSMC()
@@ -100,6 +114,12 @@ final class FanReaderTests: XCTestCase {
         XCTAssertEqual(fans[0].minimumRPM, 2000)
     }
 
+    func testLowercaseModeKey() {
+        let smc = FakeSMC.appleSiliconLowercase(fans: 2, manual: [0])
+        XCTAssertEqual(FanReader.modeKey(0, smc.read), "F0md")
+        XCTAssertEqual(FanReader.fans(smc.read).map(\.mode), [.manual, .automatic])
+    }
+
     func testNoFans() {
         XCTAssertTrue(FanReader.fans(FakeSMC().read).isEmpty)
         var s = FakeSMC()
@@ -120,6 +140,17 @@ final class FanPlanTests: XCTestCase {
 
         let low = try FanWritePlan.make(.fixed(fan: 0, rpm: 100), read: smc.read).get()
         XCTAssertEqual(low.appliedRPM, [0: 1200], "不低于最低转速")
+    }
+
+    func testFixedWithLowercaseKeyAndNoUnlock() throws {
+        let smc = FakeSMC.appleSiliconLowercase(fans: 1)
+        let plan = try FanWritePlan.make(.fixed(fan: 0, rpm: 3000), read: smc.read).get()
+        XCTAssertFalse(plan.unlock, "没有 Ftst 时直接写模式键")
+        XCTAssertEqual(plan.modeWrites, [SMCWrite("F0md", [1])])
+        XCTAssertEqual(plan.appliedRPM, [0: 3000])
+        let auto = try FanWritePlan.make(.automatic(fan: nil), read: FakeSMC.appleSiliconLowercase(fans: 1, manual: [0]).read).get()
+        XCTAssertEqual(auto.modeWrites, [SMCWrite("F0md", [0])])
+        XCTAssertFalse(auto.relock)
     }
 
     func testMaximum() throws {

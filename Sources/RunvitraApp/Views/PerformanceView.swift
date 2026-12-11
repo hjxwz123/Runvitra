@@ -469,10 +469,12 @@ private struct ThermalDetail: View {
                         .frame(height: 190)
                     }
                     ForEach(snap.fans) { fan in
-                        FanControlCard(fan: fan, color: color(fan.index), busy: thermal.busy) { command in
+                        FanControlCard(fan: fan, color: color(fan.index), busy: thermal.busy,
+                                       passwordless: thermal.helperState == .ready) { command in
                             thermal.apply(command, model: model)
                         }
                     }
+                    FanHelperCard(thermal: thermal)
                     if snap.anyManual {
                         Button("全部恢复自动") { thermal.apply(.automatic(fan: nil), model: model) }
                             .buttonStyle(SoftButtonStyle())
@@ -516,6 +518,84 @@ private struct ThermalDetail: View {
     }
 }
 
+/// 免密码调节：未开启时每次调节都弹出管理员授权；开启后（授权一次）直接调节。
+struct FanHelperCard: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var thermal: ThermalStore
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 32, height: 32)
+                .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 12.5, weight: .semibold))
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            switch thermal.helperState {
+            case .ready:
+                Button("移除…") { thermal.removeHelper(model: model) }
+                    .buttonStyle(SoftButtonStyle())
+                    .disabled(thermal.busy)
+            case .notInstalled:
+                Button("开启…") { thermal.installHelper(model: model) }
+                    .buttonStyle(SoftButtonStyle(prominent: true))
+                    .disabled(thermal.busy || thermal.isPreview)
+            case .outdated, .invalid:
+                Button("重新安装…") { thermal.installHelper(model: model) }
+                    .buttonStyle(SoftButtonStyle(prominent: true))
+                    .disabled(thermal.busy || thermal.isPreview)
+            }
+        }
+        .card(padding: 14)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var icon: String {
+        switch thermal.helperState {
+        case .ready: return "lock.open.fill"
+        case .notInstalled: return "lock.fill"
+        case .outdated, .invalid: return "exclamationmark.lock.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch thermal.helperState {
+        case .ready: return Theme.diskRead
+        case .notInstalled: return Theme.users
+        case .outdated, .invalid: return .orange
+        }
+    }
+
+    private var title: String {
+        switch thermal.helperState {
+        case .ready: return "已开启免密码调节"
+        case .notInstalled: return "每次调节都需要管理员密码"
+        case .outdated: return "免密码助手需要更新"
+        case .invalid: return "免密码助手的权限不正确"
+        }
+    }
+
+    private var detail: String {
+        switch thermal.helperState {
+        case .ready:
+            return "助手位于 /Library/PrivilegedHelperTools，只接受风扇命令，只有管理员账户可以使用。"
+        case .notInstalled:
+            return "macOS 只允许 root 调节风扇。开启后授权一次，安装一个只接受风扇命令的助手，之后不再询问密码。"
+        case .outdated:
+            return "Runvitra 更新后助手也需要更新，授权一次即可。更新前仍会每次询问密码。"
+        case .invalid:
+            return "已安装的助手不是 root 所有，或可以被其他用户修改，Runvitra 不会使用它。"
+        }
+    }
+}
+
 /// 一个风扇：当前转速、范围条、模式与调节。
 private struct FanControlCard: View {
     enum Choice: Hashable { case automatic, fixed, maximum }
@@ -523,6 +603,7 @@ private struct FanControlCard: View {
     let fan: FanReading
     let color: Color
     let busy: Bool
+    var passwordless = false
     let apply: (FanCommand) -> Void
 
     @State private var choice: Choice = .automatic
@@ -584,11 +665,15 @@ private struct FanControlCard: View {
                     case .maximum: apply(.maximum(fan: fan.index))
                     }
                 } label: {
-                    Label(busy ? "正在应用…" : "应用", systemImage: "lock.fill")
+                    if passwordless {
+                        Text(busy ? "正在应用…" : "应用")
+                    } else {
+                        Label(busy ? "正在应用…" : "应用", systemImage: "lock.fill")
+                    }
                 }
                 .buttonStyle(SoftButtonStyle(prominent: true))
                 .disabled(busy || (choice != .automatic && range == nil))
-                .help("需要管理员密码")
+                .help(passwordless ? "已开启免密码调节" : "需要管理员密码")
             }
         }
         .card(padding: 14)

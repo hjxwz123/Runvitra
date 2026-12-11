@@ -254,6 +254,7 @@ enum SettingsKeys {
     static let appearance = "appearance"
     static let accent = "accentColor"
     static let autoCheckUpdates = "autoCheckUpdates"
+    static let language = "interfaceLanguage"
     static let lastUpdateCheck = "lastUpdateCheck"
 }
 
@@ -307,6 +308,24 @@ final class AppSettings: ObservableObject {
     @Published var accent: AccentChoice {
         didSet { defaults.set(accent.rawValue, forKey: SettingsKeys.accent) }
     }
+    /// 界面语言：默认跟随系统（中文系统显示简体中文，其他显示英文）。
+    /// 切换后 Runvitra 自己的界面立即更新；系统提供的菜单项（例如「编辑」「窗口」）在下次启动时随之切换。
+    @Published var language: AppLanguage {
+        didSet {
+            defaults.set(language.rawValue, forKey: SettingsKeys.language)
+            Self.applyLanguage(language, defaults: defaults)
+        }
+    }
+
+    static func applyLanguage(_ language: AppLanguage, defaults: UserDefaults) {
+        Localization.language = language
+        if let value = language.appleLanguagesValue {
+            defaults.set(value, forKey: "AppleLanguages")
+        } else {
+            defaults.removeObject(forKey: "AppleLanguages")
+        }
+    }
+
     /// 启动时自动检查更新（每天最多一次）。默认关闭：检查更新需要访问 GitHub。
     @Published var autoCheckUpdates: Bool {
         didSet { defaults.set(autoCheckUpdates, forKey: SettingsKeys.autoCheckUpdates) }
@@ -333,6 +352,12 @@ final class AppSettings: ObservableObject {
         appearance = AppAppearance(rawValue: defaults.string(forKey: SettingsKeys.appearance) ?? "") ?? .system
         accent = AccentChoice(rawValue: defaults.string(forKey: SettingsKeys.accent) ?? "") ?? .indigo
         autoCheckUpdates = defaults.bool(forKey: SettingsKeys.autoCheckUpdates)
+        AppLanguage.systemLanguages = {
+            UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleLanguages"] as? [String]
+                ?? Locale.preferredLanguages
+        }
+        language = AppLanguage(rawValue: defaults.string(forKey: SettingsKeys.language) ?? "") ?? .system
+        Localization.language = language
     }
 
     /// 菜单栏图标默认显示；关闭主窗口后默认继续在后台（菜单栏）运行，从菜单栏图标退出。

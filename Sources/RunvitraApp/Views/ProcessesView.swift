@@ -203,6 +203,15 @@ struct ProcessesView: View {
     @State private var sortOrder: [ProcSort] = [ProcSort(.cpu, order: .reverse)]
     @State private var columns = ProcColumns.customization(for: .overview)
     @State private var loadedLens: ProcessLens?
+    /// 页面可用大小：窗口小时收窄检查器、压矮汇总面板。
+    @State private var pageSize: CGSize = .zero
+
+    private var compactWidth: Bool { pageSize.width > 0 && pageSize.width < 860 }
+    private var summaryHeight: CGFloat? {
+        guard pageSize.height > 0 else { return 150 }
+        if pageSize.height < 470 { return nil }
+        return pageSize.height < 620 ? 118 : 150
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -215,15 +224,15 @@ struct ProcessesView: View {
                         Rectangle().fill(Theme.hairline).frame(height: 1)
                         RecentQuitAppsStrip(history: model.history, store: store)
                     }
-                    if model.showSummary && model.processLens != .overview {
+                    if model.showSummary && model.processLens != .overview, let height = summaryHeight {
                         Rectangle().fill(Theme.hairline).frame(height: 1)
-                        LensSummary(lens: model.processLens, performance: performance, store: store)
+                        LensSummary(lens: model.processLens, performance: performance, store: store, height: height)
                     }
                 }
                 .cardContainer()
                 if model.showInspector {
                     ProcessInspector(store: store, identity: model.inspectedIdentity)
-                        .frame(width: 330)
+                        .frame(width: compactWidth ? 290 : 330)
                         .cardContainer()
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
@@ -231,6 +240,8 @@ struct ProcessesView: View {
         }
         .padding(.horizontal, Theme.pagePadding)
         .padding(.bottom, Theme.pagePadding)
+        .background(GeometryReader { geo in Color.clear.preference(key: PageSizeKey.self, value: geo.size) })
+        .onPreferenceChange(PageSizeKey.self) { pageSize = $0 }
         .confirmationDialog(stopTitle, isPresented: $model.showStopDialog, titleVisibility: .visible) {
             Button("退出") { model.requestTermination(kind: .quit, confirmed: true) }
             Button("强制退出", role: .destructive) { model.requestTermination(kind: .forceKill, confirmed: true) }
@@ -688,6 +699,12 @@ struct LensBar: View {
                     g.flatMap { performance.gpuUtilization[$0.id]?.values } ?? [], 100)
         }
     }
+}
+
+/// 页面可用大小（自适应布局用）。
+struct PageSizeKey: PreferenceKey {
+    static let defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }
 
 /// 实时磁贴：标题、当前值、迷你曲线。透镜条和性能页的设备列表共用。

@@ -206,7 +206,20 @@ private struct GeneralSettings: View {
     @AppStorage(SettingsKeys.showMenuBarExtra) private var showMenuBarExtra = true
     @AppStorage(SettingsKeys.keepRunningInMenuBar) private var keepRunning = true
 
+    @State private var launchedLanguage = Localization.language
+
     var body: some View {
+        SettingsSection("语言") {
+            SettingRow(title: "界面语言", detail: languageDetail) {
+                HStack(spacing: 8) {
+                    if needsRelaunch {
+                        Button("重新打开") { model.relaunch() }
+                            .buttonStyle(SoftButtonStyle())
+                    }
+                    MenuControl(label: "界面语言", selection: $settings.language, options: AppLanguage.allCases, title: \.displayName)
+                }
+            }
+        }
         SettingsSection("启动与退出") {
             LaunchAtLoginRow(startup: model.startup)
             SettingRow(title: "登录时只在菜单栏运行", detail: "开机后不打开主窗口") {
@@ -236,6 +249,16 @@ private struct GeneralSettings: View {
                 SwitchControl(isOn: $settings.alwaysOnTop, label: "窗口置顶")
             }
         }
+    }
+}
+
+extension GeneralSettings {
+    /// 系统提供的菜单项（编辑、窗口等）要重新打开后才切换语言。
+    fileprivate var needsRelaunch: Bool { settings.language.resolved != launchedLanguage }
+
+    fileprivate var languageDetail: String {
+        if needsRelaunch { return "菜单栏里的系统菜单项会在重新打开 Runvitra 后切换" }
+        return settings.language == .system ? "跟随 macOS 的首选语言" : "不跟随系统"
     }
 }
 
@@ -538,6 +561,8 @@ private struct AlertSettingsView: View {
 // MARK: - 隐私
 
 private struct PrivacySettings: View {
+    @EnvironmentObject private var model: AppModel
+
     var body: some View {
         SettingsSection {
             SettingRow(title: "数据只保存在本机", detail: "历史记录、设置和诊断报告都不会上传") {
@@ -546,9 +571,46 @@ private struct PrivacySettings: View {
             SettingRow(title: "检查更新", detail: "只在检查时向 GitHub 请求一次最新版本信息，不发送本机数据") {
                 Image(systemName: "network").foregroundStyle(.secondary).font(.system(size: 16))
             }
-            SettingRow(title: "管理员权限", detail: "Spindump、系统诊断和风扇调节每次都由 macOS 请求密码，不常驻") {
+            SettingRow(title: "管理员权限", detail: "Spindump 和系统诊断每次都由 macOS 请求密码，不常驻") {
                 Image(systemName: "lock.shield").foregroundStyle(.secondary).font(.system(size: 16))
             }
+        }
+        SettingsSection("风扇") {
+            FanHelperRow(thermal: model.thermal)
+        }
+    }
+}
+
+private struct FanHelperRow: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var thermal: ThermalStore
+
+    var body: some View {
+        SettingRow(title: "免密码调节风扇", detail: detail) {
+            switch thermal.helperState {
+            case .ready:
+                Button("移除…") { thermal.removeHelper(model: model) }
+                    .buttonStyle(SoftButtonStyle())
+                    .disabled(thermal.busy)
+            case .notInstalled:
+                Button("开启…") { thermal.installHelper(model: model) }
+                    .buttonStyle(SoftButtonStyle())
+                    .disabled(thermal.busy)
+            case .outdated, .invalid:
+                Button("重新安装…") { thermal.installHelper(model: model) }
+                    .buttonStyle(SoftButtonStyle())
+                    .disabled(thermal.busy)
+            }
+        }
+        .onAppear { thermal.refreshHelperState() }
+    }
+
+    private var detail: String {
+        switch thermal.helperState {
+        case .ready: return "已开启：只接受风扇命令的助手，只有管理员账户可以使用"
+        case .notInstalled: return "未开启：每次调节都请求管理员密码"
+        case .outdated: return "需要更新：授权一次即可"
+        case .invalid: return "已安装的助手权限不正确，不会使用"
         }
     }
 }

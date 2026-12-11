@@ -24,6 +24,7 @@ final class ThermalStore: ObservableObject {
 
     func start(interval: TimeInterval = 2) {
         timer?.invalidate()
+        refreshHelperState()
         refresh()
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
@@ -49,6 +50,13 @@ final class ThermalStore: ObservableObject {
         temperatureHistory.append(s.temperature?.maximum)
     }
 
+    /// 免密码风扇助手的状态（见 FanHelperInstallation）。
+    @Published private(set) var helperState: FanHelperInstallation.State = .notInstalled
+
+    func refreshHelperState() {
+        helperState = FanHelperInstallation.state(bundledHelper: ThermalMonitor.helperPath)
+    }
+
     func apply(_ command: FanCommand, model: AppModel) {
         guard !busy else { return }
         guard let helper = ThermalMonitor.helperPath else {
@@ -59,10 +67,30 @@ final class ThermalStore: ObservableObject {
             model.show("预览数据，没有执行。")
             return
         }
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("runvitra-fan-\(UUID().uuidString).json").path
-        let command = PrivilegedCommand.fan(helperPath: helper, command: command, output: output, ownerUID: getuid())
+        refreshHelperState()
+        let language = Localization.language.rawValue
         busy = true
-        PrivilegedRunner.run(command, prompt: "Runvitra 要调节风扇转速。") { [weak self] outcome in
+        if helperState == .ready {
+            // 已开启免密码调节：直接运行已安装的助手。
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = FanHelperInstallation.run(command, language: language)
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.busy = false
+                    if let snap = result.report?.snapshot, snap.available { self.ingest(snap) }
+                    if result.code == 0 {
+                        model.show(result.report?.message.isEmpty == false ? result.report!.message : "已完成。")
+                    } else {
+                        model.show(result.report?.message ?? "风扇助手退出码 \(result.code)", isError: true)
+                    }
+                    self.refresh()
+                }
+            }
+            return
+        }
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("runvitra-fan-\(UUID().uuidString).json").path
+        let privileged = PrivilegedCommand.fan(helperPath: helper, command: command, output: output, ownerUID: getuid(), language: language)
+        PrivilegedRunner.run(privileged, prompt: "Runvitra 要调节风扇转速。") { [weak self] outcome in
             guard let self else { return }
             self.busy = false
             let report = (try? Data(contentsOf: URL(fileURLWithPath: output))).flatMap { try? JSONDecoder().decode(FanHelperReport.self, from: $0) }
@@ -77,6 +105,43 @@ final class ThermalStore: ObservableObject {
                 model.show(report?.message ?? message, isError: true)
             }
             self.refresh()
+        }
+    }
+
+    /// 开启免密码调节：授权一次，把助手安装到 /Library/PrivilegedHelperTools。
+    func installHelper(model: AppModel) {
+        guard let helper = ThermalMonitor.helperPath else {
+            model.show("找不到随应用打包的 runvitra-fan。", isError: true)
+            return
+        }
+        busy = true
+        PrivilegedRunner.run(.installFanHelper(source: helper), prompt: "Runvitra 要安装风扇助手。之后调节风扇不再询问密码。") { [weak self] outcome in
+            guard let self else { return }
+            self.busy = false
+            self.refreshHelperState()
+            switch outcome {
+            case .succeeded:
+                model.show(self.helperState == .ready ? "已开启免密码调节。" : "助手已复制，但权限检查没有通过。", isError: self.helperState != .ready)
+            case .cancelled:
+                break
+            case .failed(let message):
+                model.show(message, isError: true)
+            }
+        }
+    }
+
+    /// 移除免密码助手（之后每次调节都请求密码）。
+    func removeHelper(model: AppModel) {
+        busy = true
+        PrivilegedRunner.run(.removeFanHelper(), prompt: "Runvitra 要移除风扇助手。") { [weak self] outcome in
+            guard let self else { return }
+            self.busy = false
+            self.refreshHelperState()
+            switch outcome {
+            case .succeeded: model.show("已移除风扇助手。")
+            case .cancelled: break
+            case .failed(let message): model.show(message, isError: true)
+            }
         }
     }
 

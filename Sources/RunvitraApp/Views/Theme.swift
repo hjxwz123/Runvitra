@@ -78,13 +78,21 @@ struct CardToolbar<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) { content }
-                .font(.system(size: 12))
-                .controlSize(.small)
-                .padding(.horizontal, 12)
-                .frame(height: 40)
+            // 放得下就正常排列；放不下（窗口窄、英文较长）就横向滚动，不撑出卡片。
+            ViewThatFits(in: .horizontal) {
+                row
+                ScrollView(.horizontal, showsIndicators: false) { row }
+            }
+            .frame(height: 40)
             Rectangle().fill(Theme.hairline).frame(height: 1)
         }
+    }
+
+    private var row: some View {
+        HStack(spacing: 10) { content }
+            .font(.system(size: 12))
+            .controlSize(.small)
+            .padding(.horizontal, 12)
     }
 }
 

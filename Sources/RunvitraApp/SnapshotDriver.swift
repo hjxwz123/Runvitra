@@ -16,6 +16,8 @@ import RunvitraMac
 final class SnapshotDriver {
     let directory: URL
     private var shots: [String] = []
+    /// 截图文件名前缀（英文界面的截图放在 en/ 子目录）。
+    private var shotPrefix = ""
     private var results: [String] = []
     private var failures = 0
     /// 端口自检启动的 nc 监听进程，截图结束后结束它。
@@ -57,10 +59,21 @@ final class SnapshotDriver {
         model.window?.setContentSize(NSSize(width: 1180, height: 760))
         model.window?.center()
 
+        // 语言：默认跟随系统（CI 虚拟机的系统语言是英文）。功能检查用简体中文进行，最后再用英文走一遍界面。
+        info("语言：默认", "\(model.settings.language.rawValue) → \(model.settings.language.resolved.rawValue)；系统首选 \(AppLanguage.systemLanguages().prefix(3).joined(separator: ", "))")
+        check("语言：默认跟随系统", model.settings.language == .system)
+        model.settings.language = .zhHans
+
         await featureTests(model)
         writeReports(model)
 
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+        let passes: [(AppLanguage, NSAppearance.Name)] = [(.zhHans, .aqua), (.zhHans, .darkAqua), (.en, .aqua), (.en, .darkAqua)]
+        for (language, appearance) in passes {
+            if model.settings.language != language {
+                model.settings.language = language
+                await sleep(1.0)
+            }
+            shotPrefix = language == .en ? "en/" : ""
             NSApp.appearance = NSAppearance(named: appearance)
             let suffix = appearance == .aqua ? "light" : "dark"
             model.searchText = ""
@@ -168,6 +181,16 @@ final class SnapshotDriver {
             await menuBarPanel(model, suffix: suffix)
         }
 
+        // 英文界面：页面名称已翻译，走完整个界面后没有缺少译文的文字。
+        check("语言：英文界面", Page.processes.title == "Processes" && Page.settings.title == "Settings",
+              "\(Page.processes.title) / \(Page.settings.title)")
+        let missing = Localization.missingTranslations
+        check("语言：英文界面没有缺少译文", missing.isEmpty,
+              missing.isEmpty ? "" : "\(missing.count) 条：" + missing.prefix(30).joined(separator: " | "))
+        shotPrefix = ""
+        model.settings.language = .zhHans
+        await sleep(1.0)
+
         await startSysdiagnose(model)
 
         // 运行新任务面板。
@@ -186,12 +209,14 @@ final class SnapshotDriver {
         model.showLicense = false
         await sleep(0.8)
 
+        await layoutSweep(model)
         await floatingWindows(model)
         await menuBarLabels(model)
         await settingsWindow(model)
         await dockTiles(model)
         model.applyAppearance()
         await backgroundModeTest(model)
+        model.settings.language = .system
     }
 
     // MARK: 风扇、页眉点按、后台运行
@@ -227,6 +252,37 @@ final class SnapshotDriver {
         let fileReport = (try? Data(contentsOf: URL(fileURLWithPath: output))).flatMap { try? JSONDecoder().decode(FanHelperReport.self, from: $0) }
         check("风扇：以管理员身份运行助手并取回报告", fileReport != nil && owner == getuid(),
               "\(outcome)；报告：\(fileReport?.message ?? "无")；文件属主 \(owner.map(String.init) ?? "?")")
+
+        // 免密码助手：用无密码 sudo 执行与授权对话框相同的安装命令，之后不用 sudo 直接运行。
+        let installed = FanHelperInstallation.installedPath
+        let installOutcome = await runPrivileged(.installFanHelper(source: helper))
+        model.thermal.refreshHelperState()
+        check("免密码助手：安装后可用（root 所有、setuid、与应用内版本一致）", model.thermal.helperState == .ready,
+              "\(installOutcome)；状态 \(model.thermal.helperState)")
+        if model.thermal.helperState == .ready {
+            let direct = runHelper([installed, "status", "--lang", "en"])
+            let directReport = direct.output.data(using: .utf8).flatMap { try? JSONDecoder().decode(FanHelperReport.self, from: $0) }
+            check("免密码助手：不用 sudo 直接运行并输出报告", direct.code == expected && directReport != nil,
+                  "退出码 \(direct.code)，\(directReport?.message ?? direct.output.prefix(120).description)")
+            let rootRun = runHelper([installed, "auto"])
+            check("免密码助手：以 root 身份执行调节命令（不再被拒绝）", rootRun.code != FanHelperReport.ExitCode.notRoot.rawValue,
+                  "退出码 \(rootRun.code)")
+            let probe = directory.appendingPathComponent("setuid-probe.json").path
+            let rejected = runHelper([installed, "status", "--output", probe])
+            check("免密码助手：拒绝 --output（不以 root 写文件）",
+                  rejected.code == FanHelperReport.ExitCode.usage.rawValue && !FileManager.default.fileExists(atPath: probe),
+                  "退出码 \(rejected.code)")
+        }
+        let removeOutcome = await runPrivileged(.removeFanHelper())
+        model.thermal.refreshHelperState()
+        check("免密码助手：移除后恢复每次询问密码", model.thermal.helperState == .notInstalled && !FileManager.default.fileExists(atPath: installed),
+              "\(removeOutcome)")
+    }
+
+    private func runPrivileged(_ command: PrivilegedCommand) async -> PrivilegedRunner.Outcome {
+        await withCheckedContinuation { (c: CheckedContinuation<PrivilegedRunner.Outcome, Never>) in
+            PrivilegedRunner.run(command, prompt: "自检") { c.resume(returning: $0) }
+        }
     }
 
     private func runHelper(_ argv: [String]) -> (code: Int32, output: String) {
@@ -870,12 +926,64 @@ final class SnapshotDriver {
         model.settings.menuBarLabel = original
     }
 
+    /// 窗口缩到最小和中等大小，每个页面截图，检查组件不溢出窗口。
+    private func layoutSweep(_ model: AppModel) async {
+        if let frame = NSScreen.main?.visibleFrame {
+            info("屏幕可用区域", "\(Int(frame.width))×\(Int(frame.height))")
+        }
+        NSApp.appearance = NSAppearance(named: .aqua)
+        for size in [NSSize(width: 960, height: 600), NSSize(width: 1100, height: 660)] {
+            model.window?.setContentSize(size)
+            await sleep(1.0)
+            let actual = model.window?.contentLayoutRect.size ?? .zero
+            check("窗口：可以缩到 \(Int(size.width))×\(Int(size.height))",
+                  abs(actual.width - size.width) < 2 && abs(actual.height - size.height) < 2,
+                  "\(Int(actual.width))×\(Int(actual.height))")
+            let tag = "\(Int(size.width))x\(Int(size.height))"
+            for page in Page.allCases {
+                model.page = page
+                await sleep(1.2)
+                shot(model.window, "layout-\(tag)-\(page.rawValue)")
+            }
+            // 进程页：内存透镜 + 检查器（最挤的组合）。
+            model.page = .processes
+            model.processLens = .memory
+            model.showSummary = true
+            if let own = ownRecord(model) { model.inspect(own.identity) }
+            model.showInspector = true
+            await sleep(1.6)
+            shot(model.window, "layout-\(tag)-processes-inspector")
+            model.processLens = .disk
+            await sleep(1.2)
+            shot(model.window, "layout-\(tag)-processes-disk")
+            model.showInspector = false
+            model.processLens = .overview
+            // 设置页最宽的分类、风扇页。
+            model.page = .settings
+            model.settingsCategory = .alerts
+            await sleep(1.0)
+            shot(model.window, "layout-\(tag)-settings-alerts")
+            model.settingsCategory = .general
+            let realThermal = model.thermal.snapshot?.available == true
+            if !realThermal { model.thermal.injectPreview() }
+            model.page = .performance
+            model.performanceDevice = PerfDevice.thermal.id
+            await sleep(1.2)
+            shot(model.window, "layout-\(tag)-performance-thermal")
+            model.performanceDevice = PerfDevice.cpu.id
+            if !realThermal { model.thermal.endPreview() }
+        }
+        model.window?.setContentSize(NSSize(width: 1180, height: 760))
+        model.page = .processes
+        await sleep(0.8)
+    }
+
     /// 设置页：⌘, 菜单项打开主窗口里的设置页。
     private func settingsWindow(_ model: AppModel) async {
         model.page = .processes
         await sleep(0.5)
         if let appMenu = NSApp.mainMenu?.items.first?.submenu,
-           let index = appMenu.items.firstIndex(where: { $0.title == "设置…" }) {
+           let index = appMenu.items.firstIndex(where: { $0.title == L("设置…") }) {
             check("设置：「设置…」菜单项（⌘,）", appMenu.items[index].keyEquivalent == ",")
             appMenu.performActionForItem(at: index)
             await sleep(1.0)
@@ -964,7 +1072,11 @@ final class SnapshotDriver {
         }
     }
 
-    private func shot(_ window: NSWindow?, _ name: String) {
+    private func shot(_ window: NSWindow?, _ shortName: String) {
+        let name = shotPrefix + shortName
+        if !shotPrefix.isEmpty {
+            try? FileManager.default.createDirectory(at: directory.appendingPathComponent(shotPrefix), withIntermediateDirectories: true)
+        }
         // 写一行日志，便于把系统日志里的 SwiftUI 警告对应到具体页面。
         FileHandle.standardError.write(Data("[snapshot] \(Date()) \(name)\n".utf8))
         guard let window, let view = window.contentView?.superview ?? window.contentView else {

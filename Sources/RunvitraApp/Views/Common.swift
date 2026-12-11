@@ -323,15 +323,20 @@ extension View {
     }
 }
 
+/// 日期时间文字：按界面语言的区域格式化（界面语言可以和系统语言不同）。
 enum DateText {
-    static let dateTime: DateFormatter = {
+    nonisolated(unsafe) private static var cached: (language: AppLanguage, formatter: DateFormatter)?
+
+    static func string(_ date: Date) -> String {
+        let language = Localization.language
+        if let cached, cached.language == language { return cached.formatter.string(from: date) }
         let f = DateFormatter()
+        f.locale = Localization.locale
         f.dateStyle = .short
         f.timeStyle = .medium
-        return f
-    }()
-
-    static func string(_ date: Date) -> String { dateTime.string(from: date) }
+        cached = (language, f)
+        return f.string(from: date)
+    }
 }
 
 // MARK: - 表格排序

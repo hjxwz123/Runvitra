@@ -10,10 +10,10 @@ struct RootView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // 换强调色时重建侧栏和页面，让自绘控件重新取色（窗口本身不重建）。
+            // 换强调色或语言时重建侧栏和页面，让自绘控件重新取色、文字换成新语言（窗口本身不重建）。
             Sidebar(performance: model.performance, diagnostics: model.diagnostics, thermal: model.thermal)
                 .frame(width: 212)
-                .id(settings.accent)
+                .id(ViewIdentity(accent: settings.accent, language: settings.language))
             Rectangle().fill(Theme.hairline).frame(width: 1)
             VStack(spacing: 0) {
                 PageHeader()
@@ -21,7 +21,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Theme.canvas)
-            .id(settings.accent)
+            .id(ViewIdentity(accent: settings.accent, language: settings.language))
         }
         .ignoresSafeArea(.container, edges: .top)
         .background(Theme.canvas)
@@ -83,6 +83,16 @@ private struct Sidebar: View {
     @ObservedObject var thermal: ThermalStore
 
     var body: some View {
+        // 窗口矮时先去掉 CPU / 内存小曲线卡片；还放不下就让整列滚动，不溢出窗口。
+        ViewThatFits(in: .vertical) {
+            column(showsPulse: true)
+            column(showsPulse: false)
+            ScrollView(.vertical, showsIndicators: false) { column(showsPulse: false) }
+        }
+        .background(Theme.sidebar)
+    }
+
+    private func column(showsPulse: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // 与页眉同高：红绿灯在这一行，导航的第一项与内容区顶端对齐。
             Color.clear.frame(height: Layout.headerHeight - 8)
@@ -120,14 +130,21 @@ private struct Sidebar: View {
                     }
                     .buttonStyle(.plain)
                 }
-                PulseCard(performance: performance)
+                if showsPulse {
+                    PulseCard(performance: performance)
+                }
                 VersionTag(updates: model.updates) { model.page = .about }
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
         }
-        .background(Theme.sidebar)
     }
+}
+
+/// 换强调色或界面语言时用来重建视图。
+struct ViewIdentity: Hashable {
+    let accent: AccentChoice
+    let language: AppLanguage
 }
 
 /// 侧栏底部：品牌 + 版本号；有新版本时显示一个小圆点。点按打开「关于」。
@@ -317,7 +334,7 @@ private struct PageHeader: View {
             }
             if let prompt = model.page.searchPrompt {
                 SearchField(text: $model.searchText, prompt: prompt, focus: $searchFocused)
-                    .frame(width: 250)
+                    .frame(minWidth: 150, idealWidth: 250, maxWidth: 250)
             }
             if model.page == .processes {
                 ProcessActions()

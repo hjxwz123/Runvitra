@@ -45,6 +45,12 @@ sed -e "s/__VERSION__/$VERSION/g" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 
+# 界面支持的语言（系统菜单项据此选择语言；Runvitra 自己的文字在 RunvitraCore/Translations.swift）。
+for lang in en zh-Hans; do
+  mkdir -p "$APP/Contents/Resources/$lang.lproj"
+  printf '"CFBundleDisplayName" = "Runvitra";\n' > "$APP/Contents/Resources/$lang.lproj/InfoPlist.strings"
+done
+
 # 许可证全文（关于页和仓库页「阅读许可证」显示这份文件）。
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
 

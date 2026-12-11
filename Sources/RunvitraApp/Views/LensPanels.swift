@@ -10,10 +10,24 @@ struct LensSummary: View {
     let lens: ProcessLens
     @ObservedObject var performance: PerformanceStore
     @ObservedObject var store: ProcessStore
+    var height: CGFloat = 150
     @State private var diskShowsData = true
     @State private var networkShowsData = true
 
     var body: some View {
+        // 窄的时候（例如打开检查器、窗口缩小）去掉图表，只留数字，不把卡片撑出窗口。
+        ViewThatFits(in: .horizontal) {
+            panel.environment(\.summaryChartsHidden, false)
+            panel.environment(\.summaryChartsHidden, true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(height: height)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.raised.opacity(0.5))
+    }
+
+    private var panel: some View {
         HStack(alignment: .top, spacing: 22) {
             switch lens {
             case .overview, .cpu: cpuPanel
@@ -24,11 +38,6 @@ struct LensSummary: View {
             case .gpu: gpuPanel
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(height: 150)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.raised.opacity(0.5))
     }
 
     private var s: SystemMetrics { performance.system }
@@ -205,20 +214,37 @@ private struct SummaryColumn: View {
     }
 }
 
+private struct SummaryChartsHiddenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// 汇总面板太窄时隐藏图表。
+    var summaryChartsHidden: Bool {
+        get { self[SummaryChartsHiddenKey.self] }
+        set { self[SummaryChartsHiddenKey.self] = newValue }
+    }
+}
+
 private struct SummaryChart: View {
     let title: String?
     let series: [ChartSeries]
     let interval: TimeInterval
     let yMax: Double?
     let format: (Double) -> String
+    @Environment(\.summaryChartsHidden) private var hidden
 
     var body: some View {
+        if !hidden { chart }
+    }
+
+    private var chart: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let title {
                 Text(title).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
             UsageChart(series: series, interval: interval, yMax: yMax, accessibilityTitle: title ?? series.map(\.name).joined(separator: "、"), format: format)
-                .frame(minWidth: 220, maxWidth: .infinity)
+                .frame(minWidth: 180, maxWidth: .infinity)
                 .overlay {
                     if series.allSatisfy({ $0.values.allSatisfy { $0 == nil } }) {
                         Text("无数据").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -392,9 +418,10 @@ struct RecentQuitAppsStrip: View {
         return "已记录 \(Format.duration(covered))"
     }
 
-    private static let relative: RelativeDateTimeFormatter = {
+    private static var relative: RelativeDateTimeFormatter {
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .short
+        f.locale = Localization.locale
         return f
-    }()
+    }
 }

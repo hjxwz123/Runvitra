@@ -161,6 +161,12 @@ public enum FanReader {
         return max(0, min(8, Int(n)))
     }
 
+    /// 风扇模式键：大多数机型是 `F<n>Md`，部分较新的 Apple 芯片机型是小写的 `F<n>md`。
+    public static func modeKey(_ index: Int, _ read: KeyRead) -> String? {
+        for key in ["F\(index)Md", "F\(index)md"] where read(key) != nil { return key }
+        return nil
+    }
+
     public static func value(_ key: String, _ read: KeyRead) -> Double? {
         guard let v = read(key) else { return nil }
         return SMCValue.decode(type: v.type, bytes: v.bytes)
@@ -173,7 +179,7 @@ public enum FanReader {
         return (0..<count).compactMap { i in
             guard let current = value("F\(i)Ac", read) else { return nil }
             let mode: FanMode
-            if let md = value("F\(i)Md", read) {
+            if let key = modeKey(i, read), let md = value(key, read) {
                 mode = md >= 1 ? .manual : .automatic
             } else if let mask = forcedMask {
                 mode = mask & (1 << UInt16(i)) != 0 ? .manual : .automatic
@@ -276,7 +282,8 @@ public enum FanPlanError: Error, Equatable, CustomStringConvertible {
 
 /// 根据当前键值决定要写什么。真正的写入（以及 Apple 芯片上的解锁等待）由 runvitra-fan 执行。
 public struct FanWritePlan: Equatable, Sendable {
-    /// Apple 芯片：先写 `Ftst = 1`，系统交出风扇控制后才能写模式键。
+    /// 这台 Mac 有 `Ftst` 键（M1–M4）：直接写模式键被拒绝时，先写 `Ftst = 1`，
+    /// 等系统（thermalmonitord）交出风扇控制后再重试。较新的机型可以直接写模式键。
     public var unlock: Bool
     /// 模式键（`F<n>Md`）或强制位图（`FS! `）的写入，按顺序执行。
     public var modeWrites: [SMCWrite]
@@ -292,7 +299,7 @@ public struct FanWritePlan: Equatable, Sendable {
         let hasUnlockKey = read("Ftst") != nil
         let forcedMask = FanReader.value("FS! ", read).map { UInt16($0) }
 
-        func hasModeKey(_ i: Int) -> Bool { read("F\(i)Md") != nil }
+        func modeKey(_ i: Int) -> String? { FanReader.modeKey(i, read) }
 
         switch command {
         case .status:
@@ -302,7 +309,7 @@ public struct FanWritePlan: Equatable, Sendable {
             let targets = only.map { [$0] } ?? fans.map(\.index)
             for i in targets where !fans.contains(where: { $0.index == i }) { return .failure(.noSuchFan(i)) }
             var writes: [SMCWrite] = []
-            for i in targets where hasModeKey(i) { writes.append(SMCWrite("F\(i)Md", [0])) }
+            for i in targets { if let key = modeKey(i) { writes.append(SMCWrite(key, [0])) } }
             if var mask = forcedMask {
                 for i in targets { mask &= ~(1 << UInt16(i)) }
                 writes.append(SMCWrite("FS! ", SMCValue.encodeUInt16(mask)))
@@ -322,15 +329,15 @@ public struct FanWritePlan: Equatable, Sendable {
             guard let target = read("F\(i)Tg") else { return .failure(.noRange(i)) }
             guard let bytes = SMCValue.encodeRPM(rpm, type: target.type) else { return .failure(.unsupportedTargetType(target.type)) }
             var modeWrites: [SMCWrite] = []
-            if hasModeKey(i) {
-                modeWrites.append(SMCWrite("F\(i)Md", [1]))
+            if let key = modeKey(i) {
+                modeWrites.append(SMCWrite(key, [1]))
             } else if let mask = forcedMask {
                 modeWrites.append(SMCWrite("FS! ", SMCValue.encodeUInt16(mask | (1 << UInt16(i)))))
             } else {
                 return .failure(.noControlKey)
             }
             return .success(FanWritePlan(
-                unlock: hasUnlockKey && hasModeKey(i),
+                unlock: hasUnlockKey && modeKey(i) != nil,
                 modeWrites: modeWrites,
                 targetWrites: [SMCWrite("F\(i)Tg", bytes)],
                 relock: false,
@@ -367,11 +374,21 @@ public struct FanHelperArguments: Equatable, Sendable {
     public var command: FanCommand
     public var output: String?
     public var owner: UInt32?
+    /// 消息语言（`en` / `zh-Hans`），由 Runvitra 传入。
+    public var language: String?
+
+    public init(command: FanCommand, output: String? = nil, owner: UInt32? = nil, language: String? = nil) {
+        self.command = command
+        self.output = output
+        self.owner = owner
+        self.language = language
+    }
 
     public static func parse(_ args: [String]) -> FanHelperArguments? {
         var rest: [String] = []
         var output: String?
         var owner: UInt32?
+        var language: String?
         var i = 0
         while i < args.count {
             switch args[i] {
@@ -383,12 +400,16 @@ public struct FanHelperArguments: Equatable, Sendable {
                 guard i + 1 < args.count, let uid = UInt32(args[i + 1]), owner == nil else { return nil }
                 owner = uid
                 i += 2
+            case "--lang":
+                guard i + 1 < args.count, ["en", "zh-Hans"].contains(args[i + 1]), language == nil else { return nil }
+                language = args[i + 1]
+                i += 2
             default:
                 rest.append(args[i])
                 i += 1
             }
         }
         guard let command = FanCommand.parse(rest) else { return nil }
-        return FanHelperArguments(command: command, output: output, owner: owner)
+        return FanHelperArguments(command: command, output: output, owner: owner, language: language)
     }
 }

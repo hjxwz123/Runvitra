@@ -102,6 +102,7 @@ public final class TopMonitor: @unchecked Sendable {
 ///
 /// 使用 AppleScript 的 `do shell script … with administrator privileges`（由 osascript 执行）：
 /// 每次都由用户在系统对话框中输入管理员密码，Runvitra 不保存密码、不安装常驻的特权辅助程序。
+/// （唯一的例外是用户主动开启的「免密码风扇调节」：授权一次，安装一个只接受风扇命令的 setuid 助手。）
 /// 命令只来自 `PrivilegedCommand` 的固定模板，参数全部转义。
 public enum PrivilegedRunner {
     public enum Outcome: Sendable, Equatable {
@@ -141,7 +142,7 @@ public enum PrivilegedRunner {
         let data = err.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         let message = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        if process.terminationStatus == 0, FileManager.default.fileExists(atPath: command.outputPath) {
+        if process.terminationStatus == 0, command.outputPath.isEmpty || FileManager.default.fileExists(atPath: command.outputPath) {
             return .succeeded(path: command.outputPath)
         }
         // osascript：用户在授权对话框点了「取消」时报错误 -128。

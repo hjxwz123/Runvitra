@@ -156,14 +156,35 @@ public enum ShellQuoting {
 /// 参数全部经过转义，不拼接用户输入的命令文本。
 public struct PrivilegedCommand: Sendable, Equatable {
     public enum Kind: String, Sendable {
-        case spindump, sysdiagnose, fan
+        case spindump, sysdiagnose, fan, installFanHelper, removeFanHelper
     }
 
     public var kind: Kind
     /// 每一步是完整的 argv（第一个元素为可执行文件的绝对路径）。
     public var steps: [[String]]
-    /// 结果文件。
+    /// 结果文件。为空时只看退出码（例如移除助手）。
     public var outputPath: String
+
+    /// 免密码风扇助手的安装位置（root 所有的系统目录）。
+    public static let fanHelperInstallPath = "/Library/PrivilegedHelperTools/com.runvitra.fan"
+
+    /// 安装免密码风扇助手：复制随应用打包的 runvitra-fan，属主 root:wheel，权限 4755（setuid）。
+    /// 助手只接受风扇命令、只允许管理员账户使用，不常驻。之后调节风扇不再弹出授权对话框。
+    public static func installFanHelper(source: String) -> PrivilegedCommand {
+        PrivilegedCommand(
+            kind: .installFanHelper,
+            steps: [
+                ["/bin/mkdir", "-p", "/Library/PrivilegedHelperTools"],
+                ["/usr/bin/install", "-o", "root", "-g", "wheel", "-m", "4755", source, fanHelperInstallPath],
+            ],
+            outputPath: fanHelperInstallPath
+        )
+    }
+
+    /// 移除免密码风扇助手。
+    public static func removeFanHelper() -> PrivilegedCommand {
+        PrivilegedCommand(kind: .removeFanHelper, steps: [["/bin/rm", "-f", fanHelperInstallPath]], outputPath: "")
+    }
 
     public var shellScript: String {
         steps.map(ShellQuoting.command).joined(separator: " && ")
@@ -189,11 +210,12 @@ public struct PrivilegedCommand: Sendable, Equatable {
 
     /// 调节风扇：以 root 运行随应用打包的 runvitra-fan。结果（一行 JSON）写到 `output`，
     /// 由 runvitra-fan 自己把文件交还给 `ownerUID`（失败时也写结果，所以不用第二步 chown）。
-    public static func fan(helperPath: String, command: FanCommand, output: String, ownerUID: UInt32) -> PrivilegedCommand {
+    public static func fan(helperPath: String, command: FanCommand, output: String, ownerUID: UInt32, language: String? = nil) -> PrivilegedCommand {
         PrivilegedCommand(
             kind: .fan,
             steps: [
-                [helperPath] + command.arguments + ["--output", output, "--owner", String(ownerUID)],
+                [helperPath] + command.arguments + ["--output", output, "--owner", String(ownerUID)]
+                    + (language.map { ["--lang", $0] } ?? []),
             ],
             outputPath: output
         )
