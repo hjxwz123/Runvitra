@@ -67,7 +67,7 @@ def load(directory, name):
 
 
 def hero(directory, theme):
-    front = load(directory, f"activity-cpu-{theme}.png")
+    front = load(directory, f"processes-{theme}.png")
     back = load(directory, f"performance-{theme}.png")
     back = back.resize((round(back.width * 0.88), round(back.height * 0.88)), Image.LANCZOS)
     canvas = background((1500, 934), theme)
@@ -94,7 +94,9 @@ def main():
     for theme in ("light", "dark"):
         hero(d, theme)
     card([load(d, "performance-dark.png")], "dark", (1280, 800), "performance.png")
-    card([load(d, "inspector-overview-light.png")], "light", (1280, 800), "inspector.png")
+    card([load(d, "inspector-memory-light.png")], "light", (1280, 800), "inspector.png")
+    card([load(d, "activity-memory-dark.png")], "dark", (1280, 800), "memory.png")
+    card([load(d, "activity-recent-apps-light.png")], "light", (1280, 800), "recent-apps.png")
     card([load(d, "details-port-search-light.png")], "light", (1280, 800), "ports.png")
     panels = [load(d, "menubar-panel-light.png")]
     if os.path.exists(os.path.join(d, "menubar-panel-dark.png")):

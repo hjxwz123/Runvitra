@@ -17,7 +17,8 @@ struct SettingsView: View {
             PrivacySettings()
                 .tabItem { Label("隐私", systemImage: "hand.raised") }
         }
-        .frame(width: 520)
+        .frame(width: 540)
+        .frame(minHeight: 560)
         .padding(.vertical, 8)
     }
 }

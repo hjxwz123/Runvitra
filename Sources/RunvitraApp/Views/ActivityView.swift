@@ -96,7 +96,7 @@ struct ActivityRow: Identifiable {
 // MARK: - 列配置
 
 enum ActivityColumns {
-    static let all = ["name", "cpu", "cpuTime", "threads", "wakeups", "gpu", "gpuTime", "memory", "realMemory", "virtualMemory", "peakMemory", "runningThreads", "power", "energy", "sleep", "sandbox", "windowed", "writeTotal", "readTotal", "writeRate", "readRate", "sentTotal", "recvTotal", "sendRate", "recvRate", "ports", "kind", "pid", "user", "ppid", "pgid", "nice", "status", "start", "path", "compressed", "purgeable", "machPorts", "powerScore", "packetsOut", "packetsIn"]
+    static let all = ["name", "cpu", "cpuTime", "memory", "compressed", "threads", "machPorts", "wakeups", "kind", "gpu", "gpuTime", "realMemory", "virtualMemory", "purgeable", "peakMemory", "runningThreads", "powerScore", "power", "energy", "sleep", "sandbox", "windowed", "writeTotal", "readTotal", "writeRate", "readRate", "sentTotal", "recvTotal", "packetsOut", "packetsIn", "sendRate", "recvRate", "ports", "pid", "user", "ppid", "pgid", "nice", "status", "start", "path"]
 
     static func defaults(for tab: ActivityTab) -> Set<String> {
         switch tab {
@@ -294,32 +294,44 @@ struct ActivityView: View {
                     .width(min: 54, ideal: 66, max: 100).customizationID("cpu")
                 TableColumn("CPU 时间", sortUsing: ActivitySort(.cpuTime)) { MetricCell(metric: $0.cpuTime, heatEnabled: false) }
                     .width(min: 64, ideal: 80, max: 120).customizationID("cpuTime")
-                TableColumn("线程", sortUsing: ActivitySort(.threads)) { MetricCell(metric: $0.threads, heatEnabled: false) }
-                    .width(min: 40, ideal: 52, max: 80).customizationID("threads")
-                TableColumn("空闲唤醒", sortUsing: ActivitySort(.idleWakeups)) { MetricCell(metric: $0.wakeups, heatEnabled: false) }
-                    .width(min: 54, ideal: 70, max: 100).customizationID("wakeups")
-                TableColumn("% GPU", sortUsing: ActivitySort(.gpu)) { MetricCell(metric: $0.gpu, heatEnabled: false) }
-                    .width(min: 50, ideal: 62, max: 100).customizationID("gpu")
-                TableColumn("GPU 时间", sortUsing: ActivitySort(.gpuTime)) { MetricCell(metric: $0.gpuTime, heatEnabled: false) }
-                    .width(min: 60, ideal: 76, max: 120).customizationID("gpuTime")
                 TableColumn("内存", sortUsing: ActivitySort(.memory)) { MetricCell(metric: $0.memory, heatEnabled: heat, tint: Theme.memory) }
                     .width(min: 64, ideal: 86, max: 130).customizationID("memory")
+                TableColumn("被压缩内存", sortUsing: ActivitySort(.compressedMemory)) { MetricCell(metric: $0.compressed, heatEnabled: false) }
+                    .width(min: 64, ideal: 90, max: 130).customizationID("compressed")
+                TableColumn("线程", sortUsing: ActivitySort(.threads)) { MetricCell(metric: $0.threads, heatEnabled: false) }
+                    .width(min: 40, ideal: 52, max: 80).customizationID("threads")
+                TableColumn("Mach 端口", sortUsing: ActivitySort(.machPorts)) { MetricCell(metric: $0.machPorts, heatEnabled: false) }
+                    .width(min: 50, ideal: 70, max: 100).customizationID("machPorts")
+                TableColumn("空闲唤醒", sortUsing: ActivitySort(.idleWakeups)) { MetricCell(metric: $0.wakeups, heatEnabled: false) }
+                    .width(min: 54, ideal: 70, max: 100).customizationID("wakeups")
+                TableColumn("种类", sortUsing: ActivitySort(.architecture)) { row in Text(row.kind).foregroundStyle(.secondary).lineLimit(1) }
+                    .width(min: 50, ideal: 76, max: 120).customizationID("kind")
+                TableColumn("% GPU", sortUsing: ActivitySort(.gpu)) { MetricCell(metric: $0.gpu, heatEnabled: false) }
+                    .width(min: 50, ideal: 62, max: 100).customizationID("gpu")
+            }
+            Group {
+                TableColumn("GPU 时间", sortUsing: ActivitySort(.gpuTime)) { MetricCell(metric: $0.gpuTime, heatEnabled: false) }
+                    .width(min: 60, ideal: 76, max: 120).customizationID("gpuTime")
                 TableColumn("实际内存", sortUsing: ActivitySort(.realMemory)) { MetricCell(metric: $0.realMemory, heatEnabled: false) }
                     .width(min: 64, ideal: 86, max: 130).customizationID("realMemory")
                 TableColumn("虚拟内存", sortUsing: ActivitySort(.virtualMemory)) { MetricCell(metric: $0.virtualMemory, heatEnabled: false) }
                     .width(min: 64, ideal: 86, max: 130).customizationID("virtualMemory")
-            }
-            Group {
+                TableColumn("可清除内存", sortUsing: ActivitySort(.purgeableMemory)) { MetricCell(metric: $0.purgeable, heatEnabled: false) }
+                    .width(min: 64, ideal: 90, max: 130).customizationID("purgeable")
                 TableColumn("峰值内存", sortUsing: ActivitySort(.peakMemory)) { MetricCell(metric: $0.peakMemory, heatEnabled: false) }
                     .width(min: 64, ideal: 86, max: 130).customizationID("peakMemory")
                 TableColumn("运行中线程", sortUsing: ActivitySort(.runningThreads)) { MetricCell(metric: $0.runningThreads, heatEnabled: false) }
                     .width(min: 56, ideal: 76, max: 110).customizationID("runningThreads")
+                TableColumn("能耗分数", sortUsing: ActivitySort(.powerScore)) { MetricCell(metric: $0.powerScore, heatEnabled: false) }
+                    .width(min: 56, ideal: 72, max: 110).customizationID("powerScore")
                 TableColumn("CPU 功耗", sortUsing: ActivitySort(.power)) { MetricCell(metric: $0.power, heatEnabled: false) }
                     .width(min: 64, ideal: 84, max: 120).customizationID("power")
                 TableColumn("累计能耗", sortUsing: ActivitySort(.energy)) { MetricCell(metric: $0.energy, heatEnabled: false) }
                     .width(min: 64, ideal: 84, max: 120).customizationID("energy")
                 TableColumn("阻止睡眠", sortUsing: ActivitySort(.preventingSleep)) { MetricCell(metric: $0.sleep, heatEnabled: false) }
                     .width(min: 56, ideal: 70, max: 100).customizationID("sleep")
+            }
+            Group {
                 TableColumn("沙盒", sortUsing: ActivitySort(.sandbox)) { MetricCell(metric: $0.sandbox, heatEnabled: false) }
                     .width(min: 40, ideal: 52, max: 80).customizationID("sandbox")
                 TableColumn("窗口", sortUsing: ActivitySort(.windowed)) { MetricCell(metric: $0.windowed, heatEnabled: false) }
@@ -330,28 +342,28 @@ struct ActivityView: View {
                     .width(min: 76, ideal: 100, max: 140).customizationID("readTotal")
                 TableColumn("写入速率", sortUsing: ActivitySort(.diskWrite)) { MetricCell(metric: $0.writeRate, heatEnabled: false) }
                     .width(min: 70, ideal: 92, max: 130).customizationID("writeRate")
-            }
-            Group {
                 TableColumn("读取速率", sortUsing: ActivitySort(.diskRead)) { MetricCell(metric: $0.readRate, heatEnabled: false) }
                     .width(min: 70, ideal: 92, max: 130).customizationID("readRate")
                 TableColumn("发送的字节", sortUsing: ActivitySort(.networkSentTotal)) { MetricCell(metric: $0.sentTotal, heatEnabled: false) }
                     .width(min: 76, ideal: 100, max: 140).customizationID("sentTotal")
                 TableColumn("接收的字节", sortUsing: ActivitySort(.networkReceivedTotal)) { MetricCell(metric: $0.recvTotal, heatEnabled: false) }
                     .width(min: 76, ideal: 100, max: 140).customizationID("recvTotal")
+                TableColumn("发送的包", sortUsing: ActivitySort(.packetsOut)) { MetricCell(metric: $0.packetsOut, heatEnabled: false) }
+                    .width(min: 64, ideal: 84, max: 130).customizationID("packetsOut")
+                TableColumn("接收的包", sortUsing: ActivitySort(.packetsIn)) { MetricCell(metric: $0.packetsIn, heatEnabled: false) }
+                    .width(min: 64, ideal: 84, max: 130).customizationID("packetsIn")
+            }
+            Group {
                 TableColumn("发送速率", sortUsing: ActivitySort(.networkSend)) { MetricCell(metric: $0.sendRate, heatEnabled: false) }
                     .width(min: 70, ideal: 92, max: 130).customizationID("sendRate")
                 TableColumn("接收速率", sortUsing: ActivitySort(.networkReceive)) { MetricCell(metric: $0.recvRate, heatEnabled: false) }
                     .width(min: 70, ideal: 92, max: 130).customizationID("recvRate")
                 TableColumn("端口", sortUsing: ActivitySort(.ports)) { PortsCell(display: $0.ports) }
                     .width(min: 60, ideal: 120, max: 260).customizationID("ports")
-                TableColumn("种类", sortUsing: ActivitySort(.architecture)) { row in Text(row.kind).foregroundStyle(.secondary).lineLimit(1) }
-                    .width(min: 50, ideal: 76, max: 120).customizationID("kind")
                 TableColumn("PID", sortUsing: ActivitySort(.pid)) { row in Text(String(row.pid)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing) }
                     .width(min: 44, ideal: 60, max: 90).customizationID("pid")
                 TableColumn("用户", sortUsing: ActivitySort(.user)) { row in Text(row.user).lineLimit(1) }
                     .width(min: 60, ideal: 92, max: 160).customizationID("user")
-            }
-            Group {
                 TableColumn("父进程", sortUsing: ActivitySort(.parentPID)) { row in Text(row.parentText).foregroundStyle(.secondary).lineLimit(1) }
                     .width(min: 80, ideal: 140, max: 220).customizationID("ppid")
                 TableColumn("进程组", sortUsing: ActivitySort(.processGroup)) { row in Text(row.record.activity.processGroupID.map { String($0) } ?? "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing) }
@@ -362,22 +374,10 @@ struct ActivityView: View {
                     .width(min: 50, ideal: 64, max: 100).customizationID("status")
                 TableColumn("启动时间", sortUsing: ActivitySort(.startTime)) { row in Text(DateText.string(row.record.startDate)).monospacedDigit().foregroundStyle(.secondary) }
                     .width(min: 90, ideal: 140, max: 200).customizationID("start")
-                TableColumn("路径", sortUsing: ActivitySort(.path)) { row in Text(row.path.isEmpty ? "无权限读取" : row.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.path) }
-                    .width(min: 120, ideal: 260).customizationID("path")
             }
             Group {
-                TableColumn("被压缩内存", sortUsing: ActivitySort(.compressedMemory)) { MetricCell(metric: $0.compressed, heatEnabled: false) }
-                    .width(min: 64, ideal: 90, max: 130).customizationID("compressed")
-                TableColumn("可清除内存", sortUsing: ActivitySort(.purgeableMemory)) { MetricCell(metric: $0.purgeable, heatEnabled: false) }
-                    .width(min: 64, ideal: 90, max: 130).customizationID("purgeable")
-                TableColumn("Mach 端口", sortUsing: ActivitySort(.machPorts)) { MetricCell(metric: $0.machPorts, heatEnabled: false) }
-                    .width(min: 50, ideal: 70, max: 100).customizationID("machPorts")
-                TableColumn("能耗分数", sortUsing: ActivitySort(.powerScore)) { MetricCell(metric: $0.powerScore, heatEnabled: false) }
-                    .width(min: 56, ideal: 72, max: 110).customizationID("powerScore")
-                TableColumn("发送的包", sortUsing: ActivitySort(.packetsOut)) { MetricCell(metric: $0.packetsOut, heatEnabled: false) }
-                    .width(min: 64, ideal: 84, max: 130).customizationID("packetsOut")
-                TableColumn("接收的包", sortUsing: ActivitySort(.packetsIn)) { MetricCell(metric: $0.packetsIn, heatEnabled: false) }
-                    .width(min: 64, ideal: 84, max: 130).customizationID("packetsIn")
+                TableColumn("路径", sortUsing: ActivitySort(.path)) { row in Text(row.path.isEmpty ? "无权限读取" : row.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.path) }
+                    .width(min: 120, ideal: 260).customizationID("path")
             }
         }
         .contextMenu(forSelectionType: ProcessIdentity.self) { ids in

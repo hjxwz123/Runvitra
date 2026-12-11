@@ -228,8 +228,9 @@ final class SnapshotDriver {
         // 6. 「显示」筛选与分层
         let uid = getuid()
         var counts: [String] = []
+        let appPIDs = Set((model.store.result?.apps ?? []).filter(\.isRegular).map(\.pid))
         for f in ProcessViewFilter.allCases where f != .selected {
-            counts.append("\(f.title) \(records.filter { f.includes($0, currentUID: uid, selected: []) }.count)")
+            counts.append("\(f.title) \(records.filter { f.includes($0, currentUID: uid, selected: [], appPIDs: appPIDs) }.count)")
         }
         let mine = records.filter { ProcessViewFilter.mine.includes($0, currentUID: uid, selected: []) }.count
         let all = records.filter { ProcessViewFilter.all.includes($0, currentUID: uid, selected: []) }.count
@@ -419,7 +420,8 @@ final class SnapshotDriver {
         let size = (try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? Int) ?? 0
         check("Spindump（管理员）：对自身取样并保存报告", outcome == .succeeded(path: destination.path) && size > 1000, "\(outcome)，\(Format.bytes(UInt64(size)))")
         if let text = try? String(contentsOf: destination, encoding: .utf8) {
-            check("Spindump：报告属于 Runvitra", text.contains("Runvitra"), String(text.prefix(80)))
+            let command = text.split(separator: "\n").first { $0.hasPrefix("Command:") }.map(String.init) ?? ""
+            check("Spindump：报告属于 Runvitra", command.contains("Runvitra"), command.replacingOccurrences(of: "  ", with: " "))
         }
         model.toast = nil
 
