@@ -72,8 +72,12 @@ final class SnapshotDriver {
                 await sleep(1.5)
                 shot(model.window, "processes-port-search-\(suffix)")
                 model.page = .details
-                await sleep(1.5)
+                if let listener = model.store.result?.processes.first(where: { $0.activity.ports.value?.contains(port: port) == true }) {
+                    model.detailsSelection = [listener.identity]
+                }
+                await sleep(1.8)
                 shot(model.window, "details-port-search-\(suffix)")
+                model.detailsSelection = []
                 model.searchText = ""
             }
             // 活动监视器的每个标签。
@@ -491,7 +495,11 @@ final class SnapshotDriver {
         }
         if let panel {
             shot(panel, "menubar-panel-\(suffix)")
-            panel.orderOut(nil)
+            // 再点一次按钮关闭面板，让 MenuBarExtra 的开合状态保持一致（只 orderOut 的话，
+            // 下一次点按会被当成「关闭」）。
+            button.performClick(nil)
+            await sleep(0.6)
+            if panel.isVisible { panel.orderOut(nil) }
         }
         await sleep(0.5)
     }
