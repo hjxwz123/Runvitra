@@ -68,7 +68,7 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/performance.png" alt="性能页"><br><sub><b>性能</b>：每核 CPU、内存、磁盘、网络、GPU</sub></td>
+    <td width="50%"><img src="docs/images/performance.png" alt="性能页"><br><sub><b>性能</b>：CPU、内存、磁盘、网络和 GPU 的实时曲线</sub></td>
     <td width="50%"><img src="docs/images/inspector.png" alt="进程检查器"><br><sub><b>检查器</b>：概览、内存、统计、打开的文件和端口</sub></td>
   </tr>
   <tr>

@@ -71,7 +71,7 @@ The full item-by-item record, with the macOS mechanism behind each feature, live
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/performance.png" alt="Performance page"><br><sub><b>Performance:</b> per-core CPU, memory, disks, network and GPU</sub></td>
+    <td width="50%"><img src="docs/images/performance.png" alt="Performance page"><br><sub><b>Performance:</b> live CPU, memory, disk, network and GPU charts</sub></td>
     <td width="50%"><img src="docs/images/inspector.png" alt="Process inspector"><br><sub><b>Inspector:</b> overview, memory, statistics, open files and ports</sub></td>
   </tr>
   <tr>
