@@ -435,7 +435,7 @@ struct ProcessesView: View {
                     Text(row.isSection ? "" : (row.path.isEmpty ? "无权限" : row.path))
                         .font(.system(size: 12)).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                 }
-                .width(min: 120, ideal: 229None).customizationID("path")
+                .width(min: 120, ideal: 229).customizationID("path")
             }
         }
         .scrollContentBackground(.hidden)
