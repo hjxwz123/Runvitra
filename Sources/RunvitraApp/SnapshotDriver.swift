@@ -339,6 +339,7 @@ final class SnapshotDriver {
         model.page = .processes
         model.searchText = ""
         model.processFilter = .all
+        model.showInspector = false
         model.processLayout = .grouped
         model.processLens = .cpu
         await sleep(0.5)
@@ -346,6 +347,8 @@ final class SnapshotDriver {
         model.processSelection = []
         model.expandedGroups = []
         await sleep(1.5)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         guard let table = findView(ProcTableView.self, in: window.contentView), let controller = table.controller,
               let scroll = table.enclosingScrollView else {
             check("进程表：AppKit 表格", false, "没有找到")
@@ -361,6 +364,23 @@ final class SnapshotDriver {
             check("进程表：\(lens.title)透镜的列", shown == lens.defaultColumns, shown.sorted().joined(separator: ","))
         }
 
+        // 列宽铺满表格：没有横向溢出，名称列不会吞掉全部宽度。
+        func widthCheck(_ label: String) {
+            let available = scroll.contentView.bounds.width
+            let name = table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier("name"))?.width ?? 0
+            check("进程表：列宽适应表格（\(label)）", table.frame.width <= available + 1 && name < available * 0.6,
+                  String(format: "表格 %.0f / 可见 %.0f pt，名称列 %.0f pt", table.frame.width, available, name))
+        }
+        widthCheck("当前窗口")
+        if let frame = Optional(window.frame) {
+            window.setFrame(NSRect(x: frame.minX, y: frame.minY, width: 960, height: frame.height), display: true)
+            await sleep(1.0)
+            widthCheck("宽 960")
+            window.setFrame(frame, display: true)
+            await sleep(1.0)
+            widthCheck("还原")
+        }
+
         // 点按表头：按名称升序，再点一次降序；排序箭头跟着移动。
         model.processLayout = .flat
         await sleep(1.2)
@@ -368,7 +388,7 @@ final class SnapshotDriver {
             guard let header = table.headerView,
                   let index = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == id }) else { return }
             let rect = header.headerRect(ofColumn: index)
-            click(window, at: header.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil))
+            trackedClick(window, at: header.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil))
             await sleep(0.8)
         }
         func names(_ count: Int) -> [String] {
@@ -393,7 +413,7 @@ final class SnapshotDriver {
         // 点按一行：选中它，检查器跟着它。
         let target = min(4, table.numberOfRows - 1)
         let rowRect = table.rect(ofRow: target)
-        click(window, at: table.convert(NSPoint(x: rowRect.minX + 60, y: rowRect.midY), to: nil))
+        trackedClick(window, at: table.convert(NSPoint(x: rowRect.minX + 60, y: rowRect.midY), to: nil))
         await sleep(0.6)
         let clickedID = controller.row(at: target)?.id
         check("进程表：点按一行选中它", clickedID != nil && model.processSelection == [clickedID!], "\(model.processSelection.count) 项")
@@ -462,6 +482,17 @@ final class SnapshotDriver {
         }
         model.processSelection = []
         model.processLayout = .grouped
+    }
+
+    /// AppKit 的表格和表头在按下鼠标后进入跟踪循环，从事件队列里等松开鼠标：先把松开事件放进队列，再发送按下。
+    private func trackedClick(_ window: NSWindow, at point: NSPoint) {
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: time,
+                                            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: time + 0.05,
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0) else { return }
+        NSApp.postEvent(up, atStart: false)
+        window.sendEvent(down)
     }
 
     private func key(_ window: NSWindow, code: UInt16, character: Int) {

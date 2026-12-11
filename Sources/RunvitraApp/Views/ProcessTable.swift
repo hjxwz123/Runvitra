@@ -66,7 +66,7 @@ extension ProcColumns {
         let secondary = ProcTextStyle(secondary: true)
         let number = ProcTextStyle(secondary: false, monospaced: true, alignment: .right)
         return [
-            S(id: "name", title: L("名称"), sort: ProcSort(.name), minWidth: 150, idealWidth: 190, maxWidth: 10_000, alignRight: false) { _, _ in .empty },
+            S(id: "name", title: L("名称"), sort: ProcSort(.name), minWidth: 140, idealWidth: 190, maxWidth: 10_000, alignRight: false) { _, _ in .empty },
             S(id: "trend", title: L("趋势"), sort: ProcSort(.cpu, order: .reverse, column: "trend"), minWidth: 44, idealWidth: 53, maxWidth: 90, alignRight: false) { row, _ in
                 .trend(row.trend)
             },
@@ -102,7 +102,7 @@ extension ProcColumns {
             metric("gpu", "GPU", .gpu, (50, 55, 100)) { $0.gpu },
             metric("gpuTime", L("GPU 时间"), .gpuTime, (60, 67, 120)) { $0.gpuTime },
             text("kind", L("种类"), .architecture, (50, 62, 120), secondary) { $0.kindText },
-            S(id: "ports", title: L("端口"), sort: ProcSort(.ports), minWidth: 60, idealWidth: 97, maxWidth: 260, alignRight: false) { row, _ in
+            S(id: "ports", title: L("端口"), sort: ProcSort(.ports), minWidth: 56, idealWidth: 97, maxWidth: 260, alignRight: false) { row, _ in
                 row.isSection ? .empty : .ports(row.ports)
             },
             text("pid", "PID", .pid, (44, 51, 90), ProcTextStyle(secondary: true, monospaced: true, alignment: .right)) { $0.pidText },
@@ -151,7 +151,7 @@ struct ProcessTable: NSViewRepresentable {
 @MainActor
 final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     let model: AppModel
-    let scrollView = NSScrollView()
+    let scrollView = ProcScrollView()
     let tableView = ProcTableView()
     var onSort: (ProcSort) -> Void = { _ in }
 
@@ -162,6 +162,8 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
     private var lens: ProcessLens?
     private var resetToken = 0
     private var heat = true
+    /// 每列想要的宽度（默认宽度或用户拖动调整过的宽度）；实际宽度由 fitColumns 按表格宽度算出。
+    private var preferredWidths: [String: CGFloat] = [:]
     private var sort: ProcSort?
     /// 表格最近一次显示或报告的选择；外部改变选择（检查器、搜索跳转）时滚动到选中的行。
     private var knownSelection: Set<String> = []
@@ -181,10 +183,10 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
 
     private func configureTable() {
         let tv = tableView
-        tv.style = .fullWidth
+        tv.style = .plain
         tv.rowHeight = 24
         tv.rowSizeStyle = .custom
-        tv.intercellSpacing = NSSize(width: 8, height: 0)
+        tv.intercellSpacing = NSSize(width: 6, height: 0)
         tv.backgroundColor = .clear
         tv.gridStyleMask = []
         tv.selectionHighlightStyle = .regular
@@ -194,7 +196,8 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         tv.allowsColumnResizing = true
         tv.allowsTypeSelect = true
         tv.floatsGroupRows = true
-        tv.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        // 列宽由 fitColumns 自己分配：名称（和路径）列吸收多余的宽度，窗口变窄时其他列先缩到最小宽度。
+        tv.columnAutoresizingStyle = .noColumnAutoresizing
         tv.usesAutomaticRowHeights = false
         tv.focusRingType = .none
         tv.dataSource = self
@@ -222,6 +225,7 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         headerMenu.autoenablesItems = false
         tv.headerView?.menu = headerMenu
 
+        scrollView.onWidthChange = { [weak self] in self?.fitColumns() }
         scrollView.documentView = tv
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
@@ -302,7 +306,21 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         if indexes != tableView.selectedRowIndexes {
             tableView.selectRowIndexes(indexes, byExtendingSelection: false)
         }
-        if external, let first = indexes.first { tableView.scrollRowToVisible(first) }
+        if external, let first = indexes.first { scrollIntoView(first) }
+    }
+
+    /// 把一行滚到看得见的位置，并在上方留出浮动分段标题的高度，不被它挡住。
+    private func scrollIntoView(_ row: Int) {
+        let rect = tableView.rect(ofRow: row)
+        let margin: CGFloat = layout == .grouped ? Self.sectionHeight : 0
+        tableView.scrollToVisible(NSRect(x: rect.minX, y: rect.minY - margin, width: 1, height: rect.height + margin))
+    }
+
+    static let rowHeight: CGFloat = 24
+    static let sectionHeight: CGFloat = 28
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        row < rows.count && rows[row].isSection ? Self.sectionHeight : Self.rowHeight
     }
 
     // MARK: 列
@@ -318,7 +336,9 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
     private func currentLayout() -> ProcColumnLayout {
         let columns = tableView.tableColumns
         var widths: [String: Double] = [:]
-        for c in columns where !c.isHidden { widths[c.identifier.rawValue] = Double(c.width) }
+        for c in columns where !c.isHidden {
+            if let w = preferredWidths[c.identifier.rawValue] { widths[c.identifier.rawValue] = Double(w) }
+        }
         return ProcColumnLayout(order: columns.map(\.identifier.rawValue),
                                 visible: columns.filter { !$0.isHidden }.map(\.identifier.rawValue),
                                 widths: widths)
@@ -346,25 +366,47 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
             if current >= 0 && current != target { tableView.moveColumn(current, toColumn: target) }
         }
         let visible = Set(layout.visible).union(["name"])
+        preferredWidths = [:]
         for column in tableView.tableColumns {
             let id = column.identifier.rawValue
-            guard let spec = specIndex[id].map({ specs[$0] }) else { continue }
             column.isHidden = !visible.contains(id)
-            let width = layout.widths[id].map { CGFloat($0) } ?? spec.idealWidth
-            column.width = min(spec.maxWidth, max(spec.minWidth, width))
+            if let w = layout.widths[id], id != "name", id != "path" { preferredWidths[id] = CGFloat(w) }
         }
         fitColumns()
     }
 
-    /// 让列铺满表格宽度（还没有宽度时，等表格放进窗口后由自动调整完成）。
-    private func fitColumns() {
-        if scrollView.contentView.bounds.width > 0 { tableView.sizeToFit() }
+    private func preferredWidth(_ spec: ProcColumnSpec) -> CGFloat {
+        min(spec.maxWidth, max(spec.minWidth, preferredWidths[spec.id] ?? spec.idealWidth))
+    }
+
+    /// 按表格当前宽度分配列宽：各列先取想要的宽度；有富余时给名称和路径列，不够时按比例缩到最小宽度，
+    /// 再不够才出现横向滚动条。
+    func fitColumns() {
+        let available = scrollView.contentView.bounds.width
+        guard available > 0 else { return }
+        let columns = tableView.tableColumns.filter { !$0.isHidden }
+        let specsShown = columns.compactMap { specIndex[$0.identifier.rawValue].map { specs[$0] } }
+        guard specsShown.count == columns.count, !columns.isEmpty else { return }
+        let target = available - tableView.intercellSpacing.width * CGFloat(columns.count) - 1
+        var widths = specsShown.map(preferredWidth)
+        let total = widths.reduce(0, +)
+        if total < target {
+            let flexible = specsShown.indices.filter { specsShown[$0].id == "name" || specsShown[$0].id == "path" }
+            let extra = (target - total) / CGFloat(max(1, flexible.count))
+            for i in flexible { widths[i] += extra }
+        } else if total > target {
+            let room = zip(widths, specsShown).map { $0 - $1.minWidth }.reduce(0, +)
+            let ratio = room > 0 ? min(1, (total - target) / room) : 0
+            for i in widths.indices { widths[i] -= (widths[i] - specsShown[i].minWidth) * ratio }
+        }
+        applyingColumns = true
+        for (column, width) in zip(columns, widths) where abs(column.width - width) > 0.5 { column.width = width }
+        applyingColumns = false
     }
 
     private func setColumn(_ id: String, visible: Bool) {
         guard let column = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(id)) else { return }
         column.isHidden = !visible
-        if visible, let spec = specIndex[id].map({ specs[$0] }) { column.width = spec.idealWidth }
         fitColumns()
         saveLayoutSoon()
         if visible { refreshVisibleCells() }
@@ -373,8 +415,13 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
     func tableViewColumnDidMove(_ notification: Notification) { saveLayoutSoon() }
 
     func tableViewColumnDidResize(_ notification: Notification) {
-        // 只记住用户拖动表头调整的宽度；窗口缩放引起的自动调整不保存。
-        if let header = tableView.headerView, header.resizedColumn >= 0 { saveLayoutSoon() }
+        // 只记住用户拖动表头调整的宽度（名称和路径列的宽度由表格宽度决定）。
+        guard !applyingColumns, let header = tableView.headerView, header.resizedColumn >= 0,
+              let column = (notification.userInfo?["NSTableColumn"] as? NSTableColumn) else { return }
+        let id = column.identifier.rawValue
+        guard id != "name", id != "path" else { return }
+        preferredWidths[id] = column.width
+        saveLayoutSoon()
     }
 
     // MARK: 排序
@@ -603,6 +650,21 @@ final class ProcTableView: NSTableView {
         case 123: if controller?.expandSelection(false) != true { super.keyDown(with: event) }
         case 124: if controller?.expandSelection(true) != true { super.keyDown(with: event) }
         default: super.keyDown(with: event)
+        }
+    }
+}
+
+/// 宽度变化时通知控制器重新分配列宽。
+final class ProcScrollView: NSScrollView {
+    var onWidthChange: (() -> Void)?
+    private var lastWidth: CGFloat = -1
+
+    override func tile() {
+        super.tile()
+        let width = contentView.bounds.width
+        if abs(width - lastWidth) > 0.5 {
+            lastWidth = width
+            onWidthChange?()
         }
     }
 }
@@ -957,6 +1019,6 @@ final class SectionCellView: NSTableCellView {
             .font: CellStyle.section, .foregroundColor: NSColor.secondaryLabelColor,
             .paragraphStyle: CellStyle.paragraph(.left, .byTruncatingTail),
         ])
-        CellStyle.draw(string, in: NSRect(x: 10, y: 3, width: bounds.width - 20, height: bounds.height - 3))
+        CellStyle.draw(string, in: NSRect(x: 10, y: 6, width: bounds.width - 20, height: bounds.height - 6))
     }
 }
