@@ -153,7 +153,7 @@ struct AboutPage: View {
                 UpdateStatusLine(updates: model.updates)
 
                 SettingsSection("这台 Mac") {
-                    InfoRow(title: "macOS", value: ProcessInfo.processInfo.operatingSystemVersionString)
+                    InfoRow(title: "macOS", value: Self.macOSVersion)
                     InfoRow(title: "处理器", value: model.performance.cpuInfo.brand)
                     InfoRow(title: "内存", value: Format.bytes(ProcessInfo.processInfo.physicalMemory))
                     InfoRow(title: "架构", value: Self.architecture)
@@ -175,6 +175,20 @@ struct AboutPage: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
         }
+    }
+
+    /// 「15.8.2（24H232）」。
+    private static var macOSVersion: String {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        var text = "\(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "")
+        var size = 0
+        if sysctlbyname("kern.osversion", nil, &size, nil, 0) == 0, size > 1 {
+            var buffer = [CChar](repeating: 0, count: size)
+            if sysctlbyname("kern.osversion", &buffer, &size, nil, 0) == 0 {
+                text += "（\(String(cString: buffer))）"
+            }
+        }
+        return text
     }
 
     private static var architecture: String {

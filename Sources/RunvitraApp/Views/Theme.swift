@@ -332,3 +332,48 @@ struct BrandMark: View {
         .accessibilityHidden(true)
     }
 }
+
+/// 自绘开关：开启时始终是强调色（系统开关在窗口不活跃时变灰，看不出开关状态）。
+/// 对辅助功能仍然是一个标准开关。
+struct AccentSwitchStyle: ToggleStyle {
+    var small = false
+    /// false：只画开关（标题在别处），标题仍作为辅助功能标签。
+    var showsLabel = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        AccentSwitch(configuration: configuration, small: small, showsLabel: showsLabel)
+    }
+
+    private struct AccentSwitch: View {
+        let configuration: Configuration
+        let small: Bool
+        let showsLabel: Bool
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            HStack(spacing: 8) {
+                if showsLabel { configuration.label }
+                Button {
+                    withAnimation(.snappy(duration: 0.18)) { configuration.isOn.toggle() }
+                } label: {
+                    ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                        Capsule()
+                            .fill(configuration.isOn ? Theme.accent : Color.primary.opacity(0.13))
+                            .overlay(Capsule().strokeBorder(Color.primary.opacity(configuration.isOn ? 0 : 0.06), lineWidth: 1))
+                        Circle()
+                            .fill(.white)
+                            .shadow(color: .black.opacity(0.25), radius: 1.2, y: 0.6)
+                            .padding(2)
+                    }
+                    .frame(width: small ? 26 : 32, height: small ? 15 : 19)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .opacity(isEnabled ? 1 : 0.4)
+            }
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) { configuration.label }
+            }
+        }
+    }
+}

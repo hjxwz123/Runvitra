@@ -178,10 +178,7 @@ private struct SwitchControl: View {
 
     var body: some View {
         Toggle(label, isOn: $isOn)
-            .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .tint(Theme.accent)
+            .toggleStyle(AccentSwitchStyle(showsLabel: false))
     }
 }
 

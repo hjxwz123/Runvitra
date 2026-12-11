@@ -36,9 +36,7 @@ struct StartupView: View {
                     )) {
                         Text("登录时启动 Runvitra").font(.system(size: 12))
                     }
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .tint(Theme.accent)
+                    .toggleStyle(AccentSwitchStyle(small: true))
                 }
                 Spacer(minLength: 8)
                 if store.isLoading { ProgressView().controlSize(.small) }
