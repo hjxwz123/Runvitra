@@ -1,5 +1,4 @@
 import AppKit
-import Charts
 import SwiftUI
 import RunvitraCore
 import UniformTypeIdentifiers
@@ -102,29 +101,27 @@ struct PortsCell: View {
 struct MetricCell: View {
     let metric: MetricDisplay
     var heatEnabled = true
-    /// 用量条的颜色（与侧栏和图表里这类指标的颜色一致）。
+    /// 数据条颜色（与这类指标在图表里的颜色一致）。
     var tint: Color = Theme.cpu
 
     var body: some View {
+        let measured = metric.status == .measured
         Text(metric.text)
-            .font(metric.status == .measured ? Font.body.monospacedDigit() : Font.caption)
-            .foregroundStyle(metric.status == .measured ? Color.primary : Color.secondary)
+            .font(measured ? Font.system(size: 12.5).monospacedDigit() : Font.system(size: 11))
+            .foregroundStyle(measured ? Color.primary : Color.secondary)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.horizontal, 4)
-            .background(alignment: .trailing) {
-                // 数据条：从右往左按用量占比铺一条浅色底，比整格着色安静，也不会盖住数字。
+            .background {
+                // 数据条：从右往左按用量占比铺一条浅色底。
                 if heatEnabled && metric.heat > 0.01 {
-                    GeometryReader { geo in
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(tint.opacity(0.10 + metric.heat * 0.22))
-                            .frame(width: max(4, geo.size.width * metric.heat))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                    }
-                    .padding(.vertical, 1)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(tint.opacity(0.10 + metric.heat * 0.22))
+                        .scaleEffect(x: max(0.04, metric.heat), y: 1, anchor: .trailing)
+                        .padding(.vertical, 1)
                 }
             }
-            .help(metric.help)
+            .help(measured ? "" : metric.help)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(metric.accessibility)
     }
@@ -132,23 +129,38 @@ struct MetricCell: View {
 
 // MARK: - 图标
 
+/// 图标缓存。NSWorkspace 返回的图标带有多种尺寸的表示，直接缓存很占内存；
+/// 这里按显示尺寸画成小位图再缓存。不在 .app 包里的可执行文件共用一个通用图标。
 @MainActor
 final class IconCache {
     static let shared = IconCache()
     private var cache: [String: NSImage] = [:]
 
-    /// 应用包内的辅助进程显示所属应用的图标；其他可执行文件显示通用图标。
-    func icon(forPath path: String?) -> NSImage {
-        let key = path ?? ""
+    func icon(forPath path: String?, size: CGFloat = 16) -> NSImage {
+        let pixels = size <= 16 ? 32 : (size <= 24 ? 48 : 64)
+        let bundle = path.flatMap { BundlePath.outermostAppBundle(of: $0) }
+        let target = bundle ?? (path.map { ($0 as NSString).pathExtension.isEmpty ? nil : $0 } ?? nil)
+        let key = "\(pixels):" + (target ?? "exec")
         if let cached = cache[key] { return cached }
-        let image: NSImage
-        if let path, !path.isEmpty {
-            image = NSWorkspace.shared.icon(forFile: BundlePath.outermostAppBundle(of: path) ?? path)
-        } else {
-            image = NSWorkspace.shared.icon(for: .unixExecutable)
-        }
-        if cache.count > 2000 { cache.removeAll() }
+        let source = target.map { NSWorkspace.shared.icon(forFile: $0) } ?? NSWorkspace.shared.icon(for: .unixExecutable)
+        let image = Self.downscale(source, pixels: pixels, points: size)
+        if cache.count > 600 { cache.removeAll(keepingCapacity: true) }
         cache[key] = image
+        return image
+    }
+
+    private static func downscale(_ source: NSImage, pixels: Int, points: CGFloat) -> NSImage {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return source }
+        rep.size = NSSize(width: points, height: points)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        source.draw(in: NSRect(x: 0, y: 0, width: points, height: points), from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: NSSize(width: points, height: points))
+        image.addRepresentation(rep)
         return image
     }
 }
@@ -158,9 +170,8 @@ struct FileIcon: View {
     var size: CGFloat = 16
 
     var body: some View {
-        Image(nsImage: IconCache.shared.icon(forPath: path))
+        Image(nsImage: IconCache.shared.icon(forPath: path, size: size))
             .resizable()
-            .interpolation(.high)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -244,10 +255,7 @@ struct StatGrid: View {
 
     var body: some View {
         if card {
-            grid
-                .padding(14)
-                .background(Theme.groupFill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            grid.card(padding: 14)
         } else {
             grid
         }
@@ -258,18 +266,12 @@ struct StatGrid: View {
             ForEach(items) { item in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(.caption)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Text(item.value)
-                        .font(.callout.monospacedDigit())
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
                         .foregroundStyle(item.isUnavailable ? Color.secondary : Color.primary)
                         .textSelection(.enabled)
-                    if let note = item.note {
-                        Text(note)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
                 .accessibilityElement(children: .combine)
                 .help(item.note ?? "")
@@ -282,155 +284,6 @@ extension StatItem {
     static func measured<V>(_ title: String, _ m: Measured<V>, note: String? = nil, format: (V) -> String) -> StatItem {
         if let v = m.value { return StatItem(title: title, value: format(v), note: note) }
         return StatItem(title: title, value: m.status.shortLabel, note: note ?? m.status.explanation, isUnavailable: true)
-    }
-}
-
-// MARK: - 折线图
-
-struct ChartSeries: Identifiable {
-    let id: String
-    let name: String
-    let color: Color
-    let values: [Double?]
-}
-
-struct ChartPoint: Identifiable {
-    let id: Int
-    let x: Double
-    let y: Double
-}
-
-/// 最近 N 次采样的折线图。横轴为「距现在的秒数」。
-struct UsageChart: View {
-    let series: [ChartSeries]
-    let interval: TimeInterval
-    /// 固定纵轴上限（百分比用 100）；nil 时按数据自动取整。
-    var yMax: Double?
-    var capacity = PerformanceStore.capacity
-    var accessibilityTitle: String
-    let format: (Double) -> String
-
-    private var domainMax: Double {
-        if let yMax { return yMax }
-        let m = series.flatMap { $0.values.compactMap { $0 } }.max() ?? 0
-        return Self.niceCeiling(m)
-    }
-
-    private var xMin: Double { -Double(capacity - 1) * interval }
-
-    static func niceCeiling(_ value: Double) -> Double {
-        guard value > 0 else { return 1 }
-        let exponent = pow(10, floor(log10(value)))
-        for step in [1.0, 2.0, 2.5, 5.0, 10.0] where step * exponent >= value {
-            return step * exponent
-        }
-        return 10 * exponent
-    }
-
-    static func points(_ values: [Double?], interval: TimeInterval) -> [ChartPoint] {
-        let n = values.count
-        return values.enumerated().compactMap { i, v in
-            guard let v else { return nil }
-            return ChartPoint(id: i, x: -Double(n - 1 - i) * interval, y: v)
-        }
-    }
-
-    var body: some View {
-        if series.count == 1, let only = series.first {
-            decorate(Chart(Self.points(only.values, interval: interval)) { p in
-                AreaMark(x: .value("时间", p.x), y: .value(only.name, p.y))
-                    .foregroundStyle(only.color.opacity(0.18))
-                    .interpolationMethod(.monotone)
-                LineMark(x: .value("时间", p.x), y: .value(only.name, p.y))
-                    .foregroundStyle(only.color)
-                    .lineStyle(StrokeStyle(lineWidth: 1.3))
-                    .interpolationMethod(.monotone)
-            })
-        } else {
-            decorate(Chart {
-                ForEach(series) { s in
-                    ForEach(Self.points(s.values, interval: interval)) { p in
-                        LineMark(
-                            x: .value("时间", p.x),
-                            y: .value("数值", p.y),
-                            series: .value("系列", s.name)
-                        )
-                        .foregroundStyle(s.color)
-                        .lineStyle(StrokeStyle(lineWidth: 1.3))
-                        .interpolationMethod(.monotone)
-                    }
-                }
-            })
-        }
-    }
-
-    private func decorate<C: View>(_ chart: C) -> some View {
-        chart
-            .chartXScale(domain: xMin...0)
-            .chartYScale(domain: 0...domainMax)
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let v = value.as(Double.self) {
-                            Text(v == 0 ? "现在" : "\(Int(-v)) 秒前")
-                        }
-                    }
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let v = value.as(Double.self) {
-                            Text(format(v))
-                        }
-                    }
-                }
-            }
-            .chartLegend(.hidden)
-            .accessibilityLabel(accessibilityTitle)
-            .accessibilityValue(series.map { s in
-                "\(s.name) " + (s.values.last.flatMap { $0 }.map(format) ?? "无数据")
-            }.joined(separator: "，"))
-    }
-}
-
-/// 侧栏里的迷你折线（无坐标轴），只作视觉提示，辅助功能读取旁边的文字。
-struct Sparkline: View {
-    let values: [Double?]
-    let color: Color
-    var yMax: Double?
-    var capacity = PerformanceStore.capacity
-
-    var body: some View {
-        let points = UsageChart.points(values, interval: 1)
-        let top = yMax ?? UsageChart.niceCeiling(points.map(\.y).max() ?? 0)
-        Chart(points) { p in
-            AreaMark(x: .value("t", p.x), y: .value("v", p.y))
-                .foregroundStyle(color.opacity(0.2))
-            LineMark(x: .value("t", p.x), y: .value("v", p.y))
-                .foregroundStyle(color)
-                .lineStyle(StrokeStyle(lineWidth: 1))
-        }
-        .chartXScale(domain: -Double(capacity - 1)...0)
-        .chartYScale(domain: 0...top)
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .chartLegend(.hidden)
-        .accessibilityHidden(true)
-    }
-}
-
-struct LegendDot: View {
-    let color: Color
-    let title: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(title).font(.caption).foregroundStyle(.secondary)
-        }
     }
 }
 

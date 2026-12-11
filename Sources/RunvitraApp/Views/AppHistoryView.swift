@@ -54,28 +54,33 @@ struct AppHistoryView: View {
         let covered = history.database.coveredSeconds(range: range, now: Date())
 
         VStack(spacing: 0) {
-            statusBanner(covered: covered)
-            Divider()
-            HStack(spacing: 12) {
-                Picker("时间范围", selection: $range) {
-                    ForEach(HistoryRange.allCases, id: \.self) { r in
-                        Text(r.title).tag(r)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(minWidth: 220, maxWidth: 440)
-                Toggle("仅显示应用", isOn: $appsOnly)
-                    .toggleStyle(.checkbox)
-                Spacer()
-                Button(history.pausedByUser ? "继续记录" : "暂停记录") {
+            CardToolbar {
+                SegmentedPills(options: HistoryRange.allCases, selection: $range, title: { $0.title })
+                SegmentedPills(options: [true, false], selection: $appsOnly, title: { $0 ? "应用" : "全部进程" })
+                Spacer(minLength: 8)
+                statusBadge(covered: covered)
+                Button {
                     history.pausedByUser.toggle()
                     history.updateState(settings: settings, samplingPaused: settings.updateSpeed == .paused, windowVisible: model.windowVisible)
+                } label: {
+                    Image(systemName: history.pausedByUser ? "play.fill" : "pause.fill")
                 }
-                Button("清空历史…", role: .destructive) { confirmClear = true }
+                .buttonStyle(IconButtonStyle())
+                .help(history.pausedByUser ? "继续记录" : "暂停记录")
+                .accessibilityLabel(history.pausedByUser ? "继续记录" : "暂停记录")
+                Button {
+                    confirmClear = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(IconButtonStyle())
+                .help("清空历史…")
+                .accessibilityLabel("清空历史")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            if let error = history.lastError {
+                Text("保存失败：\(error)").font(.system(size: 11.5)).foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6)
+            }
 
             Table(rows, sortOrder: $sortOrder) {
                 TableColumn("名称", value: \HistoryTableRow.name) { row in
@@ -83,7 +88,7 @@ struct AppHistoryView: View {
                         FileIcon(path: row.iconPath)
                         Text(row.name).lineLimit(1)
                         if !row.isApp {
-                            Text("进程").font(.caption2).foregroundStyle(.secondary)
+                            Pill(text: "进程")
                         }
                     }
                     .help(row.id)
@@ -110,7 +115,6 @@ struct AppHistoryView: View {
                         .monospacedDigit()
                         .foregroundStyle(row.hasNetwork ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .help(row.hasNetwork ? "接收与发送合计" : "这段时间没有可用的网络数据")
                 }
                 .width(min: 64, ideal: 80)
                 TableColumn("CPU 能耗", value: \HistoryTableRow.energy) { row in
@@ -118,81 +122,48 @@ struct AppHistoryView: View {
                         .monospacedDigit()
                         .foregroundStyle(row.hasEnergy ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .help(row.hasEnergy ? "内核统计的 CPU 能耗" : "没有能耗数据（仅 Apple 芯片提供，且只能读取自己的进程）")
                 }
                 .width(min: 64, ideal: 80)
-                TableColumn("观测到运行", value: \HistoryTableRow.observed) { row in
+                TableColumn("运行时长", value: \HistoryTableRow.observed) { row in
                     Text(Format.duration(row.observed)).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 72, ideal: 88)
             }
             .overlay {
                 if rows.isEmpty {
-                    Text(history.state.isRecording ? "所选时间范围内还没有记录。" : "所选时间范围内没有记录。")
-                        .foregroundStyle(.secondary)
+                    Text("没有记录").font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }
 
-            FooterBar {
-                Text("网络用量来自系统 nettop 工具（自记录开始起计）；「—」表示没有数据，不是 0。")
-                Spacer()
-                Text("数据文件：\(history.fileURL.path)").lineLimit(1).truncationMode(.middle)
-                    .textSelection(.enabled)
-            }
         }
         .confirmationDialog("清空全部应用历史记录？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清空", role: .destructive) { history.clear() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将删除 Runvitra 在本机保存的所有历史数据和采集时段记录。此操作不能撤销。")
+            Text("此操作不能撤销。")
         }
     }
 
-    @ViewBuilder
-    private func statusBanner(covered: TimeInterval) -> some View {
+    /// 记录状态：圆点 + 「记录中 / 已暂停」+ 这个范围内实际采集的时长。悬停显示完整说明。
+    private func statusBadge(covered: TimeInterval) -> some View {
         let state = history.state
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: state.isRecording ? "record.circle" : "pause.circle.fill")
-                .foregroundStyle(state.isRecording ? Color.red : Color.orange)
-                .font(.title3)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(state.title)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(state.isRecording ? Color.primary : Color.orange)
-                Text("这些数据由 Runvitra 在自身运行期间采集，不是系统开机以来的完整记录；Runvitra 未运行、更新暂停或记录暂停时没有数据。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                Text(coverageText(covered: covered))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                if let error = history.lastError {
-                    Text("保存失败：\(error)").font(.caption).foregroundStyle(.red)
-                }
-            }
-            Spacer(minLength: 0)
+        let percent = min(100, covered / range.duration * 100)
+        return HStack(spacing: 6) {
+            Circle()
+                .fill(state.isRecording ? Color.red : Color.orange)
+                .frame(width: 7, height: 7)
+            Text(state.isRecording ? "记录中" : state.title)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(state.isRecording ? Color.primary : Color.orange)
+            Text("已采集 \(Format.duration(covered)) · \(Format.percent(percent, digits: 0))")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(state.isRecording ? Color.clear : Color.orange.opacity(0.08))
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background((state.isRecording ? Theme.groupFill : Color.orange.opacity(0.12)), in: Capsule())
+        .help("由 Runvitra 自己在运行时采集，不是开机以来的完整记录。" + (history.database.firstCoverageDate.map { "最早记录：\(DateText.string($0))" } ?? ""))
         .accessibilityElement(children: .combine)
-    }
-
-    private func coverageText(covered: TimeInterval) -> String {
-        let total = range.duration
-        let percent = min(100, covered / total * 100)
-        var text = "\(range.title)内实际采集了 \(Format.duration(covered))（约 \(Format.percent(percent, digits: 0))）"
-        if let first = history.database.firstCoverageDate {
-            text += "；最早的记录始于 \(DateText.string(first))"
-        }
-        if range == .last24Hours || range == .lastHour {
-            text += "。按小时汇总，范围边界最多有 1 小时误差。"
-        } else {
-            text += "。超过 48 小时的数据按天汇总，范围边界最多有 1 天误差。"
-        }
-        return text
     }
 }

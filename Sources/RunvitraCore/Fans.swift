@@ -1,0 +1,394 @@
+import Foundation
+
+// 风扇与温度。
+//
+// macOS 没有读取风扇转速的公开框架；Runvitra 和 iStat Menus、Stats 等工具一样，通过 IOKit 打开
+// AppleSMC 驱动读取 SMC 键值。读取不需要管理员权限；改变转速要写 SMC，只能以 root 运行，
+// 所以由随应用一起打包的小工具 runvitra-fan 在每次调节时通过系统的管理员授权对话框执行，
+// 执行完立即退出，不常驻。
+//
+// 这里是与平台无关的部分：SMC 数值的编解码、风扇读数的整理、命令的解析与写入计划。
+
+// MARK: - SMC 数值
+
+public enum SMCValue {
+    /// SMC 数据类型（四个字符，不足补空格）。
+    public static func decode(type: String, bytes: [UInt8]) -> Double? {
+        switch type {
+        case "flt ":
+            guard bytes.count >= 4 else { return nil }
+            let bits = UInt32(bytes[0]) | UInt32(bytes[1]) << 8 | UInt32(bytes[2]) << 16 | UInt32(bytes[3]) << 24
+            let v = Double(Float(bitPattern: bits))
+            return v.isFinite ? v : nil
+        case "fpe2":
+            guard bytes.count >= 2 else { return nil }
+            return Double(UInt16(bytes[0]) << 8 | UInt16(bytes[1])) / 4
+        case "fp88":
+            guard bytes.count >= 2 else { return nil }
+            return Double(UInt16(bytes[0]) << 8 | UInt16(bytes[1])) / 256
+        case "sp78":
+            guard bytes.count >= 2 else { return nil }
+            return Double(Int16(bitPattern: UInt16(bytes[0]) << 8 | UInt16(bytes[1]))) / 256
+        case "ui8 ":
+            guard bytes.count >= 1 else { return nil }
+            return Double(bytes[0])
+        case "ui16":
+            guard bytes.count >= 2 else { return nil }
+            return Double(UInt16(bytes[0]) << 8 | UInt16(bytes[1]))
+        case "ui32":
+            guard bytes.count >= 4 else { return nil }
+            return Double(UInt32(bytes[0]) << 24 | UInt32(bytes[1]) << 16 | UInt32(bytes[2]) << 8 | UInt32(bytes[3]))
+        default:
+            return nil
+        }
+    }
+
+    /// 把转速编码成目标键的类型。只支持风扇键实际使用的 `flt ` 与 `fpe2`。
+    public static func encodeRPM(_ rpm: Int, type: String) -> [UInt8]? {
+        let value = max(0, rpm)
+        switch type {
+        case "flt ":
+            let bits = Float(value).bitPattern
+            return [UInt8(bits & 0xff), UInt8(bits >> 8 & 0xff), UInt8(bits >> 16 & 0xff), UInt8(bits >> 24 & 0xff)]
+        case "fpe2":
+            let raw = UInt16(min(value, 16383)) << 2
+            return [UInt8(raw >> 8), UInt8(raw & 0xff)]
+        default:
+            return nil
+        }
+    }
+
+    public static func encodeUInt8(_ v: UInt8) -> [UInt8] { [v] }
+
+    public static func encodeUInt16(_ v: UInt16) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xff)] }
+
+    /// 温度传感器键的读数是否可信（SMC 里有不少以 T 开头、但没有接传感器的键，读数为 0 或很离谱）。
+    public static func isPlausibleTemperature(_ celsius: Double) -> Bool {
+        celsius >= 5 && celsius <= 125
+    }
+}
+
+// MARK: - 读数
+
+public enum FanMode: String, Codable, Sendable, Equatable {
+    case automatic
+    case manual
+    case unknown
+}
+
+public struct FanReading: Codable, Sendable, Equatable, Identifiable {
+    public var id: Int { index }
+    public var index: Int
+    public var currentRPM: Double
+    public var minimumRPM: Double?
+    public var maximumRPM: Double?
+    public var targetRPM: Double?
+    public var mode: FanMode
+
+    public init(index: Int, currentRPM: Double, minimumRPM: Double?, maximumRPM: Double?, targetRPM: Double?, mode: FanMode) {
+        self.index = index
+        self.currentRPM = currentRPM
+        self.minimumRPM = minimumRPM
+        self.maximumRPM = maximumRPM
+        self.targetRPM = targetRPM
+        self.mode = mode
+    }
+
+    public var name: String { "风扇 \(index + 1)" }
+
+    /// 当前转速在最低到最高之间的位置（0...1）；缺少范围时为 nil。
+    public var fraction: Double? {
+        guard let lo = minimumRPM, let hi = maximumRPM, hi > lo else { return nil }
+        return min(1, max(0, (currentRPM - lo) / (hi - lo)))
+    }
+
+    /// 可设置的转速范围（整百取整，至少 100 转的宽度）。
+    public var adjustableRange: ClosedRange<Int>? {
+        guard let lo = minimumRPM, let hi = maximumRPM, hi > lo else { return nil }
+        let low = Int((lo / 100).rounded(.up)) * 100
+        let high = max(low + 100, Int((hi / 100).rounded(.down)) * 100)
+        return low...high
+    }
+}
+
+public struct TemperatureSummary: Codable, Sendable, Equatable {
+    public var sensorCount: Int
+    public var maximum: Double
+    public var average: Double
+
+    public init(sensorCount: Int, maximum: Double, average: Double) {
+        self.sensorCount = sensorCount
+        self.maximum = maximum
+        self.average = average
+    }
+
+    public static func make(_ readings: [Double]) -> TemperatureSummary? {
+        let valid = readings.filter(SMCValue.isPlausibleTemperature)
+        guard let max = valid.max() else { return nil }
+        return TemperatureSummary(sensorCount: valid.count, maximum: max, average: valid.reduce(0, +) / Double(valid.count))
+    }
+}
+
+/// 一次读取的结果。`available == false` 表示这台 Mac 没有可以打开的 AppleSMC（例如虚拟机）。
+public struct ThermalSnapshot: Codable, Sendable, Equatable {
+    public var available: Bool
+    public var fans: [FanReading]
+    public var temperature: TemperatureSummary?
+    /// 写入时是否需要先解锁（Apple 芯片的 `Ftst` 键）。只用于提示。
+    public var needsUnlock: Bool
+
+    public init(available: Bool, fans: [FanReading], temperature: TemperatureSummary?, needsUnlock: Bool = false) {
+        self.available = available
+        self.fans = fans
+        self.temperature = temperature
+        self.needsUnlock = needsUnlock
+    }
+
+    public static let unavailable = ThermalSnapshot(available: false, fans: [], temperature: nil)
+
+    public var hasFans: Bool { !fans.isEmpty }
+    public var anyManual: Bool { fans.contains { $0.mode == .manual } }
+}
+
+// MARK: - 读数整理
+
+/// 从 SMC 读出的原始键值整理成风扇读数。`read` 返回键的类型与字节；键不存在时返回 nil。
+public enum FanReader {
+    public typealias KeyRead = (String) -> (type: String, bytes: [UInt8])?
+
+    public static func fanCount(_ read: KeyRead) -> Int {
+        guard let v = read("FNum"), let n = SMCValue.decode(type: v.type, bytes: v.bytes) else { return 0 }
+        return max(0, min(8, Int(n)))
+    }
+
+    public static func value(_ key: String, _ read: KeyRead) -> Double? {
+        guard let v = read(key) else { return nil }
+        return SMCValue.decode(type: v.type, bytes: v.bytes)
+    }
+
+    public static func fans(_ read: KeyRead) -> [FanReading] {
+        let count = fanCount(read)
+        guard count > 0 else { return [] }
+        let forcedMask = value("FS! ", read).map { UInt16($0) }
+        return (0..<count).compactMap { i in
+            guard let current = value("F\(i)Ac", read) else { return nil }
+            let mode: FanMode
+            if let md = value("F\(i)Md", read) {
+                mode = md >= 1 ? .manual : .automatic
+            } else if let mask = forcedMask {
+                mode = mask & (1 << UInt16(i)) != 0 ? .manual : .automatic
+            } else {
+                mode = .unknown
+            }
+            return FanReading(
+                index: i,
+                currentRPM: max(0, current),
+                minimumRPM: value("F\(i)Mn", read),
+                maximumRPM: value("F\(i)Mx", read),
+                targetRPM: value("F\(i)Tg", read),
+                mode: mode
+            )
+        }
+    }
+
+    /// 温度传感器键：以 T 开头、类型为浮点或 sp78。
+    public static func isTemperatureKey(_ key: String, type: String) -> Bool {
+        key.hasPrefix("T") && key.count == 4 && (type == "flt " || type == "sp78")
+    }
+}
+
+// MARK: - 命令
+
+/// runvitra-fan 支持的命令。参数结构化传递，不经过 shell 解析。
+public enum FanCommand: Equatable, Sendable {
+    /// 读取当前状态（不需要 root）。
+    case status
+    /// 恢复系统自动控制。`fan == nil` 时恢复全部风扇。
+    case automatic(fan: Int?)
+    /// 固定转速（会限制在该风扇的最低与最高转速之间）。
+    case fixed(fan: Int, rpm: Int)
+    /// 以最高转速运行。
+    case maximum(fan: Int)
+
+    public var arguments: [String] {
+        switch self {
+        case .status: return ["status"]
+        case .automatic(let fan): return ["auto"] + (fan.map { [String($0)] } ?? [])
+        case .fixed(let fan, let rpm): return ["set", String(fan), String(rpm)]
+        case .maximum(let fan): return ["max", String(fan)]
+        }
+    }
+
+    public var needsRoot: Bool { self != .status }
+
+    public static func parse(_ args: [String]) -> FanCommand? {
+        guard let verb = args.first else { return nil }
+        let rest = Array(args.dropFirst())
+        func index(_ s: String) -> Int? {
+            guard let n = Int(s), (0..<8).contains(n) else { return nil }
+            return n
+        }
+        switch verb {
+        case "status":
+            return rest.isEmpty ? .status : nil
+        case "auto":
+            if rest.isEmpty { return .automatic(fan: nil) }
+            guard rest.count == 1, let i = index(rest[0]) else { return nil }
+            return .automatic(fan: i)
+        case "set":
+            guard rest.count == 2, let i = index(rest[0]), let rpm = Int(rest[1]), (0...20000).contains(rpm) else { return nil }
+            return .fixed(fan: i, rpm: rpm)
+        case "max":
+            guard rest.count == 1, let i = index(rest[0]) else { return nil }
+            return .maximum(fan: i)
+        default:
+            return nil
+        }
+    }
+}
+
+/// 一次写入。
+public struct SMCWrite: Equatable, Sendable {
+    public var key: String
+    public var bytes: [UInt8]
+
+    public init(_ key: String, _ bytes: [UInt8]) {
+        self.key = key
+        self.bytes = bytes
+    }
+}
+
+public enum FanPlanError: Error, Equatable, CustomStringConvertible {
+    case noSuchFan(Int)
+    case noRange(Int)
+    case unsupportedTargetType(String)
+    case noControlKey
+
+    public var description: String {
+        switch self {
+        case .noSuchFan(let i): return "没有风扇 \(i + 1)。"
+        case .noRange(let i): return "读不到风扇 \(i + 1) 的转速范围，没有写入。"
+        case .unsupportedTargetType(let t): return "不认识目标转速键的类型「\(t)」，没有写入。"
+        case .noControlKey: return "这台 Mac 的 SMC 没有风扇模式键，无法手动控制。"
+        }
+    }
+}
+
+/// 根据当前键值决定要写什么。真正的写入（以及 Apple 芯片上的解锁等待）由 runvitra-fan 执行。
+public struct FanWritePlan: Equatable, Sendable {
+    /// Apple 芯片：先写 `Ftst = 1`，系统交出风扇控制后才能写模式键。
+    public var unlock: Bool
+    /// 模式键（`F<n>Md`）或强制位图（`FS! `）的写入，按顺序执行。
+    public var modeWrites: [SMCWrite]
+    /// 目标转速写入。
+    public var targetWrites: [SMCWrite]
+    /// 恢复自动后可以重新上锁（`Ftst = 0`）。
+    public var relock: Bool
+    /// 实际使用的转速（限制在范围内之后）。
+    public var appliedRPM: [Int: Int]
+
+    public static func make(_ command: FanCommand, read: FanReader.KeyRead) -> Result<FanWritePlan, FanPlanError> {
+        let fans = FanReader.fans(read)
+        let hasUnlockKey = read("Ftst") != nil
+        let forcedMask = FanReader.value("FS! ", read).map { UInt16($0) }
+
+        func hasModeKey(_ i: Int) -> Bool { read("F\(i)Md") != nil }
+
+        switch command {
+        case .status:
+            return .success(FanWritePlan(unlock: false, modeWrites: [], targetWrites: [], relock: false, appliedRPM: [:]))
+
+        case .automatic(let only):
+            let targets = only.map { [$0] } ?? fans.map(\.index)
+            for i in targets where !fans.contains(where: { $0.index == i }) { return .failure(.noSuchFan(i)) }
+            var writes: [SMCWrite] = []
+            for i in targets where hasModeKey(i) { writes.append(SMCWrite("F\(i)Md", [0])) }
+            if var mask = forcedMask {
+                for i in targets { mask &= ~(1 << UInt16(i)) }
+                writes.append(SMCWrite("FS! ", SMCValue.encodeUInt16(mask)))
+            }
+            guard !writes.isEmpty else { return .failure(.noControlKey) }
+            // 其余风扇也都是自动时才重新上锁。
+            let othersManual = fans.contains { !targets.contains($0.index) && $0.mode == .manual }
+            return .success(FanWritePlan(unlock: false, modeWrites: writes, targetWrites: [], relock: hasUnlockKey && !othersManual, appliedRPM: [:]))
+
+        case .fixed(let i, _), .maximum(let i):
+            guard let fan = fans.first(where: { $0.index == i }) else { return .failure(.noSuchFan(i)) }
+            guard let range = fan.adjustableRange, let maxRPM = fan.maximumRPM else { return .failure(.noRange(i)) }
+            let wanted: Int
+            if case .fixed(_, let rpm) = command { wanted = rpm } else { wanted = Int(maxRPM.rounded(.down)) }
+            let lowest = Int((fan.minimumRPM ?? Double(range.lowerBound)).rounded(.up))
+            let rpm = min(Int(maxRPM.rounded(.down)), max(lowest, wanted))
+            guard let target = read("F\(i)Tg") else { return .failure(.noRange(i)) }
+            guard let bytes = SMCValue.encodeRPM(rpm, type: target.type) else { return .failure(.unsupportedTargetType(target.type)) }
+            var modeWrites: [SMCWrite] = []
+            if hasModeKey(i) {
+                modeWrites.append(SMCWrite("F\(i)Md", [1]))
+            } else if let mask = forcedMask {
+                modeWrites.append(SMCWrite("FS! ", SMCValue.encodeUInt16(mask | (1 << UInt16(i)))))
+            } else {
+                return .failure(.noControlKey)
+            }
+            return .success(FanWritePlan(
+                unlock: hasUnlockKey && hasModeKey(i),
+                modeWrites: modeWrites,
+                targetWrites: [SMCWrite("F\(i)Tg", bytes)],
+                relock: false,
+                appliedRPM: [i: rpm]
+            ))
+        }
+    }
+}
+
+/// runvitra-fan 的输出（JSON，一行）。
+public struct FanHelperReport: Codable, Sendable, Equatable {
+    public var ok: Bool
+    public var message: String
+    public var snapshot: ThermalSnapshot?
+
+    public init(ok: Bool, message: String, snapshot: ThermalSnapshot?) {
+        self.ok = ok
+        self.message = message
+        self.snapshot = snapshot
+    }
+
+    /// 退出码：0 成功；64 参数错误；69 没有 SMC；77 需要 root；70 写入失败。
+    public enum ExitCode: Int32 {
+        case ok = 0
+        case usage = 64
+        case unavailable = 69
+        case software = 70
+        case notRoot = 77
+    }
+}
+
+/// runvitra-fan 的完整命令行：命令本身，加上可选的 `--output <路径>` 与 `--owner <uid>`。
+public struct FanHelperArguments: Equatable, Sendable {
+    public var command: FanCommand
+    public var output: String?
+    public var owner: UInt32?
+
+    public static func parse(_ args: [String]) -> FanHelperArguments? {
+        var rest: [String] = []
+        var output: String?
+        var owner: UInt32?
+        var i = 0
+        while i < args.count {
+            switch args[i] {
+            case "--output":
+                guard i + 1 < args.count, args[i + 1].hasPrefix("/"), output == nil else { return nil }
+                output = args[i + 1]
+                i += 2
+            case "--owner":
+                guard i + 1 < args.count, let uid = UInt32(args[i + 1]), owner == nil else { return nil }
+                owner = uid
+                i += 2
+            default:
+                rest.append(args[i])
+                i += 1
+            }
+        }
+        guard let command = FanCommand.parse(rest) else { return nil }
+        return FanHelperArguments(command: command, output: output, owner: owner)
+    }
+}

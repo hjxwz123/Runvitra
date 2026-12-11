@@ -64,18 +64,74 @@ final class SnapshotDriver {
             NSApp.appearance = NSAppearance(named: appearance)
             let suffix = appearance == .aqua ? "light" : "dark"
             model.searchText = ""
+            model.showInspector = false
+            model.processLens = .overview
+            model.processLayout = .grouped
             for page in Page.allCases {
                 model.page = page
                 await sleep(2.5)
                 shot(model.window, "\(page.rawValue)-\(suffix)")
             }
-            // 性能页的其他设备：内存、第一块磁盘、第一个网络接口。
+
+            // 进程页：每个透镜、三种排列、最近应用、检查器的每个标签。
+            model.page = .processes
+            for lens in ProcessLens.allCases where lens != .overview {
+                model.processLens = lens
+                await sleep(1.6)
+                shot(model.window, "lens-\(lens.rawValue)-\(suffix)")
+            }
+            model.processLens = .overview
+            if let first = model.store.sections.first(where: { $0.category == .apps })?.items.first(where: { if case .group = $0 { return true } else { return false } }),
+               case .group(let g) = first {
+                model.expandedGroups = [g.id]
+            }
+            await sleep(1.4)
+            shot(model.window, "layout-grouped-\(suffix)")
+            model.expandedGroups = []
+            for layout in [ProcessLayout.flat, .tree] {
+                model.processLayout = layout
+                await sleep(1.6)
+                shot(model.window, "layout-\(layout.rawValue)-\(suffix)")
+            }
+            model.processLayout = .grouped
+            model.processFilter = .recentApps
+            await sleep(1.6)
+            shot(model.window, "filter-recent-apps-\(suffix)")
+            model.processFilter = .all
+            if let own = ownRecord(model) {
+                model.inspect(own.identity)
+                for tab in ProcessInspector.Tab.allCases {
+                    model.inspectorTab = tab
+                    await sleep(1.8)
+                    shot(model.window, "inspector-\(tab.rawValue)-\(suffix)")
+                }
+                model.inspectorTab = .overview
+                model.showInspector = false
+                model.processSelection = []
+            }
+            // 按端口搜索，并在检查器里看监听进程。
+            if let port = listenerPort {
+                model.searchText = ":\(port)"
+                model.processLayout = .flat
+                if let listener = model.store.result?.processes.first(where: { $0.activity.ports.value?.contains(port: port) == true }) {
+                    model.inspect(listener.identity)
+                }
+                await sleep(1.8)
+                shot(model.window, "processes-port-search-\(suffix)")
+                model.showInspector = false
+                model.processSelection = []
+                model.processLayout = .grouped
+                model.searchText = ""
+            }
+
+            // 性能页的其他设备：内存、第一块磁盘、第一个网络接口、内容缓存、风扇（虚拟机上用预览数据检查布局）。
             model.page = .performance
             let devices = model.performance.devices
             let extra: [(String, PerfDevice?)] = [
                 ("memory", .memory),
                 ("disk", devices.first { if case .disk = $0 { return true } else { return false } }),
                 ("network", devices.first { if case .network = $0 { return true } else { return false } }),
+                ("cache", .cache),
             ]
             for (name, device) in extra {
                 guard let device else { continue }
@@ -83,50 +139,13 @@ final class SnapshotDriver {
                 await sleep(1.6)
                 shot(model.window, "performance-\(name)-\(suffix)")
             }
+            let realThermal = model.thermal.showsTile
+            if !realThermal { model.thermal.injectPreview() }
+            model.performanceDevice = PerfDevice.thermal.id
+            await sleep(1.8)
+            shot(model.window, "performance-fans-\(suffix)\(realThermal ? "" : "-preview")")
+            if !realThermal { model.thermal.endPreview() }
             model.performanceDevice = PerfDevice.cpu.id
-            // 按端口搜索（端口列）。
-            if let port = listenerPort {
-                model.page = .processes
-                model.searchText = ":\(port)"
-                await sleep(1.5)
-                shot(model.window, "processes-port-search-\(suffix)")
-                model.page = .details
-                if let listener = model.store.result?.processes.first(where: { $0.activity.ports.value?.contains(port: port) == true }) {
-                    model.detailsSelection = [listener.identity]
-                }
-                await sleep(1.8)
-                shot(model.window, "details-port-search-\(suffix)")
-                model.detailsSelection = []
-                model.searchText = ""
-            }
-            // 活动监视器的每个标签。
-            model.page = .activity
-            for tab in ActivityTab.allCases {
-                model.activityTab = tab
-                await sleep(1.6)
-                shot(model.window, "activity-\(tab.rawValue)-\(suffix)")
-            }
-            model.activityTab = .cpu
-            model.activityFilter = .hierarchical
-            await sleep(1.6)
-            shot(model.window, "activity-hierarchy-\(suffix)")
-            model.activityFilter = .recentApps
-            await sleep(1.6)
-            shot(model.window, "activity-recent-apps-\(suffix)")
-            model.activityFilter = .all
-
-            // 检查器的每个标签（选中 Runvitra 自己）。
-            if let own = ownRecord(model) {
-                model.activitySelection = [own.identity]
-                model.showActivityInspector = true
-                for tab in ProcessInspector.Tab.allCases {
-                    model.inspectorTab = tab
-                    await sleep(1.8)
-                    shot(model.window, "inspector-\(tab.rawValue)-\(suffix)")
-                }
-                model.showActivityInspector = false
-                model.inspectorTab = .overview
-            }
 
             // 菜单栏（托盘）图标：点按真实的状态栏按钮，截取弹出的概览面板。
             await menuBarPanel(model, suffix: suffix)
@@ -147,6 +166,126 @@ final class SnapshotDriver {
         await settingsWindow(model)
         await dockTiles(model)
         NSApp.appearance = nil
+        await backgroundModeTest(model)
+    }
+
+    // MARK: 风扇、页眉点按、后台运行
+
+    private func fanTests(_ model: AppModel) async {
+        await waitUntil(6) { model.thermal.snapshot != nil }
+        let snap = model.thermal.snapshot
+        info("风扇：读取", snap.map { s in
+            s.available ? "\(s.fans.count) 个风扇，\(s.temperature?.sensorCount ?? 0) 个温度传感器" : "没有可访问的 SMC"
+        } ?? "没有结果")
+        guard let helper = ThermalMonitor.helperPath else {
+            check("风扇：runvitra-fan 已随应用打包", false)
+            return
+        }
+        check("风扇：runvitra-fan 已随应用打包", true, helper)
+        // 读取不需要 root；在没有 SMC 的虚拟机上应返回 69 并写出 JSON 报告。
+        let status = runHelper([helper, "status"])
+        let report = status.output.data(using: .utf8).flatMap { try? JSONDecoder().decode(FanHelperReport.self, from: $0) }
+        let expected: Int32 = (snap?.available ?? false) ? 0 : FanHelperReport.ExitCode.unavailable.rawValue
+        check("风扇：status 读取并输出报告", status.code == expected && report != nil, "退出码 \(status.code)，\(report?.message ?? status.output.prefix(120).description)")
+        // 调节需要 root：不用 sudo 运行时必须拒绝。
+        let denied = runHelper([helper, "auto"])
+        check("风扇：没有管理员权限时拒绝调节", denied.code == FanHelperReport.ExitCode.notRoot.rawValue, "退出码 \(denied.code)")
+        // 用无密码 sudo 走一遍与授权对话框相同的命令（PrivilegedCommand.fan），检查结果文件交还给当前用户。
+        let output = directory.appendingPathComponent("fan-report.json").path
+        try? FileManager.default.removeItem(atPath: output)
+        let command = PrivilegedCommand.fan(helperPath: helper, command: .automatic(fan: nil), output: output, ownerUID: getuid())
+        let outcome = await withCheckedContinuation { (c: CheckedContinuation<PrivilegedRunner.Outcome, Never>) in
+            PrivilegedRunner.run(command, prompt: "自检") { c.resume(returning: $0) }
+        }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: output)
+        let owner = (attributes?[.ownerAccountID] as? NSNumber)?.uint32Value
+        let fileReport = (try? Data(contentsOf: URL(fileURLWithPath: output))).flatMap { try? JSONDecoder().decode(FanHelperReport.self, from: $0) }
+        check("风扇：以管理员身份运行助手并取回报告", fileReport != nil && owner == getuid(),
+              "\(outcome)；报告：\(fileReport?.message ?? "无")；文件属主 \(owner.map(String.init) ?? "?")")
+    }
+
+    private func runHelper(_ argv: [String]) -> (code: Int32, output: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: argv[0])
+        p.arguments = Array(argv.dropFirst())
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return (-1, error.localizedDescription) }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// 在页眉「运行新任务」按钮的位置合成真实的鼠标点按（标题栏隐藏，按钮上半部分与标题栏拖动区重叠）。
+    private func headerClickTest(_ model: AppModel) async {
+        guard let window = model.window else { return }
+        model.page = .processes
+        model.searchText = ""
+        await sleep(1.0)
+        let size = window.contentView?.bounds.size ?? .zero
+        // 页眉右侧依次是：…菜单（30）、停止（32）、+（32），间距 2，右边距 16。
+        let x = size.width - Theme.pagePadding - 30 - 2 - 32 - 2 - 16
+        for (label, yFromTop) in [("按钮中部", Layout.headerHeight / 2), ("按钮上部（与标题栏重叠）", Layout.headerHeight / 2 - 9)] {
+            model.showRunTask = false
+            await sleep(0.4)
+            click(window, at: NSPoint(x: x, y: size.height - yFromTop))
+            await sleep(1.0)
+            let opened = model.showRunTask
+            if label == "按钮中部" {
+                check("页眉：点按「运行新任务」（\(label)）", opened, "x=\(Int(x)) y=\(Int(yFromTop))")
+            } else {
+                info("页眉：点按「运行新任务」（\(label)）", opened ? "可以点按" : "被标题栏拖动区接住")
+            }
+            model.showRunTask = false
+            await sleep(0.6)
+        }
+    }
+
+    private func click(_ window: NSWindow, at point: NSPoint) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                window.sendEvent(event)
+            }
+        }
+    }
+
+    /// 关闭主窗口：Runvitra 继续运行（只留菜单栏图标），再从菜单栏重新打开。
+    private func backgroundModeTest(_ model: AppModel) async {
+        memory(model, "前台")
+        guard let window = model.window else {
+            check("后台运行：主窗口存在", false)
+            return
+        }
+        let wantsBackground = model.keepsRunningInBackground
+        check("后台运行：默认开启", wantsBackground)
+        check("后台运行：关闭最后一个窗口时不退出", NSApp.delegate?.applicationShouldTerminateAfterLastWindowClosed?(NSApp) == false)
+        window.performClose(nil)
+        await sleep(2.5)
+        let closed = !(model.window?.isVisible ?? false)
+        check("后台运行：点按关闭按钮后窗口关闭、应用仍在运行", closed, "激活策略 \(NSApp.activationPolicy().rawValue)")
+        check("后台运行：程序坞图标隐藏（accessory）", NSApp.activationPolicy() == .accessory)
+        await sleep(3)
+        let samples = model.performance.cpu.values.compactMap { $0 }.count
+        await sleep(4)
+        check("后台运行：继续采样", model.performance.cpu.values.compactMap { $0 }.count >= samples, "")
+        memory(model, "后台")
+        model.showMainWindow()
+        await waitUntil(5) { model.window?.isVisible == true }
+        check("后台运行：从菜单栏重新打开主窗口", model.window?.isVisible == true && NSApp.activationPolicy() == .regular)
+        await sleep(2)
+        shot(model.window, "reopened-light")
+        memory(model, "重新打开后")
+    }
+
+    private func memory(_ model: AppModel, _ label: String) {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        self.info("内存占用（\(label)）", kr == KERN_SUCCESS ? Format.bytes(UInt64(info.phys_footprint)) : "读取失败")
     }
 
     // MARK: 功能自检
@@ -162,7 +301,6 @@ final class SnapshotDriver {
             check("采样：自身内存是实测值", own.memoryFootprint.value != nil)
             check("采样：自身线程数", (own.threadCount.value ?? 0) > 1, "\(own.threadCount.value ?? -1)")
             check("活动监视器：自身空闲唤醒有值", own.activity.idleWakeupsRate.value != nil, own.activity.idleWakeupsRate.status.shortLabel)
-            check("活动监视器：自身虚拟内存有值", own.activity.virtualSize.value != nil)
             check("活动监视器：自身峰值内存有值", own.activity.peakFootprint.value != nil)
             check("活动监视器：自身上下文切换有值", own.activity.contextSwitches.value != nil)
             info("活动监视器：自身 CPU 功耗", Format.measured(own.activity.cpuPowerMilliwatts) { Format.power(milliwatts: $0) } + "（\(own.activity.cpuPowerMilliwatts.status.shortLabel)）")
@@ -310,6 +448,12 @@ final class SnapshotDriver {
 
         // 11d. 需要管理员权限的诊断（CI 用无密码 sudo 代替授权对话框）
         await diagnosticsTests(model)
+
+        // 11e. 风扇与温度
+        await fanTests(model)
+
+        // 11f. 页眉按钮能点（隐藏的标题栏不吞掉点按）
+        await headerClickTest(model)
 
         // 12. 菜单栏图标
         let statusWindows = NSApp.windows.filter { String(describing: type(of: $0)).contains("StatusBar") }
@@ -602,7 +746,7 @@ final class SnapshotDriver {
 
         // 强制结束：未确认时必须先弹确认框
         if let p = spawnSleep(), let r = await waitForRecord(p.processIdentifier) {
-            model.page = .details
+            model.page = .performance
             model.requestTermination(kind: .forceKill, rowIDs: [AppModel.rowID(for: r.identity)])
             check("强制结束：未确认时先弹出确认框", model.terminationRequest != nil && p.isRunning)
             await sleep(1.2)

@@ -40,13 +40,13 @@ struct UsersView: View {
         let sorted = sortOrder.isEmpty ? rows : rows.sorted(using: sortOrder)
         let selected = summaries.first { $0.uid == selection }
 
-        VSplitView {
+        VStack(spacing: 0) {
             Table(sorted, selection: $selection, sortOrder: $sortOrder) {
                 TableColumn("用户", value: \UserTableRow.name) { row in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(row.name)
                         if let full = row.summary.fullName, full != row.name {
-                            Text(full).font(.caption).foregroundStyle(.secondary)
+                            Text(full).font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -78,8 +78,10 @@ struct UsersView: View {
             }
             .frame(minHeight: 200)
 
+            Rectangle().fill(Theme.hairline).frame(height: 1)
             SessionsPanel(summary: selected)
-                .frame(minHeight: 120, idealHeight: 180)
+                .frame(height: 150)
+                .background(Theme.raised.opacity(0.5))
         }
     }
 
@@ -103,36 +105,31 @@ private struct SessionsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let s = summary {
-                Text("\(s.name) 的登录会话").font(.headline)
+                SectionLabel("\(s.name) · 登录会话")
                 if s.sessions.isEmpty {
-                    Text(s.kind == .systemAccount
-                         ? "这是系统账号，没有登录会话，只运行后台进程。"
-                         : "没有登录会话。这些进程由 launchd 或其他进程以该用户身份启动。")
-                        .font(.callout).foregroundStyle(.secondary)
+                    Text(s.kind == .systemAccount ? "系统账号，仅后台进程" : "无登录会话")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
                 } else {
                     ForEach(s.sessions) { session in
                         HStack(spacing: 16) {
                             Text(session.kindLabel).frame(width: 140, alignment: .leading)
                             Text(session.terminal).monospaced().foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-                            Text("登录于 \(DateText.string(session.loginTime))").foregroundStyle(.secondary)
+                            Text(DateText.string(session.loginTime)).foregroundStyle(.secondary).monospacedDigit()
                         }
-                        .font(.callout)
+                        .font(.system(size: 12))
                         .accessibilityElement(children: .combine)
                     }
                 }
                 if s.deniedProcessCount > 0 {
-                    Text("其中 \(s.deniedProcessCount) 个进程的资源用量无权限读取，合计值只包含可读取的进程（标 * 的数值为部分合计）。")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("\(s.deniedProcessCount) 个进程无权限读取，标 * 的为部分合计")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             } else {
-                Text("选择一个用户以查看登录会话。").foregroundStyle(.secondary)
-                Text("会话来自系统的登录记录（utmpx）：图形登录显示为 console，终端窗口和 SSH 显示为 ttys。快速用户切换后在后台的图形会话也会列出。")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(3)
+                Text("选择一个用户").font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }

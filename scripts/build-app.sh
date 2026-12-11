@@ -29,6 +29,7 @@ for a in $ARCHS; do arch_flags+=(--arch "$a"); done
 
 echo "==> swift build ($CONFIG, $ARCHS)"
 swift build -c "$CONFIG" --product Runvitra "${arch_flags[@]}"
+swift build -c "$CONFIG" --product runvitra-fan "${arch_flags[@]}"
 BIN_DIR="$(swift build -c "$CONFIG" "${arch_flags[@]}" --show-bin-path)"
 
 APP="$OUT/Runvitra.app"
@@ -36,6 +37,8 @@ echo "==> assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Runvitra" "$APP/Contents/MacOS/Runvitra"
+# 风扇调节助手：每次调节时经系统管理员授权运行一次，不常驻。
+cp "$BIN_DIR/runvitra-fan" "$APP/Contents/MacOS/runvitra-fan"
 sed -e "s/__VERSION__/$VERSION/g" \
     -e "s/__BUILD__/$BUILD/g" \
     -e "s/__BUNDLE_ID__/$BUNDLE_ID/g" \
@@ -59,5 +62,6 @@ echo "==> codesign ($IDENTITY)"
 codesign --force --deep --sign "$IDENTITY" --timestamp=none "$APP"
 codesign --verify --verbose=2 "$APP"
 lipo -info "$APP/Contents/MacOS/Runvitra"
+lipo -info "$APP/Contents/MacOS/runvitra-fan"
 
 echo "==> done: $APP"

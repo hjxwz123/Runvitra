@@ -18,7 +18,8 @@ struct RunvitraApp: App {
                 .environmentObject(model)
                 .environmentObject(model.settings)
         }
-        .defaultSize(width: 1120, height: 740)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1180, height: 760)
         .commands {
             AppCommands(model: model, settings: model.settings)
         }
@@ -81,12 +82,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
     }
 
+    /// 关闭主窗口不退出：只要菜单栏图标在，Runvitra 就留在后台，从菜单栏图标的「退出」或 ⌘Q 退出。
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // 只有显示菜单栏图标并选择「关闭主窗口后继续在菜单栏运行」（或这次是登录时在菜单栏启动）时，
-        // 关闭主窗口才不退出。
-        let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: SettingsKeys.showMenuBarExtra) else { return true }
-        return !(defaults.bool(forKey: SettingsKeys.keepRunningInMenuBar) || AppModel.shared.launchedHiddenAtLogin)
+        !AppModel.shared.keepsRunningInBackground
+    }
+
+    /// 在访达或程序坞里再次打开 Runvitra：显示主窗口。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        AppModel.shared.showMainWindow()
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -115,7 +119,9 @@ struct AppCommands: Commands {
             }
             Button("立即刷新") { model.refreshNow() }
                 .keyboardShortcut("r")
-            Toggle("按类型分组", isOn: $settings.groupByType)
+            Picker("排列方式", selection: $model.processLayout) {
+                ForEach(ProcessLayout.allCases) { Text($0.title).tag($0) }
+            }
             Toggle("窗口置顶", isOn: $settings.alwaysOnTop)
                 .keyboardShortcut("t", modifiers: [.command, .option])
             Divider()
@@ -130,21 +136,17 @@ struct AppCommands: Commands {
             Divider()
             Button("在访达中显示") { model.revealInFinder(model.selectedRecords) }
                 .disabled(model.selectedRecords.isEmpty)
-            Button("转到详细信息") {
-                if let r = model.selectedRecords.first { model.showDetails(for: r) }
-            }
-            .disabled(model.selectedRecords.count != 1)
             Menu("向进程发送信号") {
                 ForEach(ProcessSignal.menuOrder) { s in
                     Button(s.title) { model.requestSignal(s) }
                 }
             }
             .disabled(model.selectedRecords.isEmpty)
-            Button("检查进程") {
-                if let r = model.selectedRecords.first { model.inspect(r.identity) }
+            Button(model.showInspector ? "隐藏检查器" : "显示检查器") {
+                model.page = .processes
+                model.showInspector.toggle()
             }
             .keyboardShortcut("i")
-            .disabled(model.selectedRecords.count != 1)
             Divider()
             Button("对所选进程运行 Spindump…") {
                 if let r = model.selectedRecords.first { model.diagnostics.spindump(target: r, model: model) }

@@ -1,77 +1,283 @@
+import AppKit
 import SwiftUI
 import RunvitraCore
 
-/// 全应用共用的配色与小组件。
-///
-/// 每类指标有固定的颜色（侧栏图标、图表、表格里的用量条、菜单栏面板都用同一套），
-/// 用系统色以便自动适配浅色 / 深色模式和「增强对比度」。
+/// Runvitra 自己的视觉语言：安静的石墨 / 纸色底，细描边卡片，每类指标一种固定颜色。
+/// 不照搬 Windows 或 macOS 自带应用；控件大多自绘，系统字体，浅色 / 深色自动切换。
 enum Theme {
-    static let cpu = Color.blue
-    static let memory = Color.purple
-    static let diskRead = Color.green
-    static let diskWrite = Color.orange
-    static let netReceive = Color.cyan
-    static let netSend = Color.pink
-    static let gpu = Color.indigo
-    static let energy = Color.yellow
-    static let ports = Color.teal
-    static let history = Color.mint
-    static let startup = Color.orange
-    static let users = Color.gray
-    static let services = Color.brown
+    // MARK: 指标颜色（侧栏、透镜、图表、数据条、菜单栏面板共用）
+    static let cpu = Color(red: 0.24, green: 0.52, blue: 0.98)
+    static let memory = Color(red: 0.66, green: 0.38, blue: 0.96)
+    static let energy = Color(red: 0.93, green: 0.70, blue: 0.13)
+    static let diskRead = Color(red: 0.16, green: 0.74, blue: 0.47)
+    static let diskWrite = Color(red: 0.96, green: 0.58, blue: 0.16)
+    static let netReceive = Color(red: 0.07, green: 0.71, blue: 0.83)
+    static let netSend = Color(red: 0.93, green: 0.30, blue: 0.56)
+    static let gpu = Color(red: 0.40, green: 0.42, blue: 0.95)
+    static let fan = Color(red: 0.08, green: 0.69, blue: 0.62)
+    static let heat = Color(red: 0.97, green: 0.45, blue: 0.20)
+    static let ports = Color(red: 0.08, green: 0.62, blue: 0.62)
+    static let history = Color(red: 0.20, green: 0.70, blue: 0.70)
+    static let startup = Color(red: 0.96, green: 0.58, blue: 0.16)
+    static let services = Color(red: 0.62, green: 0.48, blue: 0.36)
+    static let users = Color(red: 0.50, green: 0.55, blue: 0.62)
+    /// 品牌色（选中、主要按钮）。
+    static let accent = dynamic(light: (0.33, 0.34, 0.93), dark: (0.50, 0.52, 1.00))
 
-    /// 卡片、分组背景：比窗口背景略深（深色模式下略浅），不用模糊材质。
-    static let groupFill = Color.primary.opacity(0.045)
-    static let hairline = Color.primary.opacity(0.08)
+    // MARK: 表面
+    static let canvas = dynamic(light: (0.957, 0.961, 0.973), dark: (0.067, 0.071, 0.082))
+    static let sidebar = dynamic(light: (0.925, 0.929, 0.945), dark: (0.090, 0.094, 0.110))
+    static let surface = dynamic(light: (1, 1, 1), dark: (0.106, 0.110, 0.129))
+    static let raised = dynamic(light: (0.965, 0.969, 0.980), dark: (0.141, 0.145, 0.169))
+    static let hairline = Color.primary.opacity(0.075)
+    static let groupFill = Color.primary.opacity(0.04)
+    static let hover = Color.primary.opacity(0.055)
+
     static let cornerRadius: CGFloat = 10
+    static let pagePadding: CGFloat = 16
+
+    private static func dynamic(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let c = isDark ? dark : light
+            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+    }
 }
 
-// MARK: - 侧栏图标
+// MARK: - 卡片
 
-/// 系统设置风格的侧栏图标：彩色圆角方块里放白色 SF Symbol。
-struct SymbolTile: View {
-    let systemImage: String
-    let color: Color
-    var size: CGFloat = 20
+struct CardBackground: ViewModifier {
+    var padding: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+    }
+}
+
+extension View {
+    func card(padding: CGFloat = 0) -> some View { modifier(CardBackground(padding: padding)) }
+
+    /// 卡片容器：表面色、圆角裁切、细描边（里面通常是工具条 + 表格）。
+    func cardContainer() -> some View {
+        self
+            .background(Theme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+    }
+}
+
+/// 卡片顶部的一行工具条。
+struct CardToolbar<Content: View>: View {
+    @ViewBuilder let content: Content
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: size * 0.55, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(
-                RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                    .fill(color.gradient)
-            )
-            .accessibilityHidden(true)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) { content }
+                .font(.system(size: 12))
+                .controlSize(.small)
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+        }
+    }
+}
+
+/// 小标题（卡片内分组）。
+struct SectionLabel: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+// MARK: - 按钮
+
+/// 图标按钮：28×28，悬停时出现浅底。
+struct IconButtonStyle: ButtonStyle {
+    var active = false
+    var tint: Color = Theme.accent
+
+    func makeBody(configuration: Configuration) -> some View {
+        IconButtonBody(configuration: configuration, active: active, tint: tint)
+    }
+
+    private struct IconButtonBody: View {
+        let configuration: Configuration
+        let active: Bool
+        let tint: Color
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(active ? tint : (enabled ? Color.primary.opacity(0.78) : Color.secondary.opacity(0.5)))
+                .frame(minWidth: 28, minHeight: 28)
+                .padding(.horizontal, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(active ? tint.opacity(0.14) : (hovering && enabled ? Theme.hover : .clear))
+                )
+                .opacity(configuration.isPressed ? 0.6 : 1)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+/// 带文字的按钮：浅底描边；`prominent` 时用品牌色填充。
+struct SoftButtonStyle: ButtonStyle {
+    var prominent = false
+    var destructive = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        SoftBody(configuration: configuration, prominent: prominent, destructive: destructive)
+    }
+
+    private struct SoftBody: View {
+        let configuration: Configuration
+        let prominent: Bool
+        let destructive: Bool
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            let tint = destructive ? Color.red : Theme.accent
+            configuration.label
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(prominent ? Color.white : (destructive ? Color.red : Color.primary))
+                .padding(.horizontal, 11)
+                .frame(height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(prominent ? tint.opacity(hovering ? 0.9 : 1) : (hovering ? Theme.hover : Theme.groupFill))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(prominent ? Color.clear : Theme.hairline, lineWidth: 1)
+                )
+                .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+// MARK: - 分段选择
+
+/// 自绘的分段选择：浅底 + 选中项浮起。
+struct SegmentedPills<Value: Hashable>: View {
+    let options: [Value]
+    @Binding var selection: Value
+    let title: (Value) -> String
+    var symbol: ((Value) -> String)? = nil
+    var iconOnly = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.self) { option in
+                let selected = option == selection
+                Button {
+                    selection = option
+                } label: {
+                    HStack(spacing: 4) {
+                        if let symbol { Image(systemName: symbol(option)).font(.system(size: 10.5, weight: .semibold)) }
+                        if !iconOnly || symbol == nil { Text(title(option)) }
+                    }
+                    .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .padding(.horizontal, iconOnly ? 7 : 9)
+                    .frame(height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(selected ? Theme.surface : Color.clear)
+                            .shadow(color: .black.opacity(selected ? 0.12 : 0), radius: 1.5, y: 0.5)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(title(option))
+                .accessibilityLabel(title(option))
+                .accessibilityAddTraits(selected ? AccessibilityTraits([.isButton, .isSelected]) : AccessibilityTraits.isButton)
+            }
+        }
+        .padding(2)
+        .background(Theme.groupFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+    }
+}
+
+// MARK: - 搜索框
+
+struct SearchField: View {
+    @Binding var text: String
+    let prompt: String
+    var focus: FocusState<Bool>.Binding
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.secondary)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .focused(focus)
+                .onExitCommand { text = ""; focus.wrappedValue = false }
+                .accessibilityLabel("搜索")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 28)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(focus.wrappedValue ? Theme.accent.opacity(0.7) : Theme.hairline, lineWidth: focus.wrappedValue ? 1.5 : 1)
+        )
     }
 }
 
 // MARK: - 用量条
 
-/// 细长的胶囊用量条（0...1）。
+/// 细长的胶囊用量条（0...1）。不用 GeometryReader：按比例缩放填充层。
 struct UsageBar: View {
     let fraction: Double
     let color: Color
     var height: CGFloat = 4
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.08))
+        Capsule()
+            .fill(Color.primary.opacity(0.08))
+            .overlay(alignment: .leading) {
                 Capsule()
                     .fill(color)
-                    .frame(width: max(fraction > 0 ? height : 0, geo.size.width * min(1, max(0, fraction))))
+                    .scaleEffect(x: min(1, max(0, fraction)), y: 1, anchor: .leading)
             }
-        }
-        .frame(height: height)
-        .accessibilityHidden(true)
+            .frame(height: height)
+            .accessibilityHidden(true)
     }
 }
 
 // MARK: - 小标签
 
-/// 小号胶囊标签：「来自 top」「已退出」「需要管理员」等。
 struct Pill: View {
     let text: String
     var color: Color = .secondary
@@ -82,7 +288,7 @@ struct Pill: View {
             if let systemImage { Image(systemName: systemImage).imageScale(.small) }
             Text(text)
         }
-        .font(.caption2.weight(.medium))
+        .font(.system(size: 10.5, weight: .medium))
         .foregroundStyle(color)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
@@ -90,12 +296,37 @@ struct Pill: View {
     }
 }
 
-extension MetricDisplay {
-    /// 数值由系统 top 工具补上时，在悬停提示里注明来源。
-    func sourcedFromTop(_ flag: Bool) -> MetricDisplay {
-        guard flag, status == .measured else { return self }
-        var copy = self
-        copy.help += "\n来自系统 top 工具：Runvitra 无权直接读取这个进程，由 top 提供实测值。"
-        return copy
+// MARK: - 品牌标记
+
+/// 侧栏和菜单栏面板里的小号品牌标记：与应用图标同一造型（四段镜圈 + 脉搏线）。
+struct BrandMark: View {
+    var size: CGFloat = 20
+
+    var body: some View {
+        Canvas { context, canvasSize in
+            let s = canvasSize.width / 20
+            let center = CGPoint(x: 8.6 * s, y: 8.4 * s)
+            let radius = 6.0 * s
+            let segments: [(Double, Double, Color)] = [(-36, 52, Theme.cpu), (60, 128, Theme.memory), (136, 214, Theme.diskRead), (222, 316, Theme.diskWrite)]
+            for (start, end, color) in segments {
+                var arc = Path()
+                arc.addArc(center: center, radius: radius, startAngle: .degrees(-end), endAngle: .degrees(-start), clockwise: false)
+                context.stroke(arc, with: .color(color), style: StrokeStyle(lineWidth: 2.1 * s, lineCap: .round))
+            }
+            var handle = Path()
+            let d = 0.7071
+            handle.move(to: CGPoint(x: center.x + (radius + 1.6 * s) * d, y: center.y + (radius + 1.6 * s) * d))
+            handle.addLine(to: CGPoint(x: 18.4 * s, y: 18.2 * s))
+            context.stroke(handle, with: .color(.primary.opacity(0.8)), style: StrokeStyle(lineWidth: 2.6 * s, lineCap: .round))
+            var pulse = Path()
+            let pts: [(Double, Double)] = [(-3.8, 0.2), (-1.8, 0.2), (-0.8, -2.8), (0.6, 2.8), (1.6, -0.4), (3.8, -0.4)]
+            for (i, p) in pts.enumerated() {
+                let pt = CGPoint(x: center.x + p.0 * s, y: center.y + p.1 * s)
+                if i == 0 { pulse.move(to: pt) } else { pulse.addLine(to: pt) }
+            }
+            context.stroke(pulse, with: .color(.primary.opacity(0.85)), style: StrokeStyle(lineWidth: 1.4 * s, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

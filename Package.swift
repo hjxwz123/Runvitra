@@ -15,8 +15,15 @@ var products: [Product] = [
 ]
 
 var targets: [Target] = [
+    // AppleSMC 的 C 访问层（风扇与温度）。非 Apple 平台编译为空实现，核心库因此仍能在 Linux 上测试。
+    .target(
+        name: "RunvitraSMC",
+        path: "Sources/RunvitraSMC",
+        linkerSettings: [.linkedFramework("IOKit", .when(platforms: [.macOS]))]
+    ),
     .target(
         name: "RunvitraCore",
+        dependencies: ["RunvitraSMC"],
         path: "Sources/RunvitraCore"
     ),
     .testTarget(
@@ -30,6 +37,7 @@ var targets: [Target] = [
 products += [
     .library(name: "RunvitraMac", targets: ["RunvitraMac"]),
     .executable(name: "Runvitra", targets: ["Runvitra"]),
+    .executable(name: "runvitra-fan", targets: ["RunvitraFanHelper"]),
 ]
 targets += [
     .target(
@@ -50,9 +58,14 @@ targets += [
         dependencies: ["RunvitraCore", "RunvitraMac"],
         path: "Sources/RunvitraApp",
         linkerSettings: [
-            .linkedFramework("Charts"),
             .linkedFramework("UserNotifications"),
         ]
+    ),
+    // 调节风扇的小工具：每次调节时经系统管理员授权以 root 运行一次，写完 SMC 就退出。
+    .executableTarget(
+        name: "RunvitraFanHelper",
+        dependencies: ["RunvitraCore"],
+        path: "Sources/RunvitraFanHelper"
     ),
     .testTarget(
         name: "RunvitraMacTests",

@@ -7,8 +7,20 @@ struct MenuBarLabel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
     @ObservedObject var performance: PerformanceStore
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
+        label
+            .onAppear {
+                // 菜单栏图标一直存在：主窗口关闭后，也能从这里重新打开主窗口和设置。
+                model.backgroundOpenWindow = { id in openWindow(id: id) }
+                model.backgroundOpenSettings = { openSettings() }
+            }
+    }
+
+    @ViewBuilder
+    private var label: some View {
         let s = performance.system
         let cpu = s.cpu.value.map { Format.percent($0.busy * 100, digits: 0) } ?? "—"
         switch settings.menuBarLabel {
@@ -107,63 +119,77 @@ enum MenuBarGraph {
 /// 点按菜单栏图标弹出的概览。
 struct MenuBarOverview: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        MenuBarContent(performance: model.performance, store: model.store, open: { page in
+        MenuBarContent(performance: model.performance, store: model.store, thermal: model.thermal, open: { page in
             if let page { model.page = page }
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
+            model.showMainWindow()
         })
     }
 }
 
 private struct MenuBarContent: View {
+    @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
     @ObservedObject var performance: PerformanceStore
     @ObservedObject var store: ProcessStore
+    @ObservedObject var thermal: ThermalStore
     let open: (Page?) -> Void
 
     var body: some View {
         let s = performance.system
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Runvitra").font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                BrandMark(size: 18)
+                Text("Runvitra").font(.system(size: 13, weight: .semibold))
                 Spacer()
                 if settings.updateSpeed == .paused {
-                    Label("更新已暂停", systemImage: "pause.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    Pill(text: "已暂停", color: .orange, systemImage: "pause.fill")
                 } else {
                     Text("\(performance.processCount) 个进程")
-                        .font(.caption)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
             }
-            .padding(.bottom, 10)
 
-            VStack(spacing: 8) {
-                MeterRow(title: "CPU", value: Format.measured(s.cpu) { Format.percent($0.busy * 100) }, values: performance.cpu.values, color: .blue, yMax: 100)
-                MeterRow(title: "内存", value: Format.measured(s.memory) { Format.bytes($0.usedBytes) }, values: performance.memory.values, color: .purple, yMax: 100)
-                MeterRow(title: "网络", value: "↓ " + Format.measured(s.totalReceiveRate) { Format.bitRate($0) } + "  ↑ " + Format.measured(s.totalSendRate) { Format.bitRate($0) }, values: performance.netReceiveTotal.values, color: .orange, yMax: nil)
-                MeterRow(title: "磁盘", value: "读 " + Format.measured(s.totalDiskReadRate) { Format.byteRate($0) } + "  写 " + Format.measured(s.totalDiskWriteRate) { Format.byteRate($0) }, values: performance.diskReadTotal.values, color: .green, yMax: nil)
-                if let battery = s.battery.value {
-                    HStack {
-                        Text("电池").foregroundStyle(.secondary).frame(width: 36, alignment: .leading)
-                        Text("\(Format.percent(battery.chargePercent, digits: 0))，\(battery.stateTitle)")
-                        Spacer()
-                    }
-                    .font(.callout.monospacedDigit())
-                }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                MiniTile(title: "CPU", value: Format.measured(s.cpu) { Format.percent($0.busy * 100, digits: 0) },
+                         values: performance.cpu.values, color: Theme.cpu, yMax: 100) { open(.performance) }
+                MiniTile(title: "内存", value: Format.measured(s.memory) { Format.bytes($0.usedBytes) },
+                         values: performance.memory.values, color: Theme.memory, yMax: 100) { open(.performance) }
+                MiniTile(title: "网络", value: "↓" + Format.measured(s.totalReceiveRate) { Format.bitRate($0) },
+                         values: performance.netReceiveTotal.values, color: Theme.netReceive, yMax: nil) { open(.performance) }
+                MiniTile(title: "磁盘", value: Format.measured(s.totalDiskReadRate) { Format.byteRate($0) },
+                         values: performance.diskReadTotal.values, color: Theme.diskRead, yMax: nil) { open(.performance) }
             }
 
-            Divider().padding(.vertical, 10)
+            if let fan = thermal.snapshot?.fans.first {
+                HStack(spacing: 6) {
+                    Image(systemName: "fanblades").foregroundStyle(Theme.fan)
+                    Text("\(Int(fan.currentRPM.rounded())) 转/分").monospacedDigit()
+                    if fan.mode == .manual { Pill(text: "手动", color: Theme.fan) }
+                    Spacer()
+                    if let t = thermal.snapshot?.temperature {
+                        Text(Format.fixed(t.maximum, 0) + " °C").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                .font(.system(size: 12))
+            }
+            if let battery = s.battery.value {
+                HStack(spacing: 6) {
+                    Image(systemName: "battery.75").foregroundStyle(.secondary)
+                    Text("\(Format.percent(battery.chargePercent, digits: 0)) · \(battery.stateTitle)").monospacedDigit()
+                    Spacer()
+                }
+                .font(.system(size: 12))
+            }
 
-            Text("CPU 占用最高").font(.caption).foregroundStyle(.secondary).padding(.bottom, 4)
-            VStack(spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("CPU 占用最高").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary)
+                    .padding(.bottom, 3)
                 ForEach(topItems, id: \.id) { item in
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         FileIcon(path: item.records.first?.executablePath)
                         Text(item.displayName).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 8)
@@ -171,29 +197,35 @@ private struct MenuBarContent: View {
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
-                    .font(.callout)
+                    .font(.system(size: 12))
+                    .frame(height: 20)
                     .accessibilityElement(children: .combine)
                 }
                 if topItems.isEmpty {
-                    Text("等待首次采样…").font(.callout).foregroundStyle(.secondary)
+                    Text("正在采样…").font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }
 
-            Divider().padding(.vertical, 10)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button("打开 Runvitra") { open(nil) }
+                    .buttonStyle(SoftButtonStyle(prominent: true))
                     .keyboardShortcut(.defaultAction)
-                Button("活动监视器") { open(.activity) }
                 Spacer()
-                SettingsLink {
+                Button {
+                    model.openSettingsHandler?()
+                    NSApp.activate(ignoringOtherApps: true)
+                } label: {
                     Image(systemName: "gearshape")
                 }
+                .buttonStyle(IconButtonStyle())
                 .help("设置")
                 .accessibilityLabel("设置")
                 Button("退出") { NSApp.terminate(nil) }
+                    .buttonStyle(SoftButtonStyle())
+                    .keyboardShortcut("q")
             }
-            .controlSize(.small)
         }
         .padding(14)
         .frame(width: 320)
@@ -204,22 +236,31 @@ private struct MenuBarContent: View {
     }
 }
 
-private struct MeterRow: View {
+private struct MiniTile: View {
     let title: String
     let value: String
     let values: [Double?]
     let color: Color
     let yMax: Double?
+    let action: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title).foregroundStyle(.secondary).frame(width: 36, alignment: .leading)
-            Text(value).monospacedDigit().lineLimit(1)
-            Spacer(minLength: 6)
-            Sparkline(values: values, color: color, yMax: yMax)
-                .frame(width: 64, height: 18)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(title).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.secondary)
+                    Spacer()
+                }
+                Text(value).font(.system(size: 13, weight: .semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
+                Sparkline(values: values, color: color, yMax: yMax).frame(height: 18)
+            }
+            .padding(8)
+            .background(Theme.groupFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .font(.callout)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
     }
 }

@@ -34,40 +34,31 @@ struct ServicesView: View {
             .sorted(using: sortOrder)
 
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Picker("范围", selection: $store.domain) {
-                    ForEach(LaunchdService.Domain.allCases, id: \.self) { d in
-                        Text(d.title).tag(d)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 200)
-                Toggle("仅显示运行中", isOn: $runningOnly).toggleStyle(.checkbox)
+            CardToolbar {
+                SegmentedPills(options: LaunchdService.Domain.allCases, selection: $store.domain, title: { $0.title })
+                SegmentedPills(options: [false, true], selection: $runningOnly, title: { $0 ? "运行中" : "全部" })
+                Spacer(minLength: 8)
+                if store.isLoading { ProgressView().controlSize(.small) }
+                Text("\(rows.count) 项 · 只读").font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
                 Button {
                     store.refresh()
                 } label: {
-                    Label("刷新", systemImage: "arrow.clockwise")
+                    Image(systemName: "arrow.clockwise")
                 }
-                Spacer()
-                if store.isLoading { ProgressView().controlSize(.small) }
-                if let loaded = store.loadedAt {
-                    Text("读取于 \(DateText.string(loaded))").font(.caption).foregroundStyle(.secondary)
-                }
+                .buttonStyle(IconButtonStyle())
+                .help(store.loadedAt.map { "刷新（读取于 \(DateText.string($0))）" } ?? "刷新")
+                .accessibilityLabel("刷新")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            Divider()
 
             if let error = store.error {
                 VStack(spacing: 8) {
-                    Image(systemName: "lock").font(.title2).foregroundStyle(.secondary)
-                    Text("无法读取\(store.domain.title)域的服务").font(.headline)
-                    Text(error).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    Image(systemName: "lock").font(.system(size: 20)).foregroundStyle(.tertiary)
+                    Text(error).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Table(rows, selection: $selection, sortOrder: $sortOrder) {
-                    TableColumn("名称（标签）", value: \ServiceTableRow.label) { row in
+                    TableColumn("标签", value: \ServiceTableRow.label) { row in
                         Text(row.label).lineLimit(1).truncationMode(.middle).help(row.label)
                     }
                     .width(min: 200, ideal: 320)
@@ -99,7 +90,7 @@ struct ServicesView: View {
                         NSWorkspace.shared.activateFileViewerSelecting(selected.compactMap { $0.plist.isEmpty ? nil : URL(fileURLWithPath: $0.plist) })
                     }
                     .disabled(selected.allSatisfy { $0.plist.isEmpty })
-                    Button("转到详细信息") {
+                    Button("检查进程") {
                         if let pid = selected.first?.service.status.pid, let record = model.store.recordsByPID[pid] {
                             model.showDetails(for: record)
                         }
@@ -108,11 +99,6 @@ struct ServicesView: View {
                 }
             }
 
-            FooterBar {
-                Text("\(rows.count) 项 · 只读")
-                Text("Runvitra 不提供启动、停止或禁用服务的按钮：没有对任意服务受支持且安全的控制方式，且系统服务需要管理员权限。")
-                    .lineLimit(2)
-            }
         }
         .onAppear { store.loadIfNeeded() }
     }

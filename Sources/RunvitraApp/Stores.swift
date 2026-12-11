@@ -15,6 +15,11 @@ final class ProcessStore: ObservableObject {
     private(set) var recordsByIdentity: [ProcessIdentity: ProcessRecord] = [:]
     private(set) var recordsByPID: [Int32: ProcessRecord] = [:]
     private(set) var appPIDs: Set<Int32> = []
+    /// PID → 名称（「父进程」列）。
+    private(set) var parentNames: [Int32: String] = [:]
+    /// 每个进程最近的 CPU 占用（单核 = 100，最多 100），用于表格里的趋势小图。
+    private(set) var trends: [ProcessIdentity: [UInt8]] = [:]
+    static let trendCapacity = 30
     let logicalCores: Int
 
     init(logicalCores: Int) {
@@ -25,13 +30,27 @@ final class ProcessStore: ObservableObject {
         sections = ProcessGrouper.group(records: r.processes, apps: r.apps)
         var byID: [ProcessIdentity: ProcessRecord] = [:]
         var byPID: [Int32: ProcessRecord] = [:]
+        var names: [Int32: String] = [:]
+        var nextTrends: [ProcessIdentity: [UInt8]] = [:]
         byID.reserveCapacity(r.processes.count)
+        byPID.reserveCapacity(r.processes.count)
+        names.reserveCapacity(r.processes.count)
+        nextTrends.reserveCapacity(r.processes.count)
         for p in r.processes {
             byID[p.identity] = p
             byPID[p.pid] = p
+            names[p.pid] = p.name
+            var t = trends[p.identity] ?? []
+            if let v = p.cpuCorePercent.value {
+                t.append(UInt8(min(100, max(0, v.rounded()))))
+                if t.count > Self.trendCapacity { t.removeFirst(t.count - Self.trendCapacity) }
+            }
+            nextTrends[p.identity] = t
         }
         recordsByIdentity = byID
         recordsByPID = byPID
+        parentNames = names
+        trends = nextTrends
         appPIDs = Set(r.apps.map(\.pid))
         result = r
     }
@@ -64,6 +83,10 @@ enum PerfDevice: Hashable, Identifiable {
     case disk(String)
     case network(String)
     case gpu(String)
+    /// 风扇与温度（有 SMC 时）。
+    case thermal
+    /// 内容缓存。
+    case cache
 
     var id: String {
         switch self {
@@ -72,6 +95,8 @@ enum PerfDevice: Hashable, Identifiable {
         case .disk(let d): return "disk:" + d
         case .network(let n): return "net:" + n
         case .gpu(let g): return "gpu:" + g
+        case .thermal: return "thermal"
+        case .cache: return "cache"
         }
     }
 }
@@ -184,6 +209,18 @@ final class PerformanceStore: ObservableObject {
         return list
     }
 
+    /// 两条曲线逐点相加（任一边有值即计入）。
+    nonisolated static func sum(_ a: [Double?]?, _ b: [Double?]?) -> [Double?] {
+        let x = a ?? [], y = b ?? []
+        let n = max(x.count, y.count)
+        return (0..<n).map { i in
+            let p = i < x.count ? x[i] : nil
+            let q = i < y.count ? y[i] : nil
+            if p == nil && q == nil { return nil }
+            return (p ?? 0) + (q ?? 0)
+        }
+    }
+
     /// 由进程列表得到的合计（线程、CPU 功耗）。只包含能读取的进程，读不到的单独计数。
     func appendProcessTotals(_ records: [ProcessRecord]) {
         threadTotal = MeasuredSum.sum(records.map(\.threadCount))
@@ -227,7 +264,7 @@ final class HistoryController: ObservableObject {
             case .pausedByUser: return "已暂停记录"
             case .disabledInSettings: return "已在设置中关闭"
             case .samplingPaused: return "更新已暂停，未在记录"
-            case .windowClosed: return "窗口关闭，未在后台记录"
+            case .windowClosed: return "后台运行中，未记录资源用量"
             }
         }
 
@@ -286,11 +323,13 @@ final class HistoryController: ObservableObject {
     }
 
     func ingest(sections: [ProcessSection], apps: [AppDescriptor], interval: TimeInterval, date: Date, expectedInterval: TimeInterval, retentionDays: Int) {
+        // 「过去 12 小时内的应用」只记应用名称和起止时间：在后台运行（窗口关闭）时也记，
+        // 用户暂停或在设置里关闭历史记录时不记。第一轮采样（interval 为 0）也记。
+        if state != .pausedByUser && state != .disabledInSettings {
+            database.observeApps(apps, at: date, interval: max(interval, expectedInterval))
+            dirty = true
+        }
         guard state == .recording else { return }
-        // 「过去 12 小时内的应用」：第一轮采样（interval 为 0）也记录正在运行的应用。
-        let before = database.recentApps
-        database.observeApps(apps, at: date)
-        if database.recentApps != before { dirty = true }
         guard interval > 0 else { return }
         // 系统睡眠等导致的长间隔：不把这段时间算作已采集。
         guard interval <= max(10, expectedInterval * 3) else { return }
@@ -357,7 +396,7 @@ final class HistoryController: ObservableObject {
         let runningKeys = Set(running.filter(\.isRegular).map(\.historyKey))
         let apps = database.recentApps(now: now).filter { !runningKeys.contains($0.key) }
         let window = HistoryDatabase.recentAppsWindow
-        return (apps, database.usage(last: window, now: now), database.coveredSeconds(last: window, now: now))
+        return (apps, database.usage(last: window, now: now), database.appsCoveredSeconds(last: window, now: now))
     }
 }
 

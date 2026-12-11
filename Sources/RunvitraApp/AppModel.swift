@@ -77,25 +77,6 @@ struct SignalRequest: Identifiable, Equatable {
     }
 }
 
-/// 活动监视器页的标签。
-enum ActivityTab: String, CaseIterable, Identifiable {
-    case cpu, memory, energy, disk, network, gpu, cache
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .cpu: return "CPU"
-        case .memory: return "内存"
-        case .energy: return "能耗"
-        case .disk: return "磁盘"
-        case .network: return "网络"
-        case .gpu: return "GPU"
-        case .cache: return "缓存"
-        }
-    }
-}
-
 @MainActor
 final class AppModel: ObservableObject {
     static let shared = AppModel()
@@ -104,26 +85,48 @@ final class AppModel: ObservableObject {
     @Published var searchText = ""
     /// 性能页选中的设备（PerfDevice.id）。
     @Published var performanceDevice: String = PerfDevice.cpu.id
+    /// 进程表选中的行（进程行为 proc:pid:启动时间，应用组为 app:pid）。
     @Published var processSelection: Set<String> = []
-    @Published var detailsSelection: Set<ProcessIdentity> = []
-    @Published var activitySelection: Set<ProcessIdentity> = []
-    @Published var activityTab: ActivityTab = ActivityTab(rawValue: UserDefaults.standard.string(forKey: SettingsKeys.activityTab) ?? "") ?? .cpu {
-        didSet { UserDefaults.standard.set(activityTab.rawValue, forKey: SettingsKeys.activityTab) }
+    @Published var processLens: ProcessLens = ProcessLens(rawValue: UserDefaults.standard.string(forKey: SettingsKeys.processLens) ?? "") ?? .overview {
+        didSet { UserDefaults.standard.set(processLens.rawValue, forKey: SettingsKeys.processLens) }
     }
-    @Published var activityFilter: ProcessViewFilter = ProcessViewFilter(rawValue: UserDefaults.standard.string(forKey: SettingsKeys.activityFilter) ?? "") ?? .all {
+    @Published var processLayout: ProcessLayout = ProcessLayout(rawValue: UserDefaults.standard.string(forKey: SettingsKeys.processLayout) ?? "") ?? .grouped {
+        didSet { UserDefaults.standard.set(processLayout.rawValue, forKey: SettingsKeys.processLayout) }
+    }
+    @Published var processFilter: ProcessViewFilter = {
+        let f = ProcessViewFilter(rawValue: UserDefaults.standard.string(forKey: SettingsKeys.activityFilter) ?? "") ?? .all
+        return f == .hierarchical || f == .selected ? .all : f
+    }() {
         didSet {
-            UserDefaults.standard.set(activityFilter.rawValue, forKey: SettingsKeys.activityFilter)
-            if activityFilter == .selected { frozenSelection = activitySelection }
+            UserDefaults.standard.set(processFilter.rawValue, forKey: SettingsKeys.activityFilter)
+            if processFilter == .selected { frozenSelection = Set(selectedRecords.map(\.identity)) }
         }
     }
     /// 选择「所选进程」视图时冻结的选中集合。
     @Published var frozenSelection: Set<ProcessIdentity> = []
-    @Published var showActivityInspector = false
+    /// 分组排列中展开的应用（默认收起）。
+    @Published var expandedGroups: Set<String> = []
+    /// 进程树中收起的进程（默认全部展开）。
+    @Published var collapsedTree: Set<ProcessIdentity> = []
+    @Published var showInspector = false
+    @Published var showSummary = UserDefaults.standard.object(forKey: SettingsKeys.showSummary) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showSummary, forKey: SettingsKeys.showSummary) }
+    }
+    @Published var showStopDialog = false
+    /// 递增时进程页把当前透镜的列恢复为默认。
+    @Published private(set) var columnsResetToken = 0
     @Published var inspectorTab: ProcessInspector.Tab = .overview
     /// 由主窗口提供的 openWindow 动作（菜单命令之外打开浮动窗口用，也供 CI 自检使用）。
     var openWindowHandler: ((String) -> Void)?
     /// 由主窗口提供的 openSettings 动作（macOS 14 起不能再用 showSettingsWindow: 选择器）。
-    var openSettingsHandler: (() -> Void)?
+    var openSettingsHandler: (() -> Void)? {
+        get { mainOpenSettings ?? backgroundOpenSettings }
+        set { mainOpenSettings = newValue }
+    }
+    private var mainOpenSettings: (() -> Void)?
+    /// 菜单栏图标提供的同类动作：主窗口关闭后用它重新打开窗口。
+    var backgroundOpenWindow: ((String) -> Void)?
+    var backgroundOpenSettings: (() -> Void)?
     @Published var signalRequest: SignalRequest?
     @Published var showRunTask = false
     @Published var terminationRequest: TerminationRequest?
@@ -140,6 +143,7 @@ final class AppModel: ObservableObject {
     let startup = StartupStore()
     let services = ServicesStore()
     let diagnostics = DiagnosticsController()
+    let thermal = ThermalStore()
     /// 作为登录项启动且设置了「登录时只在菜单栏运行」：不显示主窗口，关闭窗口也不退出。
     private(set) var launchedHiddenAtLogin = false
 
@@ -180,6 +184,7 @@ final class AppModel: ObservableObject {
             .store(in: &cancellables)
 
         refreshSessions()
+        thermal.start()
         snapshot?.start(model: self)
     }
 
@@ -187,7 +192,8 @@ final class AppModel: ObservableObject {
 
     private func apply(speed: UpdateSpeed) {
         if let interval = speed.interval {
-            sampler?.start(interval: interval)
+            // 后台运行（主窗口关闭）时至少每 2 秒采样一次，省电。
+            sampler?.start(interval: windowVisible ? interval : max(interval, 2))
         } else {
             sampler?.stop()
         }
@@ -250,13 +256,35 @@ final class AppModel: ObservableObject {
         }
         hasShownWindowOnce = true
         windowVisible = true
-        updateHistoryState(samplingPaused: settings.updateSpeed == .paused)
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        apply(speed: settings.updateSpeed)
     }
 
     func windowDidDisappear() {
         windowVisible = false
-        updateHistoryState(samplingPaused: settings.updateSpeed == .paused)
+        mainWindow = nil
+        apply(speed: settings.updateSpeed)
         history.saveNow()
+        // 后台运行：去掉程序坞图标，只留菜单栏图标。
+        if keepsRunningInBackground { NSApp.setActivationPolicy(.accessory) }
+    }
+
+    /// 关闭主窗口后继续在后台运行（需要菜单栏图标，才能重新打开或退出）。
+    var keepsRunningInBackground: Bool {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: SettingsKeys.showMenuBarExtra) else { return false }
+        return defaults.bool(forKey: SettingsKeys.keepRunningInMenuBar) || launchedHiddenAtLogin
+    }
+
+    /// 打开（或前置）主窗口。
+    func showMainWindow() {
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        if let window = mainWindow {
+            window.makeKeyAndOrderFront(nil)
+        } else if let open = openWindowHandler ?? backgroundOpenWindow {
+            open("main")
+        }
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     var window: NSWindow? { mainWindow }
@@ -281,18 +309,15 @@ final class AppModel: ObservableObject {
 
     // MARK: 选中项
 
-    /// 当前页面选中的进程记录（应用组展开为主进程）。
+    /// 进程页选中的进程记录（应用组取主进程）。
     var selectedRecords: [ProcessRecord] {
-        switch page {
-        case .details:
-            return detailsSelection.compactMap { store.recordsByIdentity[$0] }
-        case .activity:
-            return activitySelection.compactMap { store.recordsByIdentity[$0] }
-        case .processes:
-            return records(forRowIDs: processSelection)
-        default:
-            return []
-        }
+        page == .processes ? records(forRowIDs: processSelection) : []
+    }
+
+    /// 检查器显示的进程：只选中一行时的那个进程（应用组取主进程）。
+    var inspectedIdentity: ProcessIdentity? {
+        guard processSelection.count == 1 else { return nil }
+        return records(forRowIDs: processSelection).first?.identity
     }
 
     /// 表格行 ID → 进程记录（应用组取主进程；分段标题忽略）。
@@ -307,7 +332,7 @@ final class AppModel: ObservableObject {
     }
 
     var canTerminateSelection: Bool {
-        (page == .processes || page == .details || page == .activity) && !selectedRecords.isEmpty
+        page == .processes && !selectedRecords.isEmpty
     }
 
     nonisolated static func rowID(for identity: ProcessIdentity) -> String {
@@ -342,16 +367,7 @@ final class AppModel: ObservableObject {
             targets.append(TerminationTarget(identity: r.identity, name: display, protection: protection, isApp: store.appPIDs.contains(r.pid)))
         }
 
-        let ids: Set<String>
-        if let rowIDs {
-            ids = rowIDs
-        } else if page == .details {
-            ids = Set(detailsSelection.map(Self.rowID(for:)))
-        } else if page == .activity {
-            ids = Set(activitySelection.map(Self.rowID(for:)))
-        } else {
-            ids = processSelection
-        }
+        let ids = rowIDs ?? processSelection
 
         for id in ids {
             if id.hasPrefix("app:"), let pid = Int32(id.dropFirst(4)), let group = store.group(appPID: pid) {
@@ -442,15 +458,27 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 在检查器中查看进程（活动监视器的「检查」）。
+    /// 在检查器中查看进程。
     func inspect(_ identity: ProcessIdentity) {
-        if page == .activity {
-            activitySelection = [identity]
-            showActivityInspector = true
-        } else {
-            detailsSelection = [identity]
-            page = .details
+        page = .processes
+        processSelection = [Self.rowID(for: identity)]
+        showInspector = true
+    }
+
+    // MARK: 页眉
+
+    var pageSubtitle: String? {
+        switch page {
+        case .processes: return "\(processFilter.title) · \(processLayout.title)"
+        case .performance: return performance.cpuInfo.brand
+        case .appHistory: return "仅含 Runvitra 运行期间采集的数据"
+        default: return nil
         }
+    }
+
+    func resetLensColumns() {
+        UserDefaults.standard.removeObject(forKey: SettingsKeys.lensColumnsPrefix + processLens.rawValue)
+        columnsResetToken += 1
     }
 
     // MARK: 其他操作
@@ -468,9 +496,7 @@ final class AppModel: ObservableObject {
     }
 
     func showDetails(for record: ProcessRecord) {
-        searchText = ""
-        detailsSelection = [record.identity]
-        page = .details
+        inspect(record.identity)
     }
 
     func copyToPasteboard(_ text: String) {

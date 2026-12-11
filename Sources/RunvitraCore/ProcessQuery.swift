@@ -88,7 +88,7 @@ public enum ProcessSortKey: String, Sendable, Codable, CaseIterable {
     // 活动监视器的列
     case network, networkReceive, networkSend, networkReceivedTotal, networkSentTotal
     case gpu, gpuTime, idleWakeups, power, energy
-    case realMemory, virtualMemory, peakMemory, diskReadTotal, diskWriteTotal
+    case realMemory, peakMemory, diskReadTotal, diskWriteTotal
     case parentPID, processGroup, nice, preventingSleep, sandbox, windowed, runningThreads
     case ports
     case compressedMemory, machPorts, powerScore, packetsIn, packetsOut, purgeableMemory
@@ -141,7 +141,6 @@ public struct ProcessSort: Sendable, Equatable, Codable {
         case .power: return MeasuredOrdering.compare(a.activity.cpuPowerMilliwatts, b.activity.cpuPowerMilliwatts, ascending: ascending)
         case .energy: return MeasuredOrdering.compare(a.activity.energyTotalJoules, b.activity.energyTotalJoules, ascending: ascending)
         case .realMemory: return MeasuredOrdering.compare(a.residentMemory, b.residentMemory, ascending: ascending)
-        case .virtualMemory: return MeasuredOrdering.compare(a.activity.virtualSize, b.activity.virtualSize, ascending: ascending)
         case .peakMemory: return MeasuredOrdering.compare(a.activity.peakFootprint, b.activity.peakFootprint, ascending: ascending)
         case .diskReadTotal: return MeasuredOrdering.compare(a.diskReadTotal, b.diskReadTotal, ascending: ascending)
         case .diskWriteTotal: return MeasuredOrdering.compare(a.diskWriteTotal, b.diskWriteTotal, ascending: ascending)
@@ -188,7 +187,7 @@ public struct ProcessSort: Sendable, Equatable, Codable {
         case .ports: return PortOrdering.compare(a.ports.ports, b.ports.ports, ascending: ascending)
         case .status, .startTime, .architecture, .path, .cpuTime,
              .networkReceive, .networkSend, .networkReceivedTotal, .networkSentTotal,
-             .gpuTime, .idleWakeups, .energy, .realMemory, .virtualMemory, .peakMemory,
+             .gpuTime, .idleWakeups, .energy, .realMemory, .peakMemory,
              .diskReadTotal, .diskWriteTotal, .parentPID, .processGroup, .nice,
              .preventingSleep, .sandbox, .windowed, .runningThreads,
              .compressedMemory, .machPorts, .powerScore, .packetsIn, .packetsOut, .purgeableMemory:

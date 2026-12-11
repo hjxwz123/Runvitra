@@ -2,39 +2,30 @@ import SwiftUI
 import RunvitraCore
 import RunvitraMac
 
-private enum PerfColor {
-    static let cpu = Theme.cpu
-    static let memory = Theme.memory
-    static let diskRead = Theme.diskRead
-    static let diskWrite = Theme.diskWrite
-    static let netReceive = Theme.netReceive
-    static let netSend = Theme.netSend
-    static let gpu = Theme.gpu
-}
-
-/// 性能页：顶部一排设备磁贴（CPU、内存、每块磁盘、每个网络接口、GPU），下面是所选设备的图表和数据。
+/// 性能页：顶部一排设备磁贴（CPU、内存、磁盘、网络、GPU、风扇、内容缓存），下面是所选设备的图表和数据。
 struct PerformanceView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var performance: PerformanceStore
+    @ObservedObject var thermal: ThermalStore
 
     var body: some View {
-        let devices = performance.devices
+        let devices = performance.devices + (thermal.showsTile ? [PerfDevice.thermal] : []) + [PerfDevice.cache]
         let selected = devices.first { $0.id == model.performanceDevice } ?? .cpu
-        VStack(spacing: 0) {
+        VStack(spacing: 12) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     ForEach(devices) { device in
-                        DeviceTile(device: device, performance: performance, isSelected: device.id == selected.id) {
+                        let info = DeviceSummary.make(device, performance, thermal)
+                        LiveTile(title: info.title, symbol: info.symbol, color: info.color, value: info.value, detail: info.subtitle,
+                                 values: info.values, yMax: info.yMax, selected: device.id == selected.id, large: true) {
                             model.performanceDevice = device.id
                         }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(1)
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("设备")
-            Divider()
             ScrollView {
                 Group {
                     switch selected {
@@ -43,68 +34,16 @@ struct PerformanceView: View {
                     case .disk(let id): DiskDetail(performance: performance, id: id)
                     case .network(let id): NetworkDetail(performance: performance, id: id)
                     case .gpu(let id): GPUDetail(performance: performance, id: id)
+                    case .thermal: ThermalDetail(thermal: thermal)
+                    case .cache: ContentCachePanel().frame(minHeight: 360).card()
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-                .frame(maxWidth: 1100, alignment: .topLeading)
+                .frame(maxWidth: 1180, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
-    }
-}
-
-/// 设备磁贴：名称、当前值、一行说明和最近 60 次采样的小曲线。选中时用设备颜色描边。
-private struct DeviceTile: View {
-    let device: PerfDevice
-    @ObservedObject var performance: PerformanceStore
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        let info = DeviceSummary.make(device, performance)
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Image(systemName: info.symbol)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(info.color)
-                    Text(info.title)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Text(info.value)
-                    .font(.title3.weight(.medium))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(info.subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                Sparkline(values: info.values, color: info.color, yMax: info.yMax)
-                    .frame(height: 26)
-                    .padding(.top, 2)
-            }
-            .padding(10)
-            .frame(width: 168, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                    .fill(isSelected ? info.color.opacity(0.12) : Theme.groupFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                    .strokeBorder(isSelected ? info.color.opacity(0.7) : Theme.hairline, lineWidth: isSelected ? 1.2 : 0.5)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(info.title)
-        .accessibilityValue("\(info.value)，\(info.subtitle)")
-        .accessibilityAddTraits(isSelected ? AccessibilityTraits([.isButton, .isSelected]) : AccessibilityTraits.isButton)
+        .padding(.horizontal, Theme.pagePadding)
+        .padding(.bottom, Theme.pagePadding)
     }
 }
 
@@ -118,70 +57,80 @@ private struct DeviceSummary {
     var yMax: Double?
 
     @MainActor
-    static func make(_ device: PerfDevice, _ performance: PerformanceStore) -> DeviceSummary {
+    static func make(_ device: PerfDevice, _ performance: PerformanceStore, _ thermal: ThermalStore) -> DeviceSummary {
         let s = performance.system
         switch device {
         case .cpu:
             let value = Format.measured(s.cpu) { Format.percent($0.busy * 100, digits: 0) }
             let detail = Format.measured(s.cpu) { "用户 \(Format.percent($0.user * 100, digits: 0)) · 系统 \(Format.percent($0.system * 100, digits: 0))" }
-            return DeviceSummary(title: "CPU", symbol: "cpu", value: value, subtitle: detail, values: performance.cpu.values, color: PerfColor.cpu, yMax: 100)
+            return DeviceSummary(title: "CPU", symbol: "cpu", value: value, subtitle: detail, values: performance.cpu.values, color: Theme.cpu, yMax: 100)
         case .memory:
             let value = Format.measured(s.memory) { Format.percent($0.usedFraction * 100, digits: 0) }
             let detail = Format.measured(s.memory) { "\(Format.bytes($0.usedBytes)) / \(Format.bytes($0.totalBytes))" }
-            return DeviceSummary(title: "内存", symbol: "memorychip", value: value, subtitle: detail, values: performance.memory.values, color: PerfColor.memory, yMax: 100)
+            return DeviceSummary(title: "内存", symbol: "memorychip", value: value, subtitle: detail, values: performance.memory.values, color: Theme.memory, yMax: 100)
         case .disk(let id):
             let d = s.disks.first { $0.id == id }
             let read = d.map { Format.measured($0.readRate) { Format.byteRate($0) } } ?? "—"
             let write = d.map { Format.measured($0.writeRate) { Format.byteRate($0) } } ?? "—"
-            return DeviceSummary(title: "磁盘 \(id)", symbol: "internaldrive", value: "读 \(read)", subtitle: "写 \(write)", values: Self.sum(performance.diskRead[id]?.values, performance.diskWrite[id]?.values), color: PerfColor.diskRead, yMax: nil)
+            return DeviceSummary(title: "磁盘 \(id)", symbol: "internaldrive", value: "读 \(read)", subtitle: "写 \(write)",
+                                 values: PerformanceStore.sum(performance.diskRead[id]?.values, performance.diskWrite[id]?.values), color: Theme.diskRead, yMax: nil)
         case .network(let id):
             let n = s.interfaces.first { $0.id == id }
             let rx = n.map { Format.measured($0.receiveRate) { Format.bitRate($0) } } ?? "—"
             let tx = n.map { Format.measured($0.sendRate) { Format.bitRate($0) } } ?? "—"
-            let title = n?.counters.title ?? id
-            return DeviceSummary(title: title, symbol: n?.counters.kind == .wifi ? "wifi" : "network", value: "↓ \(rx)", subtitle: "↑ \(tx) · \(id)", values: Self.sum(performance.netReceive[id]?.values, performance.netSend[id]?.values), color: PerfColor.netReceive, yMax: nil)
+            return DeviceSummary(title: n?.counters.title ?? id, symbol: n?.counters.kind == .wifi ? "wifi" : "network", value: "↓ \(rx)", subtitle: "↑ \(tx)",
+                                 values: PerformanceStore.sum(performance.netReceive[id]?.values, performance.netSend[id]?.values), color: Theme.netReceive, yMax: nil)
         case .gpu(let id):
             let g = s.gpus.first { $0.id == id }
             let util = g.map { Format.measured($0.utilization) { Format.percent($0, digits: 0) } } ?? "—"
-            return DeviceSummary(title: "GPU", symbol: "cube.transparent", value: util, subtitle: g?.name ?? "", values: performance.gpuUtilization[id]?.values ?? [], color: PerfColor.gpu, yMax: 100)
-        }
-    }
-
-    static func sum(_ a: [Double?]?, _ b: [Double?]?) -> [Double?] {
-        let x = a ?? [], y = b ?? []
-        let n = max(x.count, y.count)
-        return (0..<n).map { i in
-            let p = i < x.count ? x[i] : nil
-            let q = i < y.count ? y[i] : nil
-            if p == nil && q == nil { return nil }
-            return (p ?? 0) + (q ?? 0)
+            return DeviceSummary(title: "GPU", symbol: "cube.transparent", value: util, subtitle: g?.name ?? "", values: performance.gpuUtilization[id]?.values ?? [], color: Theme.gpu, yMax: 100)
+        case .thermal:
+            let snap = thermal.snapshot
+            let fan = snap?.fans.first
+            let temp = snap?.temperature.map { Format.fixed($0.maximum, 0) + " °C" }
+            if let fan {
+                return DeviceSummary(title: "风扇", symbol: "fanblades", value: "\(Int(fan.currentRPM.rounded())) 转/分",
+                                     subtitle: temp.map { "最高 \($0)" } ?? (fan.mode == .manual ? "手动" : "自动"),
+                                     values: thermal.fanHistory[fan.index]?.values ?? [], color: Theme.fan, yMax: fan.maximumRPM)
+            }
+            return DeviceSummary(title: "温度", symbol: "thermometer.medium", value: temp ?? "—", subtitle: "无风扇",
+                                 values: thermal.temperatureHistory.values, color: Theme.heat, yMax: nil)
+        case .cache:
+            return DeviceSummary(title: "内容缓存", symbol: "externaldrive.connected.to.line.below", value: "查看", subtitle: "AssetCache",
+                                 values: [], color: Theme.services, yMax: nil)
         }
     }
 }
 
-private extension View {
-    /// 图表外面的圆角容器。
-    func chartCard() -> some View {
-        self
-            .padding(12)
-            .background(Theme.groupFill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+/// 图表卡片：标题行（可带图例或开关）+ 图表。
+private struct GraphCard<Accessory: View, Content: View>: View {
+    let title: String
+    @ViewBuilder let accessory: Accessory
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                SectionLabel(title)
+                Spacer()
+                accessory
+            }
+            content
+        }
+        .card(padding: 14)
     }
 }
 
-private struct DetailHeader: View {
+private struct DetailTitle: View {
     let title: String
     let subtitle: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.title2.weight(.semibold))
-            if !subtitle.isEmpty {
-                Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Spacer()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, 2)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -195,42 +144,44 @@ private struct CPUDetail: View {
         let s = performance.system
         let info = performance.cpuInfo
         VStack(alignment: .leading, spacing: 12) {
-            DetailHeader(title: "CPU", subtitle: info.brand)
-            HStack {
-                Text("% 利用率（整机，全部逻辑处理器合计 = 100%）").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Toggle("显示各逻辑处理器", isOn: $showCores).toggleStyle(.checkbox).font(.caption)
-            }
-            if showCores && !performance.perCore.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
-                    ForEach(Array(performance.perCore.enumerated()), id: \.offset) { index, series in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("CPU \(index)").font(.caption2).foregroundStyle(.secondary)
-                            Sparkline(values: series.values, color: PerfColor.cpu, yMax: 100)
-                                .frame(height: 54)
-                                .overlay(Rectangle().strokeBorder(PerfColor.cpu.opacity(0.3), lineWidth: 0.5))
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("逻辑处理器 \(index)")
-                        .accessibilityValue(series.latest.flatMap { $0 }.map { Format.percent($0, digits: 0) } ?? "无数据")
-                    }
+            GraphCard(title: "利用率") {
+                if !showCores {
+                    LegendDot(color: Theme.cpu, title: "总计")
+                    LegendDot(color: Theme.netSend, title: "内核")
                 }
-            } else {
-                UsageChart(
-                    series: [
-                        ChartSeries(id: "cpu", name: "总利用率", color: PerfColor.cpu, values: performance.cpu.values),
-                        ChartSeries(id: "kernel", name: "内核", color: PerfColor.cpu.opacity(0.5), values: performance.cpuSystem.values),
-                    ],
-                    interval: performance.interval,
-                    yMax: 100,
-                    accessibilityTitle: "CPU 利用率，最近 \(PerformanceStore.capacity) 次采样",
-                    format: { Format.percent($0, digits: 0) }
-                )
-                .frame(height: 240)
-                .chartCard()
-                HStack(spacing: 12) {
-                    LegendDot(color: PerfColor.cpu, title: "总利用率")
-                    LegendDot(color: PerfColor.cpu.opacity(0.5), title: "其中内核态")
+                SegmentedPills(options: [false, true], selection: $showCores, title: { $0 ? "各核心" : "整体" })
+            } content: {
+                if showCores && !performance.perCore.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                        ForEach(Array(performance.perCore.enumerated()), id: \.offset) { index, series in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text("CPU \(index)").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text(series.latest.flatMap { $0 }.map { Format.percent($0, digits: 0) } ?? "—")
+                                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                                }
+                                Sparkline(values: series.values, color: Theme.cpu, yMax: 100)
+                                    .frame(height: 46)
+                                    .background(Theme.groupFill, in: RoundedRectangle(cornerRadius: 5))
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("逻辑处理器 \(index)")
+                            .accessibilityValue(series.latest.flatMap { $0 }.map { Format.percent($0, digits: 0) } ?? "无数据")
+                        }
+                    }
+                } else {
+                    UsageChart(
+                        series: [
+                            ChartSeries(id: "cpu", name: "总利用率", color: Theme.cpu, values: performance.cpu.values),
+                            ChartSeries(id: "kernel", name: "内核", color: Theme.netSend, values: performance.cpuSystem.values),
+                        ],
+                        interval: performance.interval,
+                        yMax: 100,
+                        accessibilityTitle: "CPU 利用率",
+                        format: { Format.percent($0, digits: 0) }
+                    )
+                    .frame(height: 230)
                 }
             }
 
@@ -238,13 +189,13 @@ private struct CPUDetail: View {
                 .measured("利用率", s.cpu) { Format.percent($0.busy * 100) },
                 .measured("用户 / 内核", s.cpu) { "\(Format.percent($0.user * 100)) / \(Format.percent($0.system * 100))" },
                 StatItem(title: "进程", value: "\(performance.processCount)"),
-                StatItem(title: "正常运行时间", value: s.bootDate.map { Format.duration(Date().timeIntervalSince($0)) } ?? "读取失败", isUnavailable: s.bootDate == nil),
-                StatItem(title: "平均负载（1 / 5 / 15 分钟）", value: s.loadAverage.map { $0.map { Format.fixed($0, 2) }.joined(separator: " / ") } ?? "读取失败", note: "可运行线程数的平均值，不是百分比"),
-                StatItem(title: "物理核心 / 逻辑处理器", value: "\(info.physicalCores) / \(info.logicalCores)"),
-                StatItem(title: "性能核心 / 能效核心", value: info.performanceCores.map { p in "\(p) / \(info.efficiencyCores ?? 0)" } ?? "不适用", isUnavailable: info.performanceCores == nil),
-                .measured("标称频率", info.nominalFrequencyHz, note: info.nominalFrequencyHz.isMeasured ? nil : "Apple 芯片不公开 CPU 频率") { Format.fixed(Double($0) / 1_000_000_000, 2) + " GHz" },
-                StatItem(title: "逐进程 CPU", value: "见「进程」页", note: "其他用户的进程由系统 top 工具提供"),
-            ], card: true)
+                StatItem(title: "线程", value: performance.threadTotal.total.value.map { String($0) } ?? "—"),
+                StatItem(title: "已运行", value: s.bootDate.map { Format.duration(Date().timeIntervalSince($0)) } ?? "—", isUnavailable: s.bootDate == nil),
+                StatItem(title: "平均负载", value: s.loadAverage.map { $0.map { Format.fixed($0, 2) }.joined(separator: " / ") } ?? "—"),
+                StatItem(title: "核心 / 逻辑处理器", value: "\(info.physicalCores) / \(info.logicalCores)"),
+                StatItem(title: "性能 / 能效核心", value: info.performanceCores.map { p in "\(p) / \(info.efficiencyCores ?? 0)" } ?? "—", isUnavailable: info.performanceCores == nil),
+                .measured("标称频率", info.nominalFrequencyHz) { Format.fixed(Double($0) / 1_000_000_000, 2) + " GHz" },
+            ], columns: 3, card: true)
         }
     }
 }
@@ -255,35 +206,32 @@ private struct MemoryDetail: View {
     var body: some View {
         let m = performance.system.memory
         VStack(alignment: .leading, spacing: 12) {
-            DetailHeader(title: "内存", subtitle: m.value.map { Format.bytes($0.totalBytes) } ?? "")
-            Text("% 已使用（App 内存 + 联动内存 + 已压缩）").font(.caption).foregroundStyle(.secondary)
-            UsageChart(
-                series: [ChartSeries(id: "mem", name: "已使用", color: PerfColor.memory, values: performance.memory.values)],
-                interval: performance.interval,
-                yMax: 100,
-                accessibilityTitle: "内存使用率",
-                format: { Format.percent($0, digits: 0) }
-            )
-            .frame(height: 200)
-            .chartCard()
-
-            if let stats = m.value {
-                MemoryComposition(stats: stats)
-                    .frame(height: 44)
+            GraphCard(title: "已使用") {
+                Text(m.value.map { Format.bytes($0.totalBytes) } ?? "").font(.system(size: 11)).foregroundStyle(.secondary)
+            } content: {
+                UsageChart(
+                    series: [ChartSeries(id: "mem", name: "已使用", color: Theme.memory, values: performance.memory.values)],
+                    interval: performance.interval,
+                    yMax: 100,
+                    accessibilityTitle: "内存使用率",
+                    format: { Format.percent($0, digits: 0) }
+                )
+                .frame(height: 200)
+                if let stats = m.value {
+                    MemoryComposition(stats: stats)
+                }
             }
-
             StatGrid(items: [
                 .measured("已使用", m) { Format.bytes($0.usedBytes) },
-                .measured("可用", m, note: "包含可回收的文件缓存") { Format.bytes($0.availableBytes) },
+                .measured("可用", m) { Format.bytes($0.availableBytes) },
                 .measured("App 内存", m) { Format.bytes($0.appBytes) },
-                .measured("联动内存", m, note: "被系统锁定、不能压缩或换出") { Format.bytes($0.wiredBytes) },
+                .measured("联动内存", m) { Format.bytes($0.wiredBytes) },
                 .measured("已压缩", m) { Format.bytes($0.compressedBytes) },
-                .measured("缓存的文件", m, note: "需要时可以立即回收") { Format.bytes($0.cachedFilesBytes) },
+                .measured("缓存的文件", m) { Format.bytes($0.cachedFilesBytes) },
                 .measured("空闲", m) { Format.bytes($0.freeBytes) },
-                .measured("交换区已使用", m.flatMap { $0.swapUsedBytes }) { Format.bytes($0) },
-                .measured("交换区总量", m.flatMap { $0.swapTotalBytes }) { Format.bytes($0) },
+                .measured("交换区", m.flatMap { $0.swapUsedBytes }) { Format.bytes($0) },
                 .measured("内存压力", m.flatMap { $0.pressure }) { $0.label },
-            ], card: true)
+            ], columns: 3, card: true)
         }
     }
 }
@@ -300,26 +248,25 @@ private struct MemoryComposition: View {
 
     var body: some View {
         let parts: [MemoryPart] = [
-            MemoryPart(name: "App 内存", bytes: stats.appBytes, color: .purple),
-            MemoryPart(name: "联动", bytes: stats.wiredBytes, color: .red),
-            MemoryPart(name: "已压缩", bytes: stats.compressedBytes, color: .orange),
-            MemoryPart(name: "缓存的文件", bytes: min(stats.cachedFilesBytes, stats.availableBytes), color: .gray.opacity(0.6)),
+            MemoryPart(name: "App", bytes: stats.appBytes, color: Theme.memory),
+            MemoryPart(name: "联动", bytes: stats.wiredBytes, color: Theme.netSend),
+            MemoryPart(name: "已压缩", bytes: stats.compressedBytes, color: Theme.diskWrite),
+            MemoryPart(name: "缓存的文件", bytes: min(stats.cachedFilesBytes, stats.availableBytes), color: .gray.opacity(0.55)),
         ]
         let total = Double(max(1, stats.totalBytes))
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geo in
-                HStack(spacing: 1) {
+                HStack(spacing: 2) {
                     ForEach(parts) { part in
-                        Rectangle()
+                        RoundedRectangle(cornerRadius: 2)
                             .fill(part.color)
-                            .frame(width: max(0, geo.size.width * Double(part.bytes) / total))
+                            .frame(width: max(0, geo.size.width * Double(part.bytes) / total - 2))
                     }
-                    Rectangle().fill(Color.secondary.opacity(0.12))
+                    RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.07))
                 }
             }
-            .frame(height: 16)
-            .clipShape(RoundedRectangle(cornerRadius: 3))
-            HStack(spacing: 12) {
+            .frame(height: 10)
+            HStack(spacing: 14) {
                 ForEach(parts) { part in
                     LegendDot(color: part.color, title: "\(part.name) \(Format.bytes(part.bytes))")
                 }
@@ -337,41 +284,40 @@ private struct DiskDetail: View {
     var body: some View {
         let d = performance.system.disks.first { $0.id == id }
         VStack(alignment: .leading, spacing: 12) {
-            DetailHeader(title: "磁盘（\(id)）", subtitle: d?.counters.name ?? "")
-            Text("传输速率（整块磁盘，所有进程合计）").font(.caption).foregroundStyle(.secondary)
-            UsageChart(
-                series: [
-                    ChartSeries(id: "read", name: "读取", color: PerfColor.diskRead, values: performance.diskRead[id]?.values ?? []),
-                    ChartSeries(id: "write", name: "写入", color: PerfColor.diskWrite, values: performance.diskWrite[id]?.values ?? []),
-                ],
-                interval: performance.interval,
-                accessibilityTitle: "磁盘传输速率",
-                format: { Format.byteRate($0) }
-            )
-            .frame(height: 220)
-            .chartCard()
-            HStack(spacing: 12) {
-                LegendDot(color: PerfColor.diskRead, title: "读取")
-                LegendDot(color: PerfColor.diskWrite, title: "写入")
+            GraphCard(title: "传输速率") {
+                LegendDot(color: Theme.diskRead, title: "读取")
+                LegendDot(color: Theme.diskWrite, title: "写入")
+            } content: {
+                UsageChart(
+                    series: [
+                        ChartSeries(id: "read", name: "读取", color: Theme.diskRead, values: performance.diskRead[id]?.values ?? []),
+                        ChartSeries(id: "write", name: "写入", color: Theme.diskWrite, values: performance.diskWrite[id]?.values ?? []),
+                    ],
+                    interval: performance.interval,
+                    accessibilityTitle: "磁盘传输速率",
+                    format: { Format.byteRate($0) }
+                )
+                .frame(height: 210)
             }
             if let d {
                 StatGrid(items: [
-                    .measured("读取速度", d.readRate) { Format.byteRate($0) },
-                    .measured("写入速度", d.writeRate) { Format.byteRate($0) },
-                    .measured("平均响应时间", d.averageLatency, note: "本采样间隔内每次 I/O 的平均耗时") { Format.latency($0) },
+                    .measured("读取", d.readRate) { Format.byteRate($0) },
+                    .measured("写入", d.writeRate) { Format.byteRate($0) },
+                    .measured("平均响应时间", d.averageLatency) { Format.latency($0) },
                     .measured("读取 IOPS", d.readOpsRate) { Format.fixed($0, 0) },
                     .measured("写入 IOPS", d.writeOpsRate) { Format.fixed($0, 0) },
-                    StatItem(title: "位置", value: d.counters.isInternal.map { $0 ? "内置" : "外置" } ?? "未知", isUnavailable: d.counters.isInternal == nil),
-                    StatItem(title: "累计读取", value: Format.bytes(d.counters.bytesRead), note: "自磁盘驱动加载（通常为开机）以来"),
-                    StatItem(title: "累计写入", value: Format.bytes(d.counters.bytesWritten), note: "自磁盘驱动加载（通常为开机）以来"),
-                    StatItem(title: "活动时间 %", value: "不支持", note: "macOS 没有与 Windows「活动时间」等价的可靠计数", isUnavailable: true),
-                ], card: true)
+                    StatItem(title: "位置", value: d.counters.isInternal.map { $0 ? "内置" : "外置" } ?? "—", isUnavailable: d.counters.isInternal == nil),
+                    StatItem(title: "累计读取", value: Format.bytes(d.counters.bytesRead)),
+                    StatItem(title: "累计写入", value: Format.bytes(d.counters.bytesWritten)),
+                    StatItem(title: "设备", value: d.counters.name),
+                ], columns: 3, card: true)
             }
-            Divider()
-            Text("已挂载的卷").font(.headline)
-            Text("APFS 卷共享容器空间，这里列出所有可见卷，不按物理磁盘拆分。").font(.caption).foregroundStyle(.secondary)
-            ForEach(performance.volumes) { v in
-                VolumeRow(volume: v)
+            if !performance.volumes.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionLabel("卷")
+                    ForEach(performance.volumes) { v in VolumeRow(volume: v) }
+                }
+                .card(padding: 14)
             }
         }
     }
@@ -383,17 +329,16 @@ private struct VolumeRow: View {
     var body: some View {
         let fraction = volume.totalBytes > 0 ? Double(volume.usedBytes) / Double(volume.totalBytes) : 0
         HStack(spacing: 10) {
-            FileIcon(path: volume.path, size: 18)
-            VStack(alignment: .leading, spacing: 2) {
+            FileIcon(path: volume.path, size: 20)
+            VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(volume.name).font(.callout)
-                    if volume.isRoot { Text("启动卷").font(.caption2).foregroundStyle(.secondary) }
+                    Text(volume.name).font(.system(size: 12.5))
+                    if volume.isRoot { Pill(text: "启动卷") }
                     Spacer()
-                    Text("可用 \(Format.decimalBytes(volume.availableBytes)) / 共 \(Format.decimalBytes(volume.totalBytes))")
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    Text("可用 \(Format.decimalBytes(volume.availableBytes)) / \(Format.decimalBytes(volume.totalBytes))")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
                 }
-                ProgressView(value: fraction)
-                    .tint(fraction > 0.9 ? .red : .accentColor)
+                UsageBar(fraction: fraction, color: fraction > 0.9 ? .red : Theme.diskRead, height: 5)
             }
         }
         .accessibilityElement(children: .combine)
@@ -407,22 +352,20 @@ private struct NetworkDetail: View {
     var body: some View {
         let n = performance.system.interfaces.first { $0.id == id }
         VStack(alignment: .leading, spacing: 12) {
-            DetailHeader(title: n?.counters.title ?? id, subtitle: "\(n?.counters.kind.label ?? "") · \(id)")
-            Text("吞吐量（整个接口，所有进程合计；逐进程流量见活动监视器的「网络」标签）").font(.caption).foregroundStyle(.secondary)
-            UsageChart(
-                series: [
-                    ChartSeries(id: "rx", name: "接收", color: PerfColor.netReceive, values: performance.netReceive[id]?.values ?? []),
-                    ChartSeries(id: "tx", name: "发送", color: PerfColor.netSend, values: performance.netSend[id]?.values ?? []),
-                ],
-                interval: performance.interval,
-                accessibilityTitle: "网络吞吐量",
-                format: { Format.bitRate($0) }
-            )
-            .frame(height: 220)
-            .chartCard()
-            HStack(spacing: 12) {
-                LegendDot(color: PerfColor.netReceive, title: "接收")
-                LegendDot(color: PerfColor.netSend, title: "发送")
+            GraphCard(title: "吞吐量") {
+                LegendDot(color: Theme.netReceive, title: "接收")
+                LegendDot(color: Theme.netSend, title: "发送")
+            } content: {
+                UsageChart(
+                    series: [
+                        ChartSeries(id: "rx", name: "接收", color: Theme.netReceive, values: performance.netReceive[id]?.values ?? []),
+                        ChartSeries(id: "tx", name: "发送", color: Theme.netSend, values: performance.netSend[id]?.values ?? []),
+                    ],
+                    interval: performance.interval,
+                    accessibilityTitle: "网络吞吐量",
+                    format: { Format.bitRate($0) }
+                )
+                .frame(height: 210)
             }
             if let n {
                 let c = n.counters
@@ -430,12 +373,12 @@ private struct NetworkDetail: View {
                     .measured("接收", n.receiveRate) { Format.bitRate($0) },
                     .measured("发送", n.sendRate) { Format.bitRate($0) },
                     StatItem(title: "状态", value: c.isUp ? "已启用" : "未启用"),
-                    StatItem(title: "累计接收", value: Format.bytes(c.bytesIn), note: "接口计数器，自接口启动以来"),
-                    StatItem(title: "累计发送", value: Format.bytes(c.bytesOut), note: "接口计数器，自接口启动以来"),
-                    StatItem(title: "链路速度", value: c.linkSpeedBitsPerSecond.map { Format.bitRate(Double($0) / 8) } ?? "未报告", isUnavailable: c.linkSpeedBitsPerSecond == nil),
-                    StatItem(title: "IP 地址", value: c.addresses.isEmpty ? "无" : c.addresses.joined(separator: "\n")),
-                    StatItem(title: "计入整机合计", value: c.isConfigured && c.kind != .vpn ? "是" : "否", note: "VPN 隧道的流量同时经过物理网卡，不重复计入"),
-                ], card: true)
+                    StatItem(title: "累计接收", value: Format.bytes(c.bytesIn)),
+                    StatItem(title: "累计发送", value: Format.bytes(c.bytesOut)),
+                    StatItem(title: "链路速度", value: c.linkSpeedBitsPerSecond.map { Format.bitRate(Double($0) / 8) } ?? "—", isUnavailable: c.linkSpeedBitsPerSecond == nil),
+                    StatItem(title: "类型", value: "\(c.kind.label) · \(id)"),
+                    StatItem(title: "IP 地址", value: c.addresses.isEmpty ? "—" : c.addresses.joined(separator: "\n")),
+                ], columns: 3, card: true)
             }
         }
     }
@@ -448,41 +391,199 @@ private struct GPUDetail: View {
     var body: some View {
         let g = performance.system.gpus.first { $0.id == id }
         VStack(alignment: .leading, spacing: 12) {
-            DetailHeader(title: "GPU", subtitle: g?.name ?? "")
             if let g {
-                if g.utilization.isMeasured {
-                    Text("% 利用率（驱动报告的整块 GPU 数值）").font(.caption).foregroundStyle(.secondary)
+                GraphCard(title: "利用率") {
+                    Text(g.name).font(.system(size: 11)).foregroundStyle(.secondary)
+                } content: {
                     UsageChart(
-                        series: [ChartSeries(id: "gpu", name: "利用率", color: PerfColor.gpu, values: performance.gpuUtilization[id]?.values ?? [])],
+                        series: [ChartSeries(id: "gpu", name: "利用率", color: Theme.gpu, values: performance.gpuUtilization[id]?.values ?? [])],
                         interval: performance.interval,
                         yMax: 100,
                         accessibilityTitle: "GPU 利用率",
                         format: { Format.percent($0, digits: 0) }
                     )
-                    .frame(height: 220)
-                    .chartCard()
-                } else {
-                    Text("这块 GPU 的驱动没有报告利用率，Runvitra 不做估算。")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 120)
-                        .background(Color.secondary.opacity(0.06))
+                    .frame(height: 210)
+                    .overlay {
+                        if !g.utilization.isMeasured {
+                            Text("驱动没有报告利用率").font(.system(size: 12)).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 StatGrid(items: [
                     .measured("利用率", g.utilization) { Format.percent($0) },
                     .measured("渲染器", g.rendererUtilization) { Format.percent($0) },
-                    .measured("Tiler", g.tilerUtilization) { Format.percent($0) },
-                    .measured("GPU 使用中的内存", g.memoryInUse, note: "驱动报告值") { Format.bytes($0) },
+                    .measured("拼贴器", g.tilerUtilization) { Format.percent($0) },
+                    .measured("使用中的内存", g.memoryInUse) { Format.bytes($0) },
                     g.hasUnifiedMemory == true
-                        ? StatItem(title: "专用显存", value: "统一内存架构", note: "与 CPU 共用系统内存，没有独立显存")
-                        : .measured("专用显存", g.dedicatedMemoryTotal) { Format.bytes($0) },
-                    StatItem(title: "Metal 建议工作集", value: g.recommendedMaxWorkingSet.map { Format.bytes($0) } ?? "未知", note: "Metal 给出的建议上限，不是显存容量"),
-                    StatItem(title: "低功耗 / 可移除", value: "\(g.isLowPower == true ? "是" : "否") / \(g.isRemovable == true ? "是" : "否")"),
-                    StatItem(title: "逐进程 GPU", value: "不支持", note: "macOS 没有逐进程 GPU 使用率的公开接口", isUnavailable: true),
-                ], card: true)
-                Text("利用率与内存数值来自 IOAccelerator 的 PerformanceStatistics。它们是驱动报告的实测值，但字段没有公开文档，可能随系统版本变化；缺失时显示「不支持」。")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                        ? StatItem(title: "显存", value: "统一内存")
+                        : .measured("显存", g.dedicatedMemoryTotal) { Format.bytes($0) },
+                    StatItem(title: "Metal 建议工作集", value: g.recommendedMaxWorkingSet.map { Format.bytes($0) } ?? "—"),
+                ], columns: 3, card: true)
             }
+        }
+    }
+}
+
+// MARK: - 风扇与温度
+
+private struct ThermalDetail: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var thermal: ThermalStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let snap = thermal.snapshot, snap.available {
+                if snap.hasFans {
+                    GraphCard(title: "转速") {
+                        if thermal.isPreview { Pill(text: "预览数据", color: .orange) }
+                        ForEach(snap.fans) { fan in LegendDot(color: color(fan.index), title: fan.name) }
+                    } content: {
+                        UsageChart(
+                            series: snap.fans.map { fan in
+                                ChartSeries(id: "fan\(fan.index)", name: fan.name, color: color(fan.index), values: thermal.fanHistory[fan.index]?.values ?? [])
+                            },
+                            interval: 2,
+                            yMax: snap.fans.compactMap(\.maximumRPM).max().map { GraphMath.niceCeiling($0) },
+                            accessibilityTitle: "风扇转速",
+                            format: { "\(Int($0))" }
+                        )
+                        .frame(height: 190)
+                    }
+                    ForEach(snap.fans) { fan in
+                        FanControlCard(fan: fan, color: color(fan.index), busy: thermal.busy) { command in
+                            thermal.apply(command, model: model)
+                        }
+                    }
+                    if snap.anyManual {
+                        Button("全部恢复自动") { thermal.apply(.automatic(fan: nil), model: model) }
+                            .buttonStyle(SoftButtonStyle())
+                            .disabled(thermal.busy)
+                    }
+                }
+                if let t = snap.temperature {
+                    GraphCard(title: "温度") {
+                        Text("\(t.sensorCount) 个传感器").font(.system(size: 11)).foregroundStyle(.secondary)
+                    } content: {
+                        UsageChart(
+                            series: [ChartSeries(id: "temp", name: "最高温度", color: Theme.heat, values: thermal.temperatureHistory.values)],
+                            interval: 2,
+                            yMax: 100,
+                            accessibilityTitle: "最高温度",
+                            format: { "\(Int($0))°" }
+                        )
+                        .frame(height: 150)
+                        HStack(spacing: 24) {
+                            stat("最高", Format.fixed(t.maximum, 1) + " °C")
+                            stat("平均", Format.fixed(t.average, 1) + " °C")
+                        }
+                    }
+                }
+            } else if thermal.snapshot == nil {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+            } else {
+                Text("读不到风扇和温度").font(.system(size: 13)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 200).card()
+            }
+        }
+    }
+
+    private func color(_ index: Int) -> Color { index == 0 ? Theme.fan : Theme.netReceive }
+
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 13, weight: .medium).monospacedDigit())
+        }
+    }
+}
+
+/// 一个风扇：当前转速、范围条、模式与调节。
+private struct FanControlCard: View {
+    enum Choice: Hashable { case automatic, fixed, maximum }
+
+    let fan: FanReading
+    let color: Color
+    let busy: Bool
+    let apply: (FanCommand) -> Void
+
+    @State private var choice: Choice = .automatic
+    @State private var rpm: Double = 2000
+    @State private var loadedIndex: Int?
+
+    var body: some View {
+        let range = fan.adjustableRange
+        HStack(alignment: .center, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "fanblades.fill").foregroundStyle(color)
+                    Text(fan.name).font(.system(size: 12.5, weight: .semibold))
+                    Pill(text: fan.mode == .manual ? "手动" : (fan.mode == .automatic ? "自动" : "未知"),
+                         color: fan.mode == .manual ? Theme.fan : .secondary)
+                }
+                Text("\(Int(fan.currentRPM.rounded()))")
+                    .font(.system(size: 22, weight: .semibold).monospacedDigit())
+                    + Text(" 转/分").font(.system(size: 11)).foregroundStyle(.secondary)
+                if let lo = fan.minimumRPM, let hi = fan.maximumRPM {
+                    VStack(alignment: .leading, spacing: 3) {
+                        UsageBar(fraction: fan.fraction ?? 0, color: color, height: 5)
+                        HStack {
+                            Text("\(Int(lo))")
+                            Spacer()
+                            if let t = fan.targetRPM { Text("目标 \(Int(t.rounded()))") }
+                            Spacer()
+                            Text("\(Int(hi))")
+                        }
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    }
+                    .frame(width: 220)
+                }
+            }
+            Spacer(minLength: 12)
+            VStack(alignment: .trailing, spacing: 8) {
+                SegmentedPills(options: [Choice.automatic, .fixed, .maximum], selection: $choice, title: { c in
+                    switch c {
+                    case .automatic: return "自动"
+                    case .fixed: return "固定"
+                    case .maximum: return "最高"
+                    }
+                })
+                if choice == .fixed, let range {
+                    HStack(spacing: 8) {
+                        Slider(value: $rpm, in: Double(range.lowerBound)...Double(range.upperBound), step: 100)
+                            .frame(width: 180)
+                            .tint(color)
+                        Text("\(Int(rpm))").font(.system(size: 12, weight: .medium).monospacedDigit()).frame(width: 44, alignment: .trailing)
+                    }
+                }
+                Button {
+                    switch choice {
+                    case .automatic: apply(.automatic(fan: fan.index))
+                    case .fixed: apply(.fixed(fan: fan.index, rpm: Int(rpm)))
+                    case .maximum: apply(.maximum(fan: fan.index))
+                    }
+                } label: {
+                    Label(busy ? "正在应用…" : "应用", systemImage: "lock.fill")
+                }
+                .buttonStyle(SoftButtonStyle(prominent: true))
+                .disabled(busy || (choice != .automatic && range == nil))
+                .help("需要管理员密码")
+            }
+        }
+        .card(padding: 14)
+        .onAppear(perform: load)
+        .onChange(of: fan.index) { _, _ in load() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(fan.name)
+    }
+
+    private func load() {
+        guard loadedIndex != fan.index else { return }
+        loadedIndex = fan.index
+        choice = fan.mode == .manual ? .fixed : .automatic
+        let start = fan.targetRPM ?? fan.currentRPM
+        if let range = fan.adjustableRange {
+            rpm = min(Double(range.upperBound), max(Double(range.lowerBound), (start / 100).rounded() * 100))
         }
     }
 }

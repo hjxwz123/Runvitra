@@ -4,7 +4,7 @@ import SwiftUI
 import RunvitraCore
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case processes, performance, appHistory, startup, users, details, services, activity
+    case processes, performance, appHistory, startup, services, users
 
     var id: String { rawValue }
 
@@ -14,56 +14,47 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .performance: return "性能"
         case .appHistory: return "应用历史"
         case .startup: return "启动项"
-        case .users: return "用户"
-        case .details: return "详细信息"
         case .services: return "服务"
-        case .activity: return "活动监视器"
+        case .users: return "用户"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .processes: return "square.stack.3d.up.fill"
+        case .processes: return "square.stack.3d.up"
         case .performance: return "waveform.path.ecg"
         case .appHistory: return "clock.arrow.circlepath"
         case .startup: return "power"
-        case .users: return "person.2.fill"
-        case .details: return "list.bullet.rectangle.fill"
-        case .services: return "gearshape.2.fill"
-        case .activity: return "gauge.with.dots.needle.67percent"
+        case .services: return "gearshape.2"
+        case .users: return "person.2"
         }
     }
 
-    /// 侧栏图标方块的颜色。
     var tint: Color {
         switch self {
-        case .processes: return .blue
-        case .performance: return .pink
-        case .appHistory: return .teal
-        case .startup: return .orange
-        case .users: return .gray
-        case .details: return .indigo
-        case .services: return .brown
-        case .activity: return .green
+        case .processes: return Theme.cpu
+        case .performance: return Theme.netSend
+        case .appHistory: return Theme.history
+        case .startup: return Theme.startup
+        case .services: return Theme.services
+        case .users: return Theme.users
         }
     }
 
     /// 侧栏分组。
     enum SidebarGroup: String, CaseIterable, Identifiable {
-        case monitor, system, records
+        case monitor, system
         var id: String { rawValue }
         var title: String {
             switch self {
             case .monitor: return "监视"
             case .system: return "系统"
-            case .records: return "记录"
             }
         }
         var pages: [Page] {
             switch self {
-            case .monitor: return [.processes, .performance, .activity, .details]
+            case .monitor: return [.processes, .performance, .appHistory]
             case .system: return [.startup, .services, .users]
-            case .records: return [.appHistory]
             }
         }
     }
@@ -74,28 +65,24 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .performance: return "2"
         case .appHistory: return "3"
         case .startup: return "4"
-        case .users: return "5"
-        case .details: return "6"
-        case .services: return "7"
-        case .activity: return "8"
+        case .services: return "5"
+        case .users: return "6"
         }
     }
 
-    var searchPrompt: String {
+    var searchPrompt: String? {
         switch self {
-        case .processes, .details: return "搜索名称、PID、端口、用户或路径"
-        case .performance: return "搜索（性能页不使用）"
+        case .processes: return "名称、PID、:端口、用户或路径"
+        case .performance: return nil
         case .appHistory: return "搜索应用"
         case .startup: return "搜索启动项"
+        case .services: return "搜索服务"
         case .users: return "搜索用户"
-        case .services: return "搜索服务标签或路径"
-        case .activity: return "搜索名称、PID、端口或用户"
         }
     }
 }
 
-/// 与 Windows「更新速度」对应。
-/// Windows「更新速度」与活动监视器「更新频率」的合集。
+/// 采样频率。
 enum UpdateSpeed: String, CaseIterable, Identifiable {
     case high, normal, often, low, normally, paused
 
@@ -161,7 +148,6 @@ enum DockIconMode: String, CaseIterable, Identifiable {
 enum SettingsKeys {
     static let updateSpeed = "updateSpeed"
     static let cpuMode = "cpuPercentMode"
-    static let groupByType = "groupByType"
     static let heatColoring = "heatColoring"
     static let alwaysOnTop = "alwaysOnTop"
     static let historyEnabled = "historyEnabled"
@@ -172,12 +158,12 @@ enum SettingsKeys {
     static let keepRunningInMenuBar = "keepRunningInMenuBar"
     static let menuBarLabel = "menuBarLabelStyle"
     static let dockIconMode = "dockIconMode"
-    static let activityTab = "activityTab"
     static let activityFilter = "activityFilter"
-    static let activityColumnsPrefix = "activityColumns.v2."
+    static let processLens = "processLens"
+    static let processLayout = "processLayout"
+    static let lensColumnsPrefix = "lensColumns.v1."
+    static let showSummary = "showLensSummary"
     static let alerts = "alertSettings"
-    static let processColumns = "processTableColumns"
-    static let detailColumns = "detailTableColumns"
     static let launchHiddenAtLogin = "launchHiddenAtLogin"
 }
 
@@ -192,9 +178,6 @@ final class AppSettings: ObservableObject {
     @Published var cpuMode: CPUPercentMode {
         didSet { defaults.set(cpuMode.rawValue, forKey: SettingsKeys.cpuMode) }
     }
-    @Published var groupByType: Bool {
-        didSet { defaults.set(groupByType, forKey: SettingsKeys.groupByType) }
-    }
     @Published var heatColoring: Bool {
         didSet { defaults.set(heatColoring, forKey: SettingsKeys.heatColoring) }
     }
@@ -208,7 +191,7 @@ final class AppSettings: ObservableObject {
     @Published var historyRetentionDays: Int {
         didSet { defaults.set(historyRetentionDays, forKey: SettingsKeys.historyRetentionDays) }
     }
-    /// 主窗口关闭后（仅菜单栏概览在运行时）继续记录。默认关闭。
+    /// 主窗口关闭、在后台运行时继续记录资源用量。默认关闭。
     @Published var historyInBackground: Bool {
         didSet { defaults.set(historyInBackground, forKey: SettingsKeys.historyInBackground) }
     }
@@ -232,7 +215,6 @@ final class AppSettings: ObservableObject {
         self.defaults = defaults
         updateSpeed = UpdateSpeed(rawValue: defaults.string(forKey: SettingsKeys.updateSpeed) ?? "") ?? .normal
         cpuMode = CPUPercentMode(rawValue: defaults.string(forKey: SettingsKeys.cpuMode) ?? "") ?? .totalCapacity
-        groupByType = defaults.object(forKey: SettingsKeys.groupByType) as? Bool ?? true
         heatColoring = defaults.object(forKey: SettingsKeys.heatColoring) as? Bool ?? true
         alwaysOnTop = defaults.bool(forKey: SettingsKeys.alwaysOnTop)
         historyEnabled = defaults.object(forKey: SettingsKeys.historyEnabled) as? Bool ?? true
@@ -249,13 +231,12 @@ final class AppSettings: ObservableObject {
         launchHiddenAtLogin = defaults.bool(forKey: SettingsKeys.launchHiddenAtLogin)
     }
 
-    /// 托盘图标默认显示（应用运行时）；关闭主窗口后是否继续在菜单栏运行由
-    /// `keepRunningInMenuBar` 决定，默认关闭（不常驻）。
+    /// 菜单栏图标默认显示；关闭主窗口后默认继续在后台（菜单栏）运行，从菜单栏图标退出。
     static func registerDefaults(_ defaults: UserDefaults = .standard) {
         migrateLegacyDefaults(defaults)
         defaults.register(defaults: [
             SettingsKeys.showMenuBarExtra: true,
-            SettingsKeys.keepRunningInMenuBar: false,
+            SettingsKeys.keepRunningInMenuBar: true,
         ])
     }
 

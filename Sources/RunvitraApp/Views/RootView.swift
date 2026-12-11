@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import RunvitraCore
 
+/// 主窗口：自绘侧栏 + 与内容同一网格的页眉（隐藏系统标题栏，红绿灯浮在侧栏上）。
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
@@ -9,27 +10,19 @@ struct RootView: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: pageSelection) {
-                ForEach(Page.SidebarGroup.allCases) { group in
-                    Section(group.title) {
-                        ForEach(group.pages) { page in
-                            sidebarRow(page)
-                        }
-                    }
-                }
+        HStack(spacing: 0) {
+            Sidebar(performance: model.performance, diagnostics: model.diagnostics, thermal: model.thermal)
+                .frame(width: 212)
+            Rectangle().fill(Theme.hairline).frame(width: 1)
+            VStack(spacing: 0) {
+                PageHeader()
+                PageContainer(page: model.page)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .listStyle(.sidebar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                SidebarStatus(performance: model.performance, diagnostics: model.diagnostics)
-            }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
-        } detail: {
-            PageContainer(page: model.page)
-                .navigationTitle(model.page.title)
+            .background(Theme.canvas)
         }
-        .searchable(text: $model.searchText, placement: .toolbar, prompt: Text(model.page.searchPrompt))
-        .toolbar { toolbarContent }
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Theme.canvas)
         .sheet(isPresented: $model.showRunTask) {
             RunTaskSheet()
                 .environmentObject(model)
@@ -64,189 +57,178 @@ struct RootView: View {
             model.openSettingsHandler = { openSettings() }
         }
         .onDisappear { model.windowDidDisappear() }
-        .frame(minWidth: 820, minHeight: 520)
-    }
-
-    private func sidebarRow(_ page: Page) -> some View {
-        Label {
-            Text(page.title)
-        } icon: {
-            SymbolTile(systemImage: page.systemImage, color: page.tint, size: 20)
-        }
-        .tag(page.id)
-        .help("\(page.title)（⌘\(String(page.shortcut.character))）")
-        .accessibilityLabel(page.title)
-    }
-
-    private var pageSelection: Binding<Page.ID?> {
-        Binding(
-            get: { model.page.id },
-            set: { id in
-                if let id, let page = Page(rawValue: id) { model.page = page }
-            }
-        )
+        .frame(minWidth: 960, minHeight: 600)
     }
 
     private var signalPresented: Binding<Bool> {
-        Binding(
-            get: { model.signalRequest != nil },
-            set: { if !$0 { model.signalRequest = nil } }
-        )
+        Binding(get: { model.signalRequest != nil }, set: { if !$0 { model.signalRequest = nil } })
     }
 
     private var terminationPresented: Binding<Bool> {
-        Binding(
-            get: { model.terminationRequest != nil },
-            set: { if !$0 { model.terminationRequest = nil } }
-        )
-    }
-
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            if settings.updateSpeed == .paused {
-                Button {
-                    model.refreshNow()
-                } label: {
-                    Label("更新已暂停，立即刷新", systemImage: "pause.circle")
-                }
-                .help("实时更新已暂停。点按刷新一次（⌘R）。")
-            }
-            Button {
-                model.showRunTask = true
-            } label: {
-                Label("运行新任务", systemImage: "plus.app")
-            }
-            .help("运行新任务（⌘N）")
-            Button {
-                model.requestTermination(kind: .quit)
-            } label: {
-                Label("退出", systemImage: "xmark.circle")
-            }
-            .help("退出所选任务：应用可以先保存数据（⌘E）")
-            .disabled(!model.canTerminateSelection)
-            Menu {
-                Picker("更新速度", selection: $settings.updateSpeed) {
-                    ForEach(UpdateSpeed.allCases) { Text($0.title).tag($0) }
-                }
-                Button("立即刷新") { model.refreshNow() }
-                Divider()
-                Toggle("按类型分组", isOn: $settings.groupByType)
-                Toggle("窗口置顶", isOn: $settings.alwaysOnTop)
-                Divider()
-                Button("强制退出所选任务…") { model.requestTermination(kind: .forceKill) }
-                    .disabled(!model.canTerminateSelection)
-                Button("导出当前快照为 CSV…") { model.exportCSV() }
-                Divider()
-                Button("收集系统诊断…") { model.diagnostics.sysdiagnose(model: model) }
-                    .disabled(model.diagnostics.isBusy)
-            } label: {
-                Label("更多", systemImage: "ellipsis.circle")
-            }
-            .help("更多选项")
-        }
+        Binding(get: { model.terminationRequest != nil }, set: { if !$0 { model.terminationRequest = nil } })
     }
 }
 
-private struct PageContainer: View {
-    @EnvironmentObject private var model: AppModel
-    let page: Page
+// MARK: - 侧栏
 
-    var body: some View {
-        switch page {
-        case .processes:
-            ProcessesView(store: model.store, performance: model.performance)
-        case .performance:
-            PerformanceView(performance: model.performance)
-        case .appHistory:
-            AppHistoryView(history: model.history)
-        case .startup:
-            StartupView(store: model.startup)
-        case .users:
-            UsersView(store: model.store)
-        case .details:
-            DetailsView(store: model.store)
-        case .services:
-            ServicesView(store: model.services)
-        case .activity:
-            ActivityView(store: model.store, performance: model.performance)
-        }
-    }
-}
-
-/// 侧边栏底部的整机概览：CPU、内存两条小曲线和网络速率；诊断任务进行中时显示进度。
-/// 点按切换到「性能」页。
-private struct SidebarStatus: View {
+private struct Sidebar: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
     @ObservedObject var performance: PerformanceStore
     @ObservedObject var diagnostics: DiagnosticsController
+    @ObservedObject var thermal: ThermalStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // 与页眉同高：红绿灯在这一行，导航的第一项与内容区顶端对齐。
+            Color.clear.frame(height: Layout.headerHeight - 8)
+
+            ForEach(Page.SidebarGroup.allCases) { group in
+                Text(group.title)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(group.pages) { page in
+                    SidebarItem(page: page, selected: model.page == page) { model.page = page }
+                }
+            }
+
+            Spacer(minLength: 12)
+
+            VStack(spacing: 8) {
+                if let job = diagnostics.job {
+                    DiagnosticsProgress(job: job, startedAt: diagnostics.startedAt)
+                }
+                if thermal.snapshot?.anyManual == true {
+                    Button {
+                        model.page = .performance
+                        model.performanceDevice = PerfDevice.thermal.id
+                    } label: {
+                        Label("风扇为手动模式", systemImage: "fanblades.fill")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.fan)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(Theme.fan.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                PulseCard(performance: performance)
+                HStack(spacing: 7) {
+                    BrandMark(size: 16)
+                    Text("Runvitra")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        model.openSettingsHandler?()
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .buttonStyle(IconButtonStyle())
+                    .help("设置（⌘,）")
+                    .accessibilityLabel("设置")
+                }
+                .padding(.leading, 4)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+        }
+        .background(Theme.sidebar)
+    }
+}
+
+private struct SidebarItem: View {
+    let page: Page
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: page.systemImage)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(selected ? page.tint : Color.secondary)
+                    .frame(width: 18)
+                Text(page.title)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.8))
+                Spacer()
+                if hovering && !selected {
+                    Text("⌘\(String(page.shortcut.character))")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? Theme.surface : (hovering ? Theme.hover : Color.clear))
+                    .shadow(color: .black.opacity(selected ? 0.06 : 0), radius: 2, y: 1)
+            )
+            .overlay(alignment: .leading) {
+                if selected {
+                    Capsule().fill(page.tint).frame(width: 3, height: 14).offset(x: 1)
+                }
+            }
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .accessibilityLabel(page.title)
+        .accessibilityAddTraits(selected ? AccessibilityTraits([.isButton, .isSelected]) : AccessibilityTraits.isButton)
+        .help("\(page.title)（⌘\(String(page.shortcut.character))）")
+    }
+}
+
+/// 侧栏底部的整机脉搏：CPU、内存两条小曲线和网络速率。点按打开「性能」页。
+private struct PulseCard: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var performance: PerformanceStore
 
     var body: some View {
         let s = performance.system
-        VStack(spacing: 8) {
-            if let job = diagnostics.job {
-                DiagnosticsProgress(job: job, startedAt: diagnostics.startedAt)
-            }
-            Button {
-                model.page = .performance
-            } label: {
-                VStack(alignment: .leading, spacing: 9) {
-                    row(title: "CPU",
-                        value: Format.measured(s.cpu) { Format.percent($0.busy * 100, digits: 0) },
-                        values: performance.cpu.values,
-                        color: Theme.cpu)
-                    row(title: "内存",
-                        value: Format.measured(s.memory) { Format.percent($0.usedFraction * 100, digits: 0) },
-                        values: performance.memory.values,
-                        color: Theme.memory)
-                    networkRow(s)
-                    if settings.updateSpeed == .paused {
-                        Label("更新已暂停", systemImage: "pause.circle.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                    }
+        Button {
+            model.page = .performance
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                row("CPU", Format.measured(s.cpu) { Format.percent($0.busy * 100, digits: 0) }, performance.cpu.values, Theme.cpu)
+                row("内存", Format.measured(s.memory) { Format.percent($0.usedFraction * 100, digits: 0) }, performance.memory.values, Theme.memory)
+                HStack(spacing: 6) {
+                    Text("网络").foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Text("↓\(Format.measured(s.totalReceiveRate) { Format.bitRate($0) })  ↑\(Format.measured(s.totalSendRate) { Format.bitRate($0) })")
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .padding(10)
-                .background(Theme.groupFill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-                .contentShape(Rectangle())
+                .font(.system(size: 11))
             }
-            .buttonStyle(.plain)
-            .help("整机 CPU、内存与网络，点按打开「性能」页")
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+            .padding(10)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 
-    private func row(title: String, value: String, values: [Double?], color: Color) -> some View {
+    private func row(_ title: String, _ value: String, _ values: [Double?], _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Circle().fill(color).frame(width: 6, height: 6)
-                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
                 Spacer()
-                Text(value).font(.caption.weight(.medium)).monospacedDigit()
+                Text(value).font(.system(size: 11.5, weight: .semibold).monospacedDigit())
             }
             Sparkline(values: Array(values.suffix(40)), color: color, yMax: 100, capacity: 40)
                 .frame(height: 18)
-        }
-    }
-
-    private func networkRow(_ s: SystemMetrics) -> some View {
-        let rx = Format.measured(s.totalReceiveRate) { Format.bitRate($0) }
-        let tx = Format.measured(s.totalSendRate) { Format.bitRate($0) }
-        return HStack(spacing: 6) {
-            Circle().fill(Theme.netReceive).frame(width: 6, height: 6)
-            Text("网络").font(.caption).foregroundStyle(.secondary)
-            Spacer(minLength: 4)
-            Text("↓\(rx)  ↑\(tx)")
-                .font(.caption2)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
         }
     }
 }
@@ -260,12 +242,11 @@ private struct DiagnosticsProgress: View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
             VStack(alignment: .leading, spacing: 1) {
-                Text(job.title).font(.caption.weight(.medium)).lineLimit(1)
+                Text(job.title).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                 if let startedAt {
                     TimelineView(.periodic(from: startedAt, by: 1)) { context in
-                        Text("已进行 \(Format.duration(context.date.timeIntervalSince(startedAt)))")
-                            .font(.caption2)
-                            .monospacedDigit()
+                        Text(Format.duration(context.date.timeIntervalSince(startedAt)))
+                            .font(.system(size: 10.5).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -273,7 +254,174 @@ private struct DiagnosticsProgress: View {
             Spacer(minLength: 0)
         }
         .padding(8)
-        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Theme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - 页眉
+
+private struct PageHeader: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var settings: AppSettings
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.page.title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if let subtitle = model.pageSubtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 16)
+            if settings.updateSpeed == .paused {
+                Button {
+                    model.refreshNow()
+                } label: {
+                    Label("已暂停", systemImage: "pause.circle.fill")
+                }
+                .buttonStyle(SoftButtonStyle())
+                .help("实时更新已暂停，点按刷新一次（⌘R）")
+            }
+            if let prompt = model.page.searchPrompt {
+                SearchField(text: $model.searchText, prompt: prompt, focus: $searchFocused)
+                    .frame(width: 250)
+            }
+            if model.page == .processes {
+                ProcessActions()
+            }
+        }
+        .padding(.horizontal, Theme.pagePadding)
+        .frame(height: Layout.headerHeight)
+        .background(alignment: .topLeading) {
+            // ⌘F 聚焦搜索框。
+            Button("") { searchFocused = true }
+                .keyboardShortcut("f")
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// 进程页页眉右侧的操作。
+private struct ProcessActions: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button {
+                model.showRunTask = true
+            } label: {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(IconButtonStyle())
+            .help("运行新任务（⌘N）")
+            .accessibilityLabel("运行新任务")
+
+            Button {
+                model.showStopDialog = true
+            } label: {
+                Image(systemName: "xmark.octagon")
+            }
+            .buttonStyle(IconButtonStyle())
+            .disabled(!model.canTerminateSelection)
+            .help("退出或强制退出所选进程（⌫）")
+            .accessibilityLabel("退出所选进程")
+
+            Menu {
+                Picker("更新速度", selection: $settings.updateSpeed) {
+                    ForEach(UpdateSpeed.allCases) { Text($0.title).tag($0) }
+                }
+                Button("立即刷新") { model.refreshNow() }
+                Toggle("窗口置顶", isOn: $settings.alwaysOnTop)
+                Divider()
+                Menu("发送信号") {
+                    ForEach(ProcessSignal.menuOrder) { s in
+                        Button(s.title) { model.requestSignal(s) }
+                    }
+                }
+                .disabled(model.selectedRecords.isEmpty)
+                Button("对所选进程运行 Spindump…") {
+                    if let r = model.selectedRecords.first { model.diagnostics.spindump(target: r, model: model) }
+                }
+                .disabled(model.selectedRecords.count != 1 || model.diagnostics.isBusy)
+                Button("对所有进程运行 Spindump…") { model.diagnostics.spindump(target: nil, model: model) }
+                    .disabled(model.diagnostics.isBusy)
+                Button("收集系统诊断…") { model.diagnostics.sysdiagnose(model: model) }
+                    .disabled(model.diagnostics.isBusy)
+                Divider()
+                if model.processLayout == .tree {
+                    Button("全部展开") { model.collapsedTree.removeAll() }
+                    Button("全部收起") { model.collapsedTree = Set((model.store.result?.processes ?? []).map(\.identity)) }
+                } else if model.processLayout == .grouped {
+                    Button("展开所有应用") { model.expandedGroups = Set(model.store.sections.flatMap(\.items).compactMap { if case .group(let g) = $0 { return g.id } else { return nil } }) }
+                    Button("收起所有应用") { model.expandedGroups.removeAll() }
+                }
+                Button("恢复此透镜的默认列") { model.resetLensColumns() }
+                Divider()
+                Button("导出 CSV…") { model.exportCSV() }
+                Button("清除 CPU 历史记录") { model.performance.clearCPUHistory() }
+                Divider()
+                Button("CPU 使用率窗口") { openWindow(id: FloatingWindowID.cpuUsage) }
+                Button("CPU 历史记录窗口") { openWindow(id: FloatingWindowID.cpuHistory) }
+                Button("GPU 历史记录窗口") { openWindow(id: FloatingWindowID.gpuHistory) }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .frame(width: 30, height: 28)
+            .help("更多")
+            .accessibilityLabel("更多")
+        }
+    }
+}
+
+// MARK: - 页面
+
+enum Layout {
+    /// 页眉高度：页眉内容的中线在 y = 31，按钮（28 高）在标题栏拖动区（28）之下大半部分。
+    static let headerHeight: CGFloat = 62
+}
+
+private struct PageContainer: View {
+    @EnvironmentObject private var model: AppModel
+    let page: Page
+
+    var body: some View {
+        switch page {
+        case .processes:
+            ProcessesView(store: model.store, performance: model.performance)
+        case .performance:
+            PerformanceView(performance: model.performance, thermal: model.thermal)
+        case .appHistory:
+            AppHistoryView(history: model.history).pageCard()
+        case .startup:
+            StartupView(store: model.startup).pageCard()
+        case .users:
+            UsersView(store: model.store).pageCard()
+        case .services:
+            ServicesView(store: model.services).pageCard()
+        }
+    }
+}
+
+private extension View {
+    /// 普通页面：整页内容放进一张卡片，与进程页同一网格。
+    func pageCard() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .cardContainer()
+            .padding(.horizontal, Theme.pagePadding)
+            .padding(.bottom, Theme.pagePadding)
     }
 }

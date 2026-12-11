@@ -153,6 +153,9 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
     public var coverage: [CoverageInterval]
     /// 最近见过的应用（「过去 12 小时内的应用」）。旧版本文件没有这个字段，解码为 nil。
     public var recentApps: [String: RecentAppRecord]?
+    /// Runvitra 观察正在运行的应用的时间段。窗口关闭、在后台运行时也会观察应用，
+    /// 而资源用量只在开启后台记录时才记，所以两者分开记。旧版本文件没有这个字段。
+    public var appCoverage: [CoverageInterval]?
 
     public init(createdAt: Date) {
         self.version = Self.currentVersion
@@ -161,6 +164,7 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
         self.labels = [:]
         self.coverage = []
         self.recentApps = [:]
+        self.appCoverage = []
     }
 
     /// 按小时对齐（UTC）。用 UTC 避免夏令时导致桶重叠。
@@ -301,7 +305,17 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
     public static let recentAppsWindow: TimeInterval = 12 * 3600
 
     /// 记下本轮采样时正在运行的普通应用（有程序坞图标的应用），并删除窗口之外的记录。
-    public mutating func observeApps(_ apps: [AppDescriptor], at date: Date) {
+    public mutating func observeApps(_ apps: [AppDescriptor], at date: Date, interval: TimeInterval = 1) {
+        var spans = appCoverage ?? []
+        let tolerance = min(30, max(4, interval * 3))
+        if var last = spans.last, date.timeIntervalSince(last.end) <= tolerance, date >= last.start {
+            last.end = max(last.end, date)
+            spans[spans.count - 1] = last
+        } else {
+            spans.append(CoverageInterval(start: date, end: date))
+        }
+        let windowStart = date.addingTimeInterval(-Self.recentAppsWindow)
+        appCoverage = spans.filter { $0.end >= windowStart }
         var map = recentApps ?? [:]
         for app in apps where app.isRegular {
             let key = app.historyKey
@@ -330,6 +344,16 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
         return (recentApps ?? [:]).values
             .filter { $0.lastSeen >= cutoff }
             .sorted { ($0.lastSeen, $0.name) > ($1.lastSeen, $1.name) }
+    }
+
+    /// 最近 `duration` 秒内 Runvitra 观察正在运行的应用的总时长（「过去 12 小时内的应用」用）。
+    /// 没有应用观察记录的旧文件退回到资源记录的覆盖时间。
+    public func appsCoveredSeconds(last duration: TimeInterval, now: Date) -> TimeInterval {
+        guard let spans = appCoverage, !spans.isEmpty else { return coveredSeconds(last: duration, now: now) }
+        let from = now.addingTimeInterval(-duration)
+        return spans.reduce(0) { acc, c in
+            acc + max(0, min(c.end, now).timeIntervalSince(max(c.start, from)))
+        }
     }
 
     /// 最近 `duration` 秒内 Runvitra 实际采集了多少秒。

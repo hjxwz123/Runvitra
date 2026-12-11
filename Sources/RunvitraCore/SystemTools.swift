@@ -156,7 +156,7 @@ public enum ShellQuoting {
 /// 参数全部经过转义，不拼接用户输入的命令文本。
 public struct PrivilegedCommand: Sendable, Equatable {
     public enum Kind: String, Sendable {
-        case spindump, sysdiagnose
+        case spindump, sysdiagnose, fan
     }
 
     public var kind: Kind
@@ -182,6 +182,18 @@ public struct PrivilegedCommand: Sendable, Equatable {
             steps: [
                 ["/usr/sbin/spindump", target, String(max(1, min(60, duration))), "10", "-o", output],
                 ["/usr/sbin/chown", String(ownerUID), output],
+            ],
+            outputPath: output
+        )
+    }
+
+    /// 调节风扇：以 root 运行随应用打包的 runvitra-fan。结果（一行 JSON）写到 `output`，
+    /// 由 runvitra-fan 自己把文件交还给 `ownerUID`（失败时也写结果，所以不用第二步 chown）。
+    public static func fan(helperPath: String, command: FanCommand, output: String, ownerUID: UInt32) -> PrivilegedCommand {
+        PrivilegedCommand(
+            kind: .fan,
+            steps: [
+                [helperPath] + command.arguments + ["--output", output, "--owner", String(ownerUID)],
             ],
             outputPath: output
         )

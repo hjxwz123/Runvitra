@@ -28,44 +28,44 @@ struct StartupView: View {
             .sorted(using: sortOrder)
 
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            CardToolbar {
+                if let app = store.thisApp {
+                    Toggle(isOn: Binding(
+                        get: { app.status == .enabled || app.status == .requiresApproval },
+                        set: { store.setThisApp(enabled: $0) }
+                    )) {
+                        Text("登录时启动 Runvitra").font(.system(size: 12))
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .tint(Theme.accent)
+                }
+                Spacer(minLength: 8)
+                if store.isLoading { ProgressView().controlSize(.small) }
+                Text("\(rows.count) 项 · 只读").font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
+                Button("读取登录项…") { store.loadLoginItems() }
+                    .buttonStyle(SoftButtonStyle())
+                    .help("通过「系统事件」只读读取「登录时打开」列表，首次需要自动化授权")
+                Button("登录项设置") { StartupItemsReader.openLoginItemsSettings() }
+                    .buttonStyle(SoftButtonStyle())
+                    .help("系统设置 › 通用 › 登录项与扩展")
                 Button {
                     store.refresh()
                 } label: {
-                    Label("刷新", systemImage: "arrow.clockwise")
+                    Image(systemName: "arrow.clockwise")
                 }
-                Button {
-                    StartupItemsReader.openLoginItemsSettings()
-                } label: {
-                    Label("打开「登录项与扩展」", systemImage: "gear")
-                }
-                .help("在系统设置中管理所有登录项和后台项目")
-                Button("读取「登录时打开」列表…") {
-                    store.loadLoginItems()
-                }
-                .help("通过「系统事件」读取，只读。首次使用时 macOS 会请求自动化授权。")
-                Spacer()
-                if let app = store.thisApp {
-                    Toggle("登录时启动 Runvitra", isOn: Binding(
-                        get: { app.status == .enabled || app.status == .requiresApproval },
-                        set: { store.setThisApp(enabled: $0) }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                }
-                if store.isLoading { ProgressView().controlSize(.small) }
+                .buttonStyle(IconButtonStyle())
+                .help("刷新")
+                .accessibilityLabel("刷新")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
             if let message = store.message {
                 Text(message)
-                    .font(.caption)
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
             }
-            Divider()
 
             Table(rows, selection: $selection, sortOrder: $sortOrder) {
                 TableColumn("名称", value: \StartupTableRow.name) { row in
@@ -114,12 +114,6 @@ struct StartupView: View {
                 }
             }
 
-            FooterBar {
-                Text("只读：Runvitra 不修改第三方的启动配置。要启用或停用，请在「系统设置 › 通用 › 登录项与扩展」中操作。")
-                Spacer()
-                Text("「启动影响」：不支持")
-                    .help("macOS 没有与 Windows「启动影响」等价的公开数据。")
-            }
         }
         .onAppear { store.loadIfNeeded() }
     }
