@@ -12,6 +12,7 @@
 ![SwiftUI](https://img.shields.io/badge/SwiftUI-Canvas-0A84FF)
 ![Universal](https://img.shields.io/badge/Apple%20%E8%8A%AF%E7%89%87%20%2B%20Intel-%E9%80%9A%E7%94%A8%E4%BA%8C%E8%BF%9B%E5%88%B6-5E5CE6)
 ![No resident root](https://img.shields.io/badge/%E5%B8%B8%E9%A9%BB%E6%8F%90%E6%9D%83%E6%9C%8D%E5%8A%A1-%E6%97%A0-34C759)
+[![License: AGPL-3.0](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-AGPL--3.0-A42E2B)](LICENSE)
 
 [English](README.md) · **简体中文**
 
@@ -44,7 +45,7 @@
 | **用户** | 区分已登录的用户和只拥有后台进程的系统账号，按用户汇总资源。 |
 | **服务** | 列出 launchd 服务和状态，分用户和系统两个范围，只读。 |
 | **设置** | 在主窗口里（<kbd>⌘,</kbd>）。外观（跟随系统 / 浅色 / 深色，九种强调色）、开机启动与关闭窗口后的行为、更新速度、菜单栏图标和程序坞图标、应用历史、提醒、隐私和检查更新。 |
-| **仓库与关于** | GitHub 仓库、问题反馈、发布版本、持续集成和功能对照的入口，从源码编译的命令；版本号、检查更新，以及这台 Mac 的系统、处理器和内存。 |
+| **仓库与关于** | 仓库横幅和源代码、发布版本、问题反馈、持续集成、功能对照的入口，许可证和版本卡片；关于页有版本号、检查更新、这台 Mac 的系统、处理器和内存，以及版权和许可证声明。 |
 | **菜单栏** | 托盘图标有四种样式：图标、CPU 百分比、CPU 加内存、CPU 小图。点开是 CPU、内存、网络、磁盘小磁贴、风扇和占用最高的进程，以及「打开 Runvitra」「设置」「退出」。 |
 
 <details>
@@ -213,3 +214,9 @@ Tests/                  核心单元测试和 macOS 集成测试
 assets/logo             图标源文件（SVG），由 scripts/logo.py 渲染成 iconset
 docs/feature-parity.md  Windows 11 任务管理器与活动监视器功能对照
 ```
+
+## 许可证
+
+Runvitra 按 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）授权。你可以自由使用、研究、修改和再分发它；分发修改后的版本，或让他人通过网络使用修改后的版本时，须以同一许可证提供完整源代码。本程序不提供任何担保，详见许可证全文。
+
+Copyright © 2026 hjxwz123

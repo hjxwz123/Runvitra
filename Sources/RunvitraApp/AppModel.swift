@@ -123,6 +123,7 @@ final class AppModel: ObservableObject {
     var backgroundOpenWindow: ((String) -> Void)?
     @Published var signalRequest: SignalRequest?
     @Published var showRunTask = false
+    @Published var showLicense = false
     @Published var terminationRequest: TerminationRequest?
     @Published var toast: ToastMessage?
     @Published private(set) var windowVisible = false

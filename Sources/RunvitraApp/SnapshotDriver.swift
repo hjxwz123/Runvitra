@@ -170,6 +170,14 @@ final class SnapshotDriver {
         model.showRunTask = false
         await sleep(0.8)
 
+        // 许可证全文。
+        model.page = .repository
+        model.showLicense = true
+        await sleep(1.5)
+        shot(model.window?.attachedSheet ?? model.window, "license-sheet-dark")
+        model.showLicense = false
+        await sleep(0.8)
+
         await floatingWindows(model)
         await menuBarLabels(model)
         await settingsWindow(model)
@@ -882,6 +890,10 @@ final class SnapshotDriver {
         model.settings.appearance = .system
         await sleep(0.6)
         check("外观：恢复跟随系统", NSApp.appearance == nil)
+        let license = BundledLicense.text ?? ""
+        check("许可证：随应用附带 AGPL-3.0 全文", license.contains("GNU AFFERO GENERAL PUBLIC LICENSE") && license.contains("Version 3, 19 November 2007"),
+              "\(license.split(separator: "\n", omittingEmptySubsequences: false).count) 行")
+        check("许可证：Info.plist 版权声明", (Bundle.main.object(forInfoDictionaryKey: "NSHumanReadableCopyright") as? String)?.contains("AGPL") == true)
         let original = model.settings.accent
         model.settings.accent = .green
         await sleep(0.4)

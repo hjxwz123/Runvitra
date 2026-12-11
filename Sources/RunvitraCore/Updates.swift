@@ -9,7 +9,11 @@ public enum RunvitraRepository {
     public static let releasesURL = URL(string: "https://github.com/\(owner)/\(name)/releases")!
     public static let actionsURL = URL(string: "https://github.com/\(owner)/\(name)/actions")!
     public static let parityURL = URL(string: "https://github.com/\(owner)/\(name)/blob/main/docs/feature-parity.md")!
-    public static let cloneCommand = "git clone https://github.com/\(owner)/\(name).git"
+    public static let licenseURL = URL(string: "https://github.com/\(owner)/\(name)/blob/main/LICENSE")!
+    /// 许可证（SPDX 标识与全称）。完整文本随应用附带：Contents/Resources/LICENSE.txt。
+    public static let licenseID = "AGPL-3.0"
+    public static let licenseName = "GNU Affero General Public License v3.0"
+    public static let copyright = "Copyright © 2026 \(owner)"
     /// GitHub REST API：最新的正式发布版本（不含草稿和预发布）。
     public static let latestReleaseAPI = URL(string: "https://api.github.com/repos/\(owner)/\(name)/releases/latest")!
 }

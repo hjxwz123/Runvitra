@@ -45,6 +45,9 @@ sed -e "s/__VERSION__/$VERSION/g" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 
+# 许可证全文（关于页和仓库页「阅读许可证」显示这份文件）。
+cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
+
 # SwiftPM 生成的资源包（目前没有，保留以防以后添加资源）。
 for bundle in "$BIN_DIR"/*.bundle; do
   [[ -e "$bundle" ]] && cp -R "$bundle" "$APP/Contents/Resources/"

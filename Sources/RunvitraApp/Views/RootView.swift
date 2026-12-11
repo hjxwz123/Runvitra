@@ -29,6 +29,9 @@ struct RootView: View {
             RunTaskSheet()
                 .environmentObject(model)
         }
+        .sheet(isPresented: $model.showLicense) {
+            LicenseSheet()
+        }
         .confirmationDialog(
             model.signalRequest?.title ?? "",
             isPresented: signalPresented,

@@ -12,6 +12,7 @@
 ![SwiftUI](https://img.shields.io/badge/SwiftUI-Canvas-0A84FF)
 ![Universal](https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-5E5CE6)
 ![No resident root](https://img.shields.io/badge/resident%20root%20helper-none-34C759)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-A42E2B)](LICENSE)
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -47,7 +48,7 @@
 | **Users** | Logged-in users next to accounts that only own background processes, with resources totalled per user. |
 | **Services** | launchd services and their state, per user and system-wide. Read-only. |
 | **Settings** | Inside the main window (<kbd>⌘,</kbd>). Appearance (system / light / dark, nine accent colours), launch at login and what the close button does, update speed, menu bar and Dock icons, app history, alerts, privacy and updates. |
-| **Repository & About** | Links to the GitHub repository, issues, releases, CI and the parity document, plus the commands to build from source; the version, *Check for Updates*, and this Mac's system, processor and memory. |
+| **Repository & About** | A repository banner with links to the source, releases, issues, CI and the parity document, plus licence and version cards; the About page has the version, *Check for Updates*, this Mac's system, processor and memory, and the copyright and licence notice. |
 | **Menu bar** | A tray icon with four styles (icon, CPU %, CPU + memory, CPU graph). The panel shows CPU, memory, network and disk tiles, fans and the top processes, with *Open Runvitra*, *Settings* and *Quit*. |
 
 <details>
@@ -217,3 +218,9 @@ Tests/                     core unit tests and macOS integration tests
 assets/logo                icon sources (SVG), rendered into an iconset by scripts/logo.py
 docs/feature-parity.md     feature-by-feature comparison with Task Manager and Activity Monitor
 ```
+
+## License
+
+Runvitra is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You are free to use, study, modify and redistribute it; if you distribute a modified version, or let others use a modified version over a network, you must make its complete source code available under the same licence. Runvitra comes with no warranty; see the licence for details.
+
+Copyright © 2026 hjxwz123
