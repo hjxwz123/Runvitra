@@ -88,10 +88,15 @@ struct LensSummary: View {
         ])
         if let b = s.battery.value {
             SummaryColumn(rows: [
-                (L("剩余电量"), Format.percent(b.chargePercent, digits: 0), nil),
+                (L("剩余电量"), Format.percent(b.chargePercent, digits: 0), BatteryGlyph.color(for: b)),
                 (b.isCharging ? L("充满所需") : L("剩余时间"), Format.measured(b.timeRemaining) { Format.duration($0) }, nil),
-                (L("电源"), b.powerSource.title + L("，") + b.stateTitle, nil),
+                (L("状态"), b.stateTitle, nil),
+                (L("电池功率"), b.power.map { Format.signedWatts($0) } ?? L("未报告"), nil),
+            ])
+            SummaryColumn(rows: [
                 (L("电池状况"), b.health ?? L("未报告"), nil),
+                (L("循环次数"), b.cycleCount.map(String.init) ?? L("未报告"), nil),
+                (L("电池温度"), b.temperature.map { Format.fixed($0, 1) + " °C" } ?? L("未报告"), nil),
             ])
         } else {
             SummaryColumn(rows: [(L("电池"), s.battery.status == .unsupported ? L("无") : s.battery.status.shortLabel, nil)])

@@ -114,6 +114,30 @@ int rv_smc_read(uint32_t connection, const char *key, char type[5], uint32_t *si
     return 0;
 }
 
+int rv_smc_key_info(uint32_t connection, const char *key, char type[5], uint32_t *size) {
+    SMCKeyInfo info;
+    int r = key_info(connection, key, &info);
+    if (r != 0) return r;
+    unfourcc(info.dataType, type);
+    *size = info.dataSize;
+    return 0;
+}
+
+int rv_smc_read_sized(uint32_t connection, const char *key, uint32_t size, uint8_t bytes[32]) {
+    if (size > 32) return -2;
+    SMCKeyData in, out;
+    memset(&in, 0, sizeof in);
+    memset(&out, 0, sizeof out);
+    in.key = fourcc(key);
+    in.keyInfo.dataSize = size;
+    in.data8 = kSMCReadBytes;
+    kern_return_t kr = call(connection, &in, &out);
+    if (kr != KERN_SUCCESS) return (int)kr;
+    if (out.result != 0) return 0x100 | (unsigned char)out.result;
+    memcpy(bytes, out.bytes, 32);
+    return 0;
+}
+
 int rv_smc_write(uint32_t connection, const char *key, const uint8_t *bytes, uint32_t size) {
     SMCKeyInfo info;
     int r = key_info(connection, key, &info);
@@ -162,6 +186,8 @@ int rv_smc_open(uint32_t *connection) { (void)connection; return -1; }
 void rv_smc_close(uint32_t connection) { (void)connection; }
 int rv_smc_read(uint32_t c, const char *k, char t[5], uint32_t *s, uint8_t b[32]) { (void)c; (void)k; (void)t; (void)s; (void)b; return -1; }
 int rv_smc_write(uint32_t c, const char *k, const uint8_t *b, uint32_t s) { (void)c; (void)k; (void)b; (void)s; return -1; }
+int rv_smc_key_info(uint32_t c, const char *k, char t[5], uint32_t *s) { (void)c; (void)k; (void)t; (void)s; return -1; }
+int rv_smc_read_sized(uint32_t c, const char *k, uint32_t s, uint8_t b[32]) { (void)c; (void)k; (void)s; (void)b; return -1; }
 int rv_smc_key_count(uint32_t c, uint32_t *n) { (void)c; (void)n; return -1; }
 int rv_smc_key_at(uint32_t c, uint32_t i, char k[5]) { (void)c; (void)i; (void)k; return -1; }
 

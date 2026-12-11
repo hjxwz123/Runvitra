@@ -22,13 +22,28 @@ final class ThermalStore: ObservableObject {
         return s.hasFans || s.temperature != nil
     }
 
+    private var interval: TimeInterval?
+    private var unavailable = false
+
     func start(interval: TimeInterval = 2) {
-        timer?.invalidate()
         refreshHelperState()
-        refresh()
-        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+        setInterval(interval)
+    }
+
+    /// 读取间隔：只在界面上有地方显示风扇或温度时读（性能页勤一些），nil 表示停止。
+    /// SMC 读取要经过系统管理控制器，读得越勤越费电。
+    func setInterval(_ newValue: TimeInterval?) {
+        guard newValue != interval else { return }
+        let wasStopped = interval == nil
+        interval = newValue
+        timer?.invalidate()
+        timer = nil
+        guard let newValue, !unavailable else { return }
+        if wasStopped || newValue < 5 { refresh() }
+        let t = Timer(timeInterval: newValue, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+        t.tolerance = newValue * 0.2
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -43,7 +58,7 @@ final class ThermalStore: ObservableObject {
     private func ingest(_ s: ThermalSnapshot) {
         snapshot = s
         // 没有 SMC（虚拟机）：不再定时读取。
-        if !s.available { timer?.invalidate(); timer = nil; return }
+        if !s.available { unavailable = true; timer?.invalidate(); timer = nil; return }
         for fan in s.fans {
             fanHistory[fan.index, default: TimeSeries(capacity: PerformanceStore.capacity)].append(fan.currentRPM)
         }

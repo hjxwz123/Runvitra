@@ -47,13 +47,26 @@ public final class TopMonitor: @unchecked Sendable {
     private var failures = 0
     private var disabled = false
     private var running = false
-    private var lastStart = Date.distantPast
+    private var lastStart = -TimeInterval.infinity
+    private var cpuTracker = TopCPUTracker()
 
-    /// 两次运行之间至少间隔的秒数（每次运行本身约 1.1 秒）。
-    public var minimumInterval: TimeInterval = 2
+    /// 两次运行之间至少间隔的秒数。
+    public var minimumInterval: TimeInterval = 6
+    /// 是否需要能耗分数：需要时 top 采样两次（约 1 秒），否则只采样一次，工作量减半。
+    public var wantsPower = false
 
     public init() {
         if !FileManager.default.isExecutableFile(atPath: TopParser.executable) { disabled = true }
+    }
+
+    public func configure(interval: TimeInterval, wantsPower: Bool) {
+        lock.lock()
+        minimumInterval = interval
+        let switchedToPower = wantsPower && !self.wantsPower
+        self.wantsPower = wantsPower
+        // 刚打开能耗视图：尽快补上能耗分数，不等满一个周期。
+        if switchedToPower { lastStart = -.infinity }
+        lock.unlock()
     }
 
     /// 返回最近一次结果，并在需要时在后台触发下一次采集。
@@ -61,26 +74,29 @@ public final class TopMonitor: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if disabled { return Snapshot(stats: nil, status: .unsupported) }
-        if !running, Date().timeIntervalSince(lastStart) >= minimumInterval {
+        let now = ProcessInfo.processInfo.systemUptime
+        if !running, now - lastStart >= minimumInterval {
             running = true
-            lastStart = Date()
-            queue.async { [weak self] in self?.runOnce() }
+            lastStart = now
+            let samples = wantsPower ? 2 : 1
+            queue.async { [weak self] in self?.runOnce(samples: samples) }
         }
         guard let latest else { return Snapshot(stats: nil, status: .pending) }
         return Snapshot(stats: latest, status: .measured)
     }
 
-    private func runOnce() {
+    private func runOnce(samples: Int) {
         lock.lock()
         let keys = self.keys
         lock.unlock()
-        let output = ToolRunner.output(executable: TopParser.executable, arguments: TopParser.arguments(keys: keys), timeout: 6)
-        let parsed = output.flatMap(TopParser.parse)
+        let output = ToolRunner.output(executable: TopParser.executable, arguments: TopParser.arguments(keys: keys, samples: samples), timeout: 6)
+        var parsed = output.flatMap(TopParser.parse)
         lock.lock()
         defer {
             running = false
             lock.unlock()
         }
+        if parsed != nil { cpuTracker.fill(&parsed!, at: ProcessInfo.processInfo.systemUptime) }
         guard let parsed, !parsed.isEmpty else {
             failures += 1
             if keys == TopParser.statsKeys {

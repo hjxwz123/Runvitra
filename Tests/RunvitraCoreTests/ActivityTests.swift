@@ -39,6 +39,37 @@ final class ActivityMetricsTests: XCTestCase {
         XCTAssertEqual(second.activity.processGroupID, 10)
     }
 
+    /// nettop 每几秒才读一次：同一份读数沿用速率，新读数按真实间隔计算，不会出现 0 和双倍交替。
+    func testNetworkRateHeldBetweenReadings() throws {
+        var engine = ProcessMetricsEngine()
+        var a = Fixtures.raw(pid: 11)
+        a.extras.networkBytesIn = .value(0)
+        a.extras.networkBytesOut = .value(0)
+        a.extras.networkSampleTime = 0
+        _ = engine.ingest([a], timestamp: 0) { _ in "u" }
+
+        var b = a
+        b.extras.networkBytesIn = .value(4000)       // nettop 在 t=4 读到 4000 字节
+        b.extras.networkSampleTime = 4
+        let fresh = try XCTUnwrap(engine.ingest([b], timestamp: 4) { _ in "u" }.first)
+        XCTAssertEqual(try XCTUnwrap(fresh.activity.networkReceiveRate.value), 1000, accuracy: 0.001)
+        XCTAssertEqual(fresh.networkDelta, 4000)
+
+        // t=5、t=6：还是 t=4 的读数，沿用 1000 B/s，不重复计入累计量。
+        for t in [5.0, 6.0] {
+            let held = try XCTUnwrap(engine.ingest([b], timestamp: t) { _ in "u" }.first)
+            XCTAssertEqual(try XCTUnwrap(held.activity.networkReceiveRate.value), 1000, accuracy: 0.001)
+            XCTAssertNil(held.networkDelta)
+        }
+
+        var c = b
+        c.extras.networkBytesIn = .value(10_000)     // t=8 读到 10000：6000 字节 / 4 秒
+        c.extras.networkSampleTime = 8
+        let next = try XCTUnwrap(engine.ingest([c], timestamp: 8) { _ in "u" }.first)
+        XCTAssertEqual(try XCTUnwrap(next.activity.networkReceiveRate.value), 1500, accuracy: 0.001)
+        XCTAssertEqual(next.networkDelta, 6000)
+    }
+
     func testUnsupportedExtrasStayUnsupported() throws {
         var engine = ProcessMetricsEngine()
         let raw = Fixtures.raw(pid: 3)
@@ -229,6 +260,53 @@ final class BatteryAndSignalTests: XCTestCase {
 
         XCTAssertNil(BatteryStatus.from(description: ["Type": "UPS"]))
         XCTAssertNil(BatteryStatus.from(description: ["Type": "InternalBattery", "Is Present": false]))
+    }
+
+    func testChargeStateUsesBatteryCurrent() throws {
+        let ac: [String: Any] = [
+            "Type": "InternalBattery", "Current Capacity": 64, "Max Capacity": 100, "Is Charging": false,
+            "Power Source State": "AC Power", "Time to Full Charge": 52,
+        ]
+        // Is Charging 还是 false，但电池控制器报告有 1.5 A 充入：正在充电。
+        let charging = try XCTUnwrap(BatteryStatus.from(description: ac, smartBattery: ["InstantAmperage": 1500, "Voltage": 12_600]))
+        XCTAssertEqual(charging.chargeState, .charging)
+        XCTAssertEqual(charging.stateTitle, "正在充电")
+        XCTAssertEqual(charging.timeRemaining.value, 52 * 60)
+        XCTAssertEqual(try XCTUnwrap(charging.power), 18.9, accuracy: 0.001)
+
+        // 接着电源、没有电流（例如充电上限）：未充电，不显示剩余时间。
+        let held = try XCTUnwrap(BatteryStatus.from(description: ac, smartBattery: ["InstantAmperage": 0]))
+        XCTAssertEqual(held.chargeState, .notCharging)
+        XCTAssertEqual(held.timeRemaining.status, .unavailable)
+
+        var full = ac
+        full["Is Charged"] = true
+        full["Current Capacity"] = 100
+        XCTAssertEqual(BatteryStatus.from(description: full)?.chargeState, .charged)
+
+        // IOPowerSources 还没反应过来，但电池控制器已经检测到电源：按接通电源处理。
+        var lagging = ac
+        lagging["Power Source State"] = "Battery Power"
+        let plugged = try XCTUnwrap(BatteryStatus.from(description: lagging, smartBattery: ["ExternalConnected": true, "Amperage": 900]))
+        XCTAssertEqual(plugged.powerSource, .ac)
+        XCTAssertEqual(plugged.chargeState, .charging)
+
+        // 有符号电流以无符号 64 位整数出现。
+        XCTAssertEqual(BatteryStatus.signedInteger(NSNumber(value: UInt64(18_446_744_073_709_551_116))), -500)
+        XCTAssertEqual(BatteryStatus.signedInteger(NSNumber(value: -320)), -320)
+        let discharging = try XCTUnwrap(BatteryStatus.from(description: lagging, smartBattery: ["Amperage": NSNumber(value: UInt64(18_446_744_073_709_551_116))]))
+        XCTAssertEqual(discharging.chargeState, .discharging)
+        XCTAssertEqual(discharging.amperage, -500)
+    }
+
+    func testBatteryLevel() {
+        func level(_ p: Double) -> BatteryStatus.Level {
+            BatteryStatus(name: "b", chargePercent: p, powerSource: .battery, chargeState: .discharging, timeRemaining: .pending, health: nil).level
+        }
+        XCTAssertEqual(level(5), .critical)
+        XCTAssertEqual(level(15), .low)
+        XCTAssertEqual(level(35), .medium)
+        XCTAssertEqual(level(80), .high)
     }
 
     func testSignals() {

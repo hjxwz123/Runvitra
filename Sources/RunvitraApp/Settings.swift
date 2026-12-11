@@ -333,7 +333,8 @@ final class AppSettings: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        updateSpeed = UpdateSpeed(rawValue: defaults.string(forKey: SettingsKeys.updateSpeed) ?? "") ?? .normal
+        // 默认每 2 秒：数据足够及时，耗电只有每 1 秒的一半左右（活动监视器默认每 5 秒）。
+        updateSpeed = UpdateSpeed(rawValue: defaults.string(forKey: SettingsKeys.updateSpeed) ?? "") ?? .often
         cpuMode = CPUPercentMode(rawValue: defaults.string(forKey: SettingsKeys.cpuMode) ?? "") ?? .totalCapacity
         heatColoring = defaults.object(forKey: SettingsKeys.heatColoring) as? Bool ?? true
         alwaysOnTop = defaults.bool(forKey: SettingsKeys.alwaysOnTop)

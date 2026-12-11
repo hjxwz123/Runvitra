@@ -47,9 +47,11 @@ public enum TopParser {
     /// 旧系统不认识 purg 时退回这一组。
     public static let fallbackStatsKeys = ["pid", "cpu", "time", "mem", "cmprs", "ports", "threads", "power"]
 
-    /// 日志模式采样两次、间隔 1 秒：第二次采样的 %CPU 是这 1 秒内的实测值。
-    public static func arguments(keys: [String] = statsKeys) -> [String] {
-        ["-l", "2", "-s", "1", "-stats", keys.joined(separator: ",")]
+    /// 日志模式。采样两次、间隔 1 秒时，第二次采样的 %CPU 和 POWER 是这 1 秒内的实测值；
+    /// 只采样一次时 top 的工作量减半，%CPU 由 `TopCPUTracker` 用两次运行之间 TIME 列的差值计算，没有 POWER。
+    public static func arguments(keys: [String] = statsKeys, samples: Int = 2) -> [String] {
+        samples >= 2 ? ["-l", "2", "-s", "1", "-stats", keys.joined(separator: ",")]
+            : ["-l", "1", "-stats", keys.joined(separator: ",")]
     }
 
     /// 解析 top 日志模式的输出，返回最后一次采样的表格。只有一次采样时 %CPU 不可信，置为 nil。
@@ -90,7 +92,11 @@ public enum TopParser {
         tables.append(current)
         guard var last = tables.last else { return nil }
         if tables.count < 2 {
-            for key in last.keys { last[key]?.cpuPercent = nil }
+            // 只有一次采样时 %CPU 和 POWER 没有时间区间可言，top 填的是 0，不可信。
+            for key in last.keys {
+                last[key]?.cpuPercent = nil
+                last[key]?.power = nil
+            }
         }
         return last
     }
@@ -238,6 +244,28 @@ public struct PrivilegedCommand: Sendable, Equatable {
 
 // MARK: - 把 top 的数据合并进进程记录
 
+/// top 只采样一次（`-l 1`）时没有 %CPU：用两次运行之间 TIME 列（累计 CPU 时间）的差值计算。
+/// PID 被复用、TIME 变小时不计算。
+public struct TopCPUTracker: Sendable {
+    private var previous: [Int32: Double] = [:]
+    private var previousTime: TimeInterval?
+
+    public init() {}
+
+    public mutating func fill(_ stats: inout [Int32: TopProcessStats], at time: TimeInterval) {
+        defer {
+            previous = stats.compactMapValues(\.cpuTimeSeconds)
+            previousTime = time
+        }
+        guard let previousTime, time - previousTime >= 0.5 else { return }
+        let elapsed = time - previousTime
+        for (pid, s) in stats where s.cpuPercent == nil {
+            guard let now = s.cpuTimeSeconds, let before = previous[pid], now >= before else { continue }
+            stats[pid]?.cpuPercent = (now - before) / elapsed * 100
+        }
+    }
+}
+
 public enum TopMerge {
     /// - Parameters:
     ///   - stats: 最近一次 top 采样；nil 表示还没有数据或 top 不可用（见 `status`）。
@@ -265,7 +293,8 @@ public enum TopMerge {
             }
             records[i].activity.compressedMemory = t.compressedBytes.map { .value($0) } ?? .unavailable
             records[i].activity.machPorts = t.ports.map { .value($0) } ?? .unavailable
-            records[i].activity.powerScore = t.power.map { .value($0) } ?? .unavailable
+            // 能耗分数只在 top 采样两次时有（打开能耗视图时）；其余时候等下一次两次采样。
+            records[i].activity.powerScore = t.power.map { .value($0) } ?? .pending
             records[i].activity.purgeableMemory = t.purgeableBytes.map { .value($0) } ?? .unsupported
 
             if records[i].cpuCorePercent.status == .denied, let v = t.cpuPercent {

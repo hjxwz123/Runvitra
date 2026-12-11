@@ -21,6 +21,13 @@ int rv_smc_read(uint32_t connection, const char *key, char type[5], uint32_t *si
 /// 写一个键。字节数必须与键的大小一致。成功返回 0。
 int rv_smc_write(uint32_t connection, const char *key, const uint8_t *bytes, uint32_t size);
 
+/// Looks up a key's type and size (one call into AppleSMC). Callers cache the result
+/// and then read with rv_smc_read_sized, which needs only one call per read.
+int rv_smc_key_info(uint32_t connection, const char *key, char type[5], uint32_t *size);
+
+/// Reads a key whose size is already known from rv_smc_key_info.
+int rv_smc_read_sized(uint32_t connection, const char *key, uint32_t size, uint8_t bytes[32]);
+
 /// 键的总数（`#KEY`）。
 int rv_smc_key_count(uint32_t connection, uint32_t *count);
 

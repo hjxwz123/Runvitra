@@ -68,6 +68,7 @@ final class SnapshotDriver {
         check("语言：切换后 Runvitra 自己的菜单项随之切换", settingsMenuTitle() == "设置…", settingsMenuTitle() ?? "没有 ⌘, 菜单项")
 
         await featureTests(model)
+        batteryGlyphPreview()
         writeReports(model)
 
         let passes: [(AppLanguage, NSAppearance.Name)] = [(.zhHans, .aqua), (.zhHans, .darkAqua), (.en, .aqua), (.en, .darkAqua)]
@@ -395,6 +396,15 @@ final class SnapshotDriver {
         model.page = .processes
         await sleep(3)
         await measureCPU(model, "进程页")
+        // 与优化前的基线（每 1 秒）同条件对比。
+        let speed = model.settings.updateSpeed
+        model.settings.updateSpeed = .normal
+        await sleep(3)
+        await measureCPU(model, "进程页 · 每 1 秒")
+        model.settings.updateSpeed = speed
+        model.processLens = .network
+        await sleep(3)
+        await measureCPU(model, "进程页 · 网络透镜")
         model.processLens = .memory
         await sleep(3)
         await measureCPU(model, "进程页 · 内存透镜")
@@ -639,8 +649,10 @@ final class SnapshotDriver {
     /// top：被压缩内存、Mach 端口数对所有进程可读；其他用户（root）的进程 CPU / 内存由 top 补上，
     /// 其余读不到的项仍是「无权限」而不是 0。
     private func topTests(_ model: AppModel) async {
-        await waitUntil(12) {
+        // top 每几秒运行一次、只采样一次时，root 进程的 CPU 要等第二次运行（用 TIME 的差值计算）。
+        await waitUntil(20) {
             (model.store.result?.processes ?? []).contains { $0.uid == 0 && $0.topFilledFields.contains(.memory) }
+                && (model.store.result?.processes ?? []).contains { $0.uid == 0 && $0.topFilledFields.contains(.cpu) }
         }
         let records = model.store.result?.processes ?? []
         let compressed = records.filter { $0.activity.compressedMemory.value != nil }.count
@@ -1148,6 +1160,41 @@ final class SnapshotDriver {
 
     private func sleep(_ seconds: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// 电池图标的各种状态。CI 虚拟机没有电池，用模拟数据渲染一张对照图，检查电量填充、颜色和充电标记。
+    private func batteryGlyphPreview() {
+        func status(_ percent: Double, _ state: BatteryStatus.ChargeState, lowPower: Bool = false) -> BatteryStatus {
+            BatteryStatus(name: "preview", chargePercent: percent, powerSource: state == .discharging ? .battery : .ac,
+                          chargeState: state, timeRemaining: .pending, health: nil, lowPowerMode: lowPower)
+        }
+        let samples = [status(5, .discharging), status(15, .discharging), status(35, .discharging), status(80, .discharging),
+                       status(60, .discharging, lowPower: true), status(45, .charging), status(80, .notCharging), status(100, .charged)]
+        for (scheme, suffix) in [(ColorScheme.light, "light"), (.dark, "dark")] {
+            let content = VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(samples.enumerated()), id: \.offset) { _, b in
+                    HStack(spacing: 10) {
+                        BatteryGlyph(battery: b, height: 10)
+                        BatteryGlyph(battery: b, height: 12)
+                        BatteryGlyph(battery: b, height: 16)
+                        Text(verbatim: "\(Format.percent(b.chargePercent, digits: 0)) · \(b.stateTitle)").font(.system(size: 12))
+                    }
+                }
+            }
+            .padding(16)
+            .background(scheme == .dark ? Color(white: 0.13) : Color.white)
+            .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: content)
+            renderer.scale = 2
+            let name = "battery-glyphs-\(suffix)"
+            guard let image = renderer.cgImage,
+                  let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+                  (try? data.write(to: directory.appendingPathComponent(name + ".png"))) != nil else {
+                shots.append("\(name).png: failed")
+                continue
+            }
+            shots.append("\(name).png: ok")
+        }
     }
 
     private func waitUntil(_ seconds: Double, _ condition: () -> Bool) async {

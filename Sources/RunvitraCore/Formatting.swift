@@ -94,6 +94,12 @@ public enum Format {
         return fixed(mw / 1000, 2) + " W"
     }
 
+    /// 带方向的功率（电池充放电）：「+18.9 W」「−7.2 W」。
+    public static func signedWatts(_ watts: Double) -> String {
+        let sign = watts > 0 ? "+" : (watts < 0 ? "−" : "")
+        return sign + fixed(abs(watts), 1) + " W"
+    }
+
     /// 能量：焦耳 → 「12.3 J」「4.56 kJ」「1.20 Wh」。
     public static func energy(joules: Double) -> String {
         let j = max(0, joules)

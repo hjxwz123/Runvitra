@@ -108,6 +108,13 @@ public struct ProcessMetricsEngine {
         var pktIn: UInt64?
         var pktOut: UInt64?
         var gpuTime: UInt64?
+        var netStamp: TimeInterval?
+        var gpuStamp: TimeInterval?
+        var netInRate: Measured<Double>?
+        var netOutRate: Measured<Double>?
+        var pktInRate: Measured<Double>?
+        var pktOutRate: Measured<Double>?
+        var gpuRate: Measured<Double>?
     }
 
     private var previous: [ProcessIdentity: Previous] = [:]
@@ -154,11 +161,21 @@ public struct ProcessMetricsEngine {
             let x = s.extras
             let (wakeRate, _) = Self.rate(current: x.idleWakeups, previous: prev?.idleWakeups, interval: interval)
             let (energyRate, energyDelta) = Self.rate(current: x.energyNanojoules, previous: prev?.energy, interval: interval)
-            let (netInRate, netInDelta) = Self.rate(current: x.networkBytesIn, previous: prev?.netIn, interval: interval)
-            let (netOutRate, netOutDelta) = Self.rate(current: x.networkBytesOut, previous: prev?.netOut, interval: interval)
-            let (pktInRate, _) = Self.rate(current: x.networkPacketsIn, previous: prev?.pktIn, interval: interval)
-            let (pktOutRate, _) = Self.rate(current: x.networkPacketsOut, previous: prev?.pktOut, interval: interval)
-            let (gpuRate, _) = Self.rate(current: x.gpuTimeNanos, previous: prev?.gpuTime, interval: interval)
+            // 网络和 GPU 的读数不是每轮都更新：同一份读数沿用上一次的速率，有新读数时按两次读数的真实间隔计算。
+            let netHeld = x.networkSampleTime != nil && x.networkSampleTime == prev?.netStamp
+            let netInterval = Self.sourceInterval(x.networkSampleTime, prev?.netStamp, fallback: interval)
+            let (netInRate, netInDelta) = netHeld ? (prev?.netInRate ?? .pending, nil)
+                : Self.rate(current: x.networkBytesIn, previous: prev?.netIn, interval: netInterval)
+            let (netOutRate, netOutDelta) = netHeld ? (prev?.netOutRate ?? .pending, nil)
+                : Self.rate(current: x.networkBytesOut, previous: prev?.netOut, interval: netInterval)
+            let pktInRate = netHeld ? (prev?.pktInRate ?? .pending)
+                : Self.rate(current: x.networkPacketsIn, previous: prev?.pktIn, interval: netInterval).0
+            let pktOutRate = netHeld ? (prev?.pktOutRate ?? .pending)
+                : Self.rate(current: x.networkPacketsOut, previous: prev?.pktOut, interval: netInterval).0
+            let gpuHeld = x.gpuSampleTime != nil && x.gpuSampleTime == prev?.gpuStamp
+            let gpuRate = gpuHeld ? (prev?.gpuRate ?? .pending)
+                : Self.rate(current: x.gpuTimeNanos, previous: prev?.gpuTime,
+                            interval: Self.sourceInterval(x.gpuSampleTime, prev?.gpuStamp, fallback: interval)).0
             var networkDelta: UInt64?
             if netInDelta != nil || netOutDelta != nil {
                 networkDelta = (netInDelta ?? 0) &+ (netOutDelta ?? 0)
@@ -210,7 +227,14 @@ public struct ProcessMetricsEngine {
                 netOut: x.networkBytesOut.value,
                 pktIn: x.networkPacketsIn.value,
                 pktOut: x.networkPacketsOut.value,
-                gpuTime: x.gpuTimeNanos.value
+                gpuTime: x.gpuTimeNanos.value,
+                netStamp: x.networkSampleTime,
+                gpuStamp: x.gpuSampleTime,
+                netInRate: netInRate,
+                netOutRate: netOutRate,
+                pktInRate: pktInRate,
+                pktOutRate: pktOutRate,
+                gpuRate: gpuRate
             )
 
             records.append(ProcessRecord(
@@ -247,6 +271,12 @@ public struct ProcessMetricsEngine {
     /// 清空历史，下一轮所有速率重新进入「等待采样」。
     public mutating func reset() {
         previous.removeAll()
+    }
+
+    /// 有读取时刻时用两次读取之间的间隔，否则用两轮采样之间的间隔。
+    static func sourceInterval(_ stamp: TimeInterval?, _ previous: TimeInterval?, fallback: TimeInterval) -> TimeInterval {
+        guard let stamp, let previous, stamp > previous else { return fallback }
+        return stamp - previous
     }
 
     static func rate(current: Measured<UInt64>, previous: UInt64?, interval: TimeInterval) -> (Measured<Double>, UInt64?) {

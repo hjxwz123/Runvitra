@@ -671,7 +671,8 @@ struct LensBar: View {
             ForEach(ProcessLens.allCases) { lens in
                 let info = summary(lens)
                 LiveTile(title: lens.title, symbol: lens.symbol, color: lens.color, value: info.value,
-                         values: info.values, yMax: info.yMax, selected: model.processLens == lens) {
+                         values: info.values, yMax: info.yMax, selected: model.processLens == lens,
+                         battery: lens == .energy ? performance.system.battery.value : nil) {
                     model.processLens = lens
                 }
             }
@@ -716,6 +717,8 @@ struct LiveTile: View {
     var yMax: Double? = nil
     let selected: Bool
     var large = false
+    /// 能耗磁贴：数值旁显示电池图标。
+    var battery: BatteryStatus? = nil
     let action: () -> Void
 
     @State private var hovering = false
@@ -733,10 +736,15 @@ struct LiveTile: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                Text(value)
-                    .font(.system(size: large ? 16 : 13.5, weight: .semibold).monospacedDigit())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                HStack(spacing: 6) {
+                    Text(value)
+                        .font(.system(size: large ? 16 : 13.5, weight: .semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    if let battery {
+                        BatteryGlyph(battery: battery, height: large ? 12 : 10)
+                    }
+                }
                 if let detail {
                     Text(detail)
                         .font(.system(size: 10.5))

@@ -222,7 +222,12 @@ final class PerformanceStore: ObservableObject {
     }
 
     /// 由进程列表得到的合计（线程、CPU 功耗）。只包含能读取的进程，读不到的单独计数。
-    func appendProcessTotals(_ records: [ProcessRecord]) {
+    /// records 为 nil：这一轮没有采逐进程数据（后台），曲线记一个空点，保持和整机曲线对齐。
+    func appendProcessTotals(_ records: [ProcessRecord]?) {
+        guard let records else {
+            processPower.append(nil)
+            return
+        }
         threadTotal = MeasuredSum.sum(records.map(\.threadCount))
         let power = MeasuredSum.sum(records.map(\.activity.cpuPowerMilliwatts))
         powerTotal = power
@@ -322,14 +327,15 @@ final class HistoryController: ObservableObject {
         if next != state { state = next }
     }
 
-    func ingest(sections: [ProcessSection], apps: [AppDescriptor], interval: TimeInterval, date: Date, expectedInterval: TimeInterval, retentionDays: Int) {
+    /// - Parameter usageSampled: 这一轮是否采了逐进程数据；没有时只记「最近的应用」，不把这段时间算作已采集。
+    func ingest(sections: [ProcessSection], apps: [AppDescriptor], interval: TimeInterval, date: Date, expectedInterval: TimeInterval, retentionDays: Int, usageSampled: Bool = true) {
         // 「过去 12 小时内的应用」只记应用名称和起止时间：在后台运行（窗口关闭）时也记，
         // 用户暂停或在设置里关闭历史记录时不记。第一轮采样（interval 为 0）也记。
         if state != .pausedByUser && state != .disabledInSettings {
             database.observeApps(apps, at: date, interval: max(interval, expectedInterval))
             dirty = true
         }
-        guard state == .recording else { return }
+        guard state == .recording, usageSampled else { return }
         guard interval > 0 else { return }
         // 系统睡眠等导致的长间隔：不把这段时间算作已采集。
         guard interval <= max(10, expectedInterval * 3) else { return }

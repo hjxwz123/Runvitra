@@ -46,6 +46,10 @@ public struct RawProcessExtras: Sendable {
     public var sandboxed: Measured<Bool>
     /// 正在监听的端口和已建立的 TCP 连接数（libproc，只能读自己的进程）。
     public var ports: Measured<ProcessPorts>
+    /// 网络计数（nettop）和 GPU 时间实际读取的时刻（单调时钟秒）。这些来源不是每轮都读：
+    /// 速率按两次读取之间的真实间隔计算，没有新读数的轮次沿用上一次的速率。nil 表示每轮都读。
+    public var networkSampleTime: TimeInterval?
+    public var gpuSampleTime: TimeInterval?
 
     public init(
         processGroupID: Int32? = nil,
@@ -654,61 +658,157 @@ public struct BatteryStatus: Sendable, Equatable {
         }
     }
 
+    /// 充电状态。不只看 IOPowerSources 的 Is Charging：它在「优化电池充电」「充电上限」暂停充电、
+    /// 或系统还在判断时会是 false。电池控制器报告的电流（正数为充入）是更直接的依据。
+    public enum ChargeState: String, Sendable, Equatable {
+        /// 接着电源、电流正在充入。
+        case charging
+        /// 接着电源、已经充满。
+        case charged
+        /// 接着电源但没有充电（优化电池充电、充电上限，或电源功率不足）。
+        case notCharging
+        /// 使用电池。
+        case discharging
+    }
+
+    /// 电量等级，决定电池图标的颜色。
+    public enum Level: Sendable, Equatable {
+        case critical, low, medium, high
+    }
+
     public var name: String
     public var chargePercent: Double
-    public var isCharging: Bool
-    public var isCharged: Bool
     public var powerSource: PowerSource
+    public var chargeState: ChargeState
     /// 剩余使用时间（使用电池时）或充满所需时间（充电时）；系统正在估算时为 `.pending`。
     public var timeRemaining: Measured<TimeInterval>
     public var health: String?
+    /// 电池电流（毫安，正数为充入、负数为放出），来自电池控制器；读不到时为 nil。
+    public var amperage: Int?
+    /// 电池电压（伏）。
+    public var voltage: Double?
+    public var cycleCount: Int?
+    /// 电池温度（°C）。
+    public var temperature: Double?
+    /// 低电量模式。
+    public var lowPowerMode: Bool
 
-    public init(name: String, chargePercent: Double, isCharging: Bool, isCharged: Bool, powerSource: PowerSource, timeRemaining: Measured<TimeInterval>, health: String?) {
+    public init(name: String, chargePercent: Double, powerSource: PowerSource, chargeState: ChargeState,
+                timeRemaining: Measured<TimeInterval>, health: String?, amperage: Int? = nil, voltage: Double? = nil,
+                cycleCount: Int? = nil, temperature: Double? = nil, lowPowerMode: Bool = false) {
         self.name = name
         self.chargePercent = chargePercent
-        self.isCharging = isCharging
-        self.isCharged = isCharged
         self.powerSource = powerSource
+        self.chargeState = chargeState
         self.timeRemaining = timeRemaining
         self.health = health
+        self.amperage = amperage
+        self.voltage = voltage
+        self.cycleCount = cycleCount
+        self.temperature = temperature
+        self.lowPowerMode = lowPowerMode
     }
 
-    /// 由 IOPowerSources 的描述字典构造（键名见 IOPSKeys.h，公开头文件）。
-    public static func from(description d: [String: Any]) -> BatteryStatus? {
+    public var isCharging: Bool { chargeState == .charging }
+    public var isCharged: Bool { chargeState == .charged }
+    public var isOnExternalPower: Bool { chargeState != .discharging }
+
+    /// 电池功率（瓦，正数为充入）；电流或电压读不到时为 nil。
+    public var power: Double? {
+        guard let amperage, let voltage else { return nil }
+        return Double(amperage) / 1000 * voltage
+    }
+
+    public var level: Level {
+        switch chargePercent {
+        case ..<10: return .critical
+        case ..<20: return .low
+        case ..<50: return .medium
+        default: return .high
+        }
+    }
+
+    /// 电池控制器（AppleSmartBattery）里用到的键。
+    public static let smartBatteryKeys = ["ExternalConnected", "IsCharging", "FullyCharged", "InstantAmperage", "Amperage",
+                                          "Voltage", "CycleCount", "Temperature"]
+
+    /// 由 IOPowerSources 的描述字典（键名见 IOPSKeys.h，公开头文件）和电池控制器的属性构造。
+    public static func from(description d: [String: Any], smartBattery b: [String: Any]? = nil, lowPowerMode: Bool = false) -> BatteryStatus? {
         guard (d["Type"] as? String) == "InternalBattery" || d["Current Capacity"] != nil else { return nil }
         guard (d["Is Present"] as? Bool) ?? true else { return nil }
         let current = (d["Current Capacity"] as? NSNumber)?.doubleValue ?? 0
         let max = (d["Max Capacity"] as? NSNumber)?.doubleValue ?? 100
-        let percent = max > 0 ? current / max * 100 : 0
+        let percent = Swift.min(100, Swift.max(0, max > 0 ? current / max * 100 : 0))
         let state = d["Power Source State"] as? String
-        let source: PowerSource = state == "AC Power" ? .ac : (state == "Battery Power" ? .battery : .unknown)
-        let charging = (d["Is Charging"] as? Bool) ?? false
-        let charged = (d["Is Charged"] as? Bool) ?? false
-        let minutesKey = charging ? "Time to Full Charge" : "Time to Empty"
+        var source: PowerSource = state == "AC Power" ? .ac : (state == "Battery Power" ? .battery : .unknown)
+        let external = (b?["ExternalConnected"] as? Bool) ?? false
+        if source != .ac && external { source = .ac }
+        let amperage = signedInteger(b?["InstantAmperage"]) ?? signedInteger(b?["Amperage"])
+        let charging = ((d["Is Charging"] as? Bool) ?? false) || ((b?["IsCharging"] as? Bool) ?? false)
+        let charged = ((d["Is Charged"] as? Bool) ?? false) || ((b?["FullyCharged"] as? Bool) ?? false)
+
+        let chargeState: ChargeState
+        if source != .ac {
+            chargeState = .discharging
+        } else if charging || (amperage ?? 0) > 20 {
+            // 系统说在充电，或者确实有电流在充入（Is Charging 偶尔滞后）。
+            chargeState = charged && (amperage ?? 0) <= 20 ? .charged : .charging
+        } else if charged || percent >= 100 {
+            chargeState = .charged
+        } else {
+            chargeState = .notCharging
+        }
+
+        let minutesKey = chargeState == .charging ? "Time to Full Charge" : "Time to Empty"
         var remaining: Measured<TimeInterval> = .unavailable
         if let minutes = (d[minutesKey] as? NSNumber)?.intValue {
             if minutes < 0 {
                 remaining = .pending
-            } else if source == .ac && !charging {
+            } else if chargeState == .charged || chargeState == .notCharging {
                 remaining = .unavailable
             } else {
                 remaining = .value(TimeInterval(minutes * 60))
             }
         }
+        let millivolts = (b?["Voltage"] as? NSNumber)?.doubleValue
+        let centiKelvin = (b?["Temperature"] as? NSNumber)?.doubleValue
         return BatteryStatus(
             name: (d["Name"] as? String) ?? L("电池"),
-            chargePercent: Swift.min(100, Swift.max(0, percent)),
-            isCharging: charging,
-            isCharged: charged,
+            chargePercent: percent,
             powerSource: source,
+            chargeState: chargeState,
             timeRemaining: remaining,
-            health: d["BatteryHealth"] as? String
+            health: d["BatteryHealth"] as? String,
+            amperage: amperage,
+            voltage: millivolts.flatMap { $0 > 0 ? $0 / 1000 : nil },
+            cycleCount: (b?["CycleCount"] as? NSNumber)?.intValue,
+            // 电池控制器的温度单位是 0.01 °C（部分机型为 0.1 K），按合理范围换算。
+            temperature: centiKelvin.flatMap { v in
+                let c = v / 100
+                if c > 0 && c < 80 { return c }
+                let k = v / 10 - 273.15
+                return k > 0 && k < 80 ? k : nil
+            },
+            lowPowerMode: lowPowerMode
         )
     }
 
+    /// IORegistry 里的有符号电流有时以无符号 64 位整数的形式出现（例如 -500 变成 18446744073709551116）。
+    static func signedInteger(_ value: Any?) -> Int? {
+        guard let n = value as? NSNumber else { return nil }
+        let u = n.uint64Value
+        let s = Int64(bitPattern: u)
+        if abs(s) < 100_000 { return Int(s) }
+        let i = n.int64Value
+        return abs(i) < 100_000 ? Int(i) : nil
+    }
+
     public var stateTitle: String {
-        if isCharged { return L("已充满") }
-        if isCharging { return L("正在充电") }
-        return powerSource == .ac ? L("已接通电源，未充电") : L("正在使用电池")
+        switch chargeState {
+        case .charging: return L("正在充电")
+        case .charged: return L("已充满")
+        case .notCharging: return L("已接通电源，未充电")
+        case .discharging: return lowPowerMode ? L("正在使用电池（低电量模式）") : L("正在使用电池")
+        }
     }
 }

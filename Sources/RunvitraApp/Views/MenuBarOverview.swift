@@ -123,6 +123,8 @@ struct MenuBarOverview: View {
             if let page { model.page = page }
             model.showMainWindow()
         })
+        // 面板窗口的遮挡状态比 onAppear / onDisappear 可靠：据此判断面板是否开着。
+        .background(WindowAccessor { model.observeMenuPanel($0) })
     }
 }
 
@@ -175,10 +177,13 @@ private struct MenuBarContent: View {
                 .font(.system(size: 12))
             }
             if let battery = s.battery.value {
-                HStack(spacing: 6) {
-                    Image(systemName: "battery.75").foregroundStyle(.secondary)
+                HStack(spacing: 7) {
+                    BatteryGlyph(battery: battery, height: 11)
                     Text("\(Format.percent(battery.chargePercent, digits: 0)) · \(battery.stateTitle)").monospacedDigit()
                     Spacer()
+                    if let power = battery.power, abs(power) >= 0.1 {
+                        Text(Format.signedWatts(power)).monospacedDigit().foregroundStyle(.secondary)
+                    }
                 }
                 .font(.system(size: 12))
             }

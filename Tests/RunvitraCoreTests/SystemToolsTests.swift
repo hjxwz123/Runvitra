@@ -52,8 +52,29 @@ final class TopParserTests: XCTestCase {
         """
         let t = try XCTUnwrap(TopParser.parse(one))
         XCTAssertNil(t[42]?.cpuPercent)
+        XCTAssertNil(t[42]?.power, "a single sample has no POWER interval")
         XCTAssertEqual(t[42]?.memoryBytes, 1024 * 1024 * 1024)
         XCTAssertEqual(t[42]?.purgeableBytes, 16 * 1024)
+        XCTAssertEqual(TopParser.arguments(keys: ["pid"], samples: 1), ["-l", "1", "-stats", "pid"])
+    }
+
+    func testCPUFromTimeDeltaBetweenSingleSamples() {
+        var tracker = TopCPUTracker()
+        var first: [Int32: TopProcessStats] = [1: TopProcessStats(cpuTimeSeconds: 100), 2: TopProcessStats(cpuTimeSeconds: 50)]
+        tracker.fill(&first, at: 10)
+        XCTAssertNil(first[1]?.cpuPercent, "no previous run yet")
+
+        var second: [Int32: TopProcessStats] = [
+            1: TopProcessStats(cpuTimeSeconds: 103),   // 3 s of CPU in 6 s = 50%
+            2: TopProcessStats(cpuTimeSeconds: 1),     // PID reused (TIME went down): not computed
+            3: TopProcessStats(cpuTimeSeconds: 9),     // new process: no baseline
+            4: TopProcessStats(cpuPercent: 7, cpuTimeSeconds: 2),  // a two-sample run's own %CPU is kept
+        ]
+        tracker.fill(&second, at: 16)
+        XCTAssertEqual(second[1]?.cpuPercent ?? -1, 50, accuracy: 0.001)
+        XCTAssertNil(second[2]?.cpuPercent)
+        XCTAssertNil(second[3]?.cpuPercent)
+        XCTAssertEqual(second[4]?.cpuPercent, 7)
     }
 
     func testUnrecognisedOutput() {

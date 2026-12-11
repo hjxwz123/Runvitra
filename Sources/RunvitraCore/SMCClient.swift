@@ -5,6 +5,9 @@ import RunvitraSMC
 /// 不是线程安全的：同一个实例只在一个队列上使用。
 public final class SMCClient {
     private let connection: UInt32
+    /// 键的类型和大小（读一次后缓存，之后每次读取只需一次调用）；不存在的键也记下来，不反复查。
+    private var keyInfo: [String: (type: String, size: UInt32)] = [:]
+    private var missingKeys = Set<String>()
 
     /// 没有 AppleSMC（虚拟机、非 Apple 平台）时返回 nil。
     public init?() {
@@ -16,14 +19,24 @@ public final class SMCClient {
     deinit { rv_smc_close(connection) }
 
     public func read(_ key: String) -> (type: String, bytes: [UInt8])? {
-        guard key.utf8.count == 4 else { return nil }
-        var type = [CChar](repeating: 0, count: 5)
-        var size: UInt32 = 0
+        guard key.utf8.count == 4, !missingKeys.contains(key) else { return nil }
+        let info: (type: String, size: UInt32)
+        if let cached = keyInfo[key] {
+            info = cached
+        } else {
+            var type = [CChar](repeating: 0, count: 5)
+            var size: UInt32 = 0
+            guard key.withCString({ rv_smc_key_info(connection, $0, &type, &size) }) == 0 else {
+                missingKeys.insert(key)
+                return nil
+            }
+            info = (String(decoding: type.prefix(4).map { UInt8(bitPattern: $0) }, as: UTF8.self), size)
+            keyInfo[key] = info
+        }
+        guard info.size <= 32 else { return nil }
         var bytes = [UInt8](repeating: 0, count: 32)
-        let r = key.withCString { rv_smc_read(connection, $0, &type, &size, &bytes) }
-        guard r == 0 else { return nil }
-        let typeName = String(decoding: type.prefix(4).map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        return (typeName, Array(bytes.prefix(Int(min(size, 32)))))
+        guard key.withCString({ rv_smc_read_sized(connection, $0, info.size, &bytes) }) == 0 else { return nil }
+        return (info.type, Array(bytes.prefix(Int(info.size))))
     }
 
     /// 返回 0 表示成功。

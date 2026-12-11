@@ -129,6 +129,14 @@ final class AppModel: ObservableObject {
     @Published var terminationRequest: TerminationRequest?
     @Published var toast: ToastMessage?
     @Published private(set) var windowVisible = false
+    /// 菜单栏面板正在显示（它列出 CPU 占用最高的进程，后台也要采逐进程数据）。
+    @Published var menuPanelVisible = false
+    /// 主窗口确实在屏幕上（没有最小化、隐藏或被其他窗口完全挡住）。
+    @Published private(set) var mainWindowOnScreen = true
+    private var occlusionObserver: NSObjectProtocol?
+
+    /// 有人在看主窗口：按正在看的页面全速采样；否则按后台档位。
+    var uiActive: Bool { windowVisible && mainWindowOnScreen }
     @Published private(set) var sessions: [LoginSession] = []
     @Published private(set) var consoleUID: UInt32?
 
@@ -194,9 +202,23 @@ final class AppModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] enabled in if enabled { self?.alerts.requestAuthorization() } }
             .store(in: &cancellables)
+        // 采样档位跟着正在看的内容走（@Published 在赋值前发出，推迟到下一轮读新值）。
+        Publishers.MergeMany(
+            $page.map { _ in () }.eraseToAnyPublisher(),
+            $processLens.map { _ in () }.eraseToAnyPublisher(),
+            $windowVisible.map { _ in () }.eraseToAnyPublisher(),
+            $menuPanelVisible.map { _ in () }.eraseToAnyPublisher(),
+            settings.$historyInBackground.map { _ in () }.eraseToAnyPublisher(),
+            settings.$alerts.map { _ in () }.eraseToAnyPublisher(),
+            settings.$menuBarLabel.map { _ in () }.eraseToAnyPublisher(),
+            settings.$dockIconMode.map { _ in () }.eraseToAnyPublisher()
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] in self?.updateSamplingProfile() }
+        .store(in: &cancellables)
 
         refreshSessions()
-        thermal.start()
+        thermal.start(interval: 10)
         if snapshot == nil { updates.checkAutomaticallyIfDue(settings: settings) }
         snapshot?.start(model: self)
     }
@@ -215,14 +237,114 @@ final class AppModel: ObservableObject {
 
     // MARK: 采样
 
+    private var appliedInterval: TimeInterval?
+
     private func apply(speed: UpdateSpeed) {
+        updateSamplingProfile()
         if let interval = speed.interval {
-            // 后台运行（主窗口关闭）时至少每 2 秒采样一次，省电。
-            sampler?.start(interval: windowVisible ? interval : max(interval, 2))
+            let effective = uiActive ? interval : max(interval, backgroundInterval)
+            if effective != appliedInterval {
+                appliedInterval = effective
+                sampler?.start(interval: effective)
+            }
         } else {
+            appliedInterval = nil
             sampler?.stop()
         }
         updateHistoryState(samplingPaused: speed == .paused)
+    }
+
+    /// 主窗口关闭后的采样间隔：菜单栏或程序坞图标显示实时数据、菜单栏面板或浮动窗口开着时每 2 秒，否则每 5 秒。
+    private var backgroundInterval: TimeInterval {
+        let showsLiveData = (settings.menuBarLabel != .icon && UserDefaults.standard.bool(forKey: SettingsKeys.showMenuBarExtra))
+            || settings.dockIconMode != .appIcon || menuPanelVisible
+            || NSApp.windows.contains { $0.isVisible && $0 !== mainWindow && !$0.className.contains("StatusBar") && !($0 is NSPanel) }
+        return showsLiveData ? 2 : 5
+    }
+
+    /// 当前需要的采样档位。
+    ///
+    /// - 进程页：逐进程数据全读；nettop、top、端口、GPU 客户端按各自的间隔读，当前透镜用到的来源读得更勤。
+    /// - 其他页面：逐进程数据照常（提醒、应用历史要用），费电的来源放慢、不扫描端口。
+    /// - 主窗口关闭：只读整机指标；后台记录应用历史、开启提醒或菜单栏面板开着时才读逐进程数据。
+    func samplingProfile() -> SamplingProfile {
+        if uiActive {
+            guard page == .processes || page == .users else {
+                return SamplingProfile(processes: true, networkInterval: 10, topInterval: 10, topPower: false,
+                                       detailInterval: 10, portInterval: nil)
+            }
+            let lens: ProcessLens? = page == .processes ? processLens : nil
+            return SamplingProfile(
+                processes: true,
+                networkInterval: lens == .network ? 2 : 6,
+                topInterval: lens == .memory || lens == .energy ? 3 : 6,
+                topPower: lens == .energy,
+                detailInterval: lens == .gpu || lens == .energy ? 2 : 5,
+                portInterval: lens == .network ? 4 : 15
+            )
+        }
+        if menuPanelVisible {
+            return SamplingProfile(processes: true, networkInterval: nil, topInterval: 4, topPower: false,
+                                   detailInterval: nil, portInterval: nil)
+        }
+        let recordsHistory = settings.historyInBackground && settings.historyEnabled
+        if recordsHistory || settings.alerts.enabled {
+            return SamplingProfile(processes: true, networkInterval: recordsHistory ? 10 : nil, topInterval: nil, topPower: false,
+                                   detailInterval: nil, portInterval: nil)
+        }
+        return .systemOnly
+    }
+
+    private var appliedProfile: SamplingProfile?
+    private weak var observedMenuPanel: NSWindow?
+    private var menuPanelObserver: NSObjectProtocol?
+
+    /// 跟踪菜单栏面板是否显示。面板打开时如果后台只采整机指标，立即采一轮逐进程数据。
+    func observeMenuPanel(_ window: NSWindow) {
+        guard observedMenuPanel !== window else { return }
+        if let menuPanelObserver { NotificationCenter.default.removeObserver(menuPanelObserver) }
+        observedMenuPanel = window
+        menuPanelObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+        ) { [weak self] note in
+            guard let window = note.object as? NSWindow else { return }
+            let visible = window.occlusionState.contains(.visible) && window.isVisible
+            MainActor.assumeIsolated { self?.setMenuPanelVisible(visible) }
+        }
+        setMenuPanelVisible(window.isVisible)
+    }
+
+    private func setMenuPanelVisible(_ visible: Bool) {
+        guard visible != menuPanelVisible else { return }
+        menuPanelVisible = visible
+        if visible && !uiActive && appliedProfile?.processes != true {
+            DispatchQueue.main.async { [weak self] in
+                self?.updateSamplingProfile()
+                self?.refreshNow()
+            }
+        }
+    }
+
+    /// 风扇和温度的读取间隔：性能页每 2 秒，菜单栏面板开着每 3 秒，其他页面每 10 秒，后台不读。
+    private var thermalInterval: TimeInterval? {
+        if uiActive { return page == .performance ? 2 : 10 }
+        return menuPanelVisible ? 3 : nil
+    }
+
+    private func updateSamplingProfile() {
+        thermal.setInterval(thermalInterval)
+        let profile = samplingProfile()
+        if profile != appliedProfile {
+            appliedProfile = profile
+            sampler?.setProfile(profile)
+        }
+        if let interval = settings.updateSpeed.interval {
+            let effective = uiActive ? interval : max(interval, backgroundInterval)
+            if effective != appliedInterval, appliedInterval != nil {
+                appliedInterval = effective
+                sampler?.start(interval: effective)
+            }
+        }
     }
 
     func refreshNow() {
@@ -230,18 +352,21 @@ final class AppModel: ObservableObject {
     }
 
     private func handle(_ result: SamplingResult) {
-        store.update(result)
-        performance.append(result.system, interval: result.interval, processCount: result.processes.count)
-        performance.appendProcessTotals(result.processes)
+        if result.processesSampled {
+            store.update(result)
+        }
+        performance.append(result.system, interval: result.interval, processCount: store.processCount)
+        performance.appendProcessTotals(result.processesSampled ? result.processes : nil)
         dockTile.update(model: self)
         updateHistoryState(samplingPaused: settings.updateSpeed == .paused)
         history.ingest(
-            sections: store.sections,
+            sections: result.processesSampled ? store.sections : [],
             apps: result.apps,
             interval: result.interval,
             date: result.date,
             expectedInterval: settings.updateSpeed.interval ?? 1,
-            retentionDays: settings.historyRetentionDays
+            retentionDays: settings.historyRetentionDays,
+            usageSampled: result.processesSampled
         )
         alerts.evaluate(sections: store.sections, system: result.system, settings: settings, logicalCores: store.logicalCores, now: result.date)
         if result.date.timeIntervalSince(lastSessionRefresh) > 10 { refreshSessions() }
@@ -263,6 +388,23 @@ final class AppModel: ObservableObject {
         guard mainWindow !== window else { return }
         mainWindow = window
         window.level = settings.alwaysOnTop ? .floating : .normal
+        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
+        mainWindowOnScreen = true
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+        ) { [weak self] note in
+            guard let window = note.object as? NSWindow else { return }
+            let onScreen = window.occlusionState.contains(.visible)
+            MainActor.assumeIsolated { self?.setMainWindowOnScreen(onScreen) }
+        }
+    }
+
+    private func setMainWindowOnScreen(_ onScreen: Bool) {
+        guard onScreen != mainWindowOnScreen else { return }
+        mainWindowOnScreen = onScreen
+        updateSamplingProfile()
+        // 回到窗口时立即刷新，不显示被挡住期间的旧数据。
+        if onScreen && settings.updateSpeed != .paused { refreshNow() }
     }
 
     /// 应用启动时调用：判断是否作为登录项启动（系统在打开应用的 Apple 事件里注明）。

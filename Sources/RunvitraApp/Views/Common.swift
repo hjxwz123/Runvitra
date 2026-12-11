@@ -370,3 +370,63 @@ struct ColumnSort<Row>: SortComparator, Hashable {
 }
 
 extension ColumnSort: @unchecked Sendable {}
+
+// MARK: - 电池图标
+
+/// 自绘的电池图标：按实际电量填充，按电量和充电状态着色；充电时叠加闪电，接着电源但没有充电时叠加插头。
+struct BatteryGlyph: View {
+    let battery: BatteryStatus
+    var height: CGFloat = 11
+
+    var body: some View {
+        let width = (height * 2.15).rounded()
+        HStack(spacing: max(1, height * 0.08)) {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: height * 0.3, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.42), lineWidth: 1)
+                RoundedRectangle(cornerRadius: height * 0.17, style: .continuous)
+                    .fill(Self.color(for: battery))
+                    .frame(width: max(height * 0.2, (width - 4) * fraction))
+                    .padding(2)
+            }
+            .frame(width: width, height: height)
+            .overlay {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: height * 0.72, weight: .black))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.55), radius: 0.6)
+                }
+            }
+            RoundedRectangle(cornerRadius: 1, style: .continuous)
+                .fill(Color.primary.opacity(0.42))
+                .frame(width: max(1.5, height * 0.14), height: height * 0.42)
+        }
+        .accessibilityElement()
+        .accessibilityLabel(L("电池"))
+        .accessibilityValue(Text(verbatim: "\(Format.percent(battery.chargePercent, digits: 0)), \(battery.stateTitle)"))
+        .help(Text(verbatim: "\(Format.percent(battery.chargePercent, digits: 0)) · \(battery.stateTitle)"))
+    }
+
+    private var fraction: CGFloat { CGFloat(min(100, max(0, battery.chargePercent)) / 100) }
+
+    private var symbol: String? {
+        switch battery.chargeState {
+        case .charging: return "bolt.fill"
+        case .notCharging, .charged: return "powerplug.fill"
+        case .discharging: return nil
+        }
+    }
+
+    /// 充电或接着电源：绿色；使用电池：电量高绿色、一半以下黄色、低于 20% 橙色、低于 10% 红色；低电量模式黄色。
+    static func color(for battery: BatteryStatus) -> Color {
+        if battery.isOnExternalPower { return Color(nsColor: .systemGreen) }
+        if battery.lowPowerMode && battery.level != .critical { return Color(nsColor: .systemYellow) }
+        switch battery.level {
+        case .critical: return Color(nsColor: .systemRed)
+        case .low: return Color(nsColor: .systemOrange)
+        case .medium: return Color(nsColor: .systemYellow)
+        case .high: return Color(nsColor: .systemGreen)
+        }
+    }
+}

@@ -28,6 +28,8 @@ public final class NettopMonitor: @unchecked Sendable {
         public var status: MeasurementStatus?
         /// 最近一次 nettop 输出中出现的 PID（用来判断它能否看到其他用户的进程）。
         public var reportedPIDs: Set<Int32>
+        /// 这份读数的时刻（单调时钟秒）。
+        public var sampleTime: TimeInterval?
     }
 
     public static let executable = "/usr/bin/nettop"
@@ -45,10 +47,19 @@ public final class NettopMonitor: @unchecked Sendable {
     private var failures = 0
     private var disabled = false
     private var running = false
-    private var lastStart = Date.distantPast
+    private var lastStart = -TimeInterval.infinity
     private var lastPIDs = Set<Int32>()
+    private var sampleTime: TimeInterval?
 
-    public var minimumInterval: TimeInterval = 2
+    /// 两次运行之间至少间隔的秒数（打开网络视图时较短）。
+    public var minimumInterval: TimeInterval = 5
+
+    public func configure(interval: TimeInterval) {
+        lock.lock()
+        if interval < minimumInterval { lastStart = -.infinity }
+        minimumInterval = interval
+        lock.unlock()
+    }
 
     public init() {
         if !FileManager.default.isExecutableFile(atPath: Self.executable) { disabled = true }
@@ -61,9 +72,10 @@ public final class NettopMonitor: @unchecked Sendable {
         if disabled {
             return Snapshot(bytesIn: [:], bytesOut: [:], packetsIn: [:], packetsOut: [:], hasPackets: false, status: .unsupported, reportedPIDs: [])
         }
-        if !running, Date().timeIntervalSince(lastStart) >= minimumInterval {
+        let now = ProcessInfo.processInfo.systemUptime
+        if !running, now - lastStart >= minimumInterval {
             running = true
-            lastStart = Date()
+            lastStart = now
             queue.async { [weak self] in self?.runOnce() }
         }
         guard succeeded else {
@@ -71,7 +83,7 @@ public final class NettopMonitor: @unchecked Sendable {
         }
         return Snapshot(bytesIn: inAcc.values, bytesOut: outAcc.values,
                         packetsIn: packetsInAcc.values, packetsOut: packetsOutAcc.values, hasPackets: hasPackets,
-                        status: nil, reportedPIDs: lastPIDs)
+                        status: nil, reportedPIDs: lastPIDs, sampleTime: sampleTime)
     }
 
     private func runOnce() {
@@ -107,6 +119,7 @@ public final class NettopMonitor: @unchecked Sendable {
         }
         hasPackets = withPackets
         lastPIDs = Set(parsed.keys)
+        sampleTime = ProcessInfo.processInfo.systemUptime
     }
 
     /// 运行一次 nettop，超时则结束它。返回标准输出文本。
@@ -293,11 +306,68 @@ public enum PowerSources {
         }
         for ps in list {
             guard let description = IOPSGetPowerSourceDescription(blob, ps)?.takeUnretainedValue() as? [String: Any] else { continue }
-            if let battery = BatteryStatus.from(description: description) {
+            if let battery = BatteryStatus.from(description: description, smartBattery: smartBatteryProperties(),
+                                                lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled) {
                 return .value(battery)
             }
         }
         return .unsupported
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var service: io_service_t = 0
+    nonisolated(unsafe) private static var changed = true
+    nonisolated(unsafe) private static var observing = false
+
+    /// 订阅电源变化（插拔电源、开始或停止充电、电量变化）。系统发通知后，下一轮采样立即重读电池，
+    /// 不用等定期刷新。在主线程调用。
+    public static func startObserving() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !observing else { return }
+        observing = true
+        let callback: IOPowerSourceCallbackType = { _ in PowerSources.markChanged() }
+        if let source = IOPSNotificationCreateRunLoopSource(callback, nil)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode)
+        }
+    }
+
+    static func markChanged() {
+        lock.lock()
+        changed = true
+        lock.unlock()
+    }
+
+    /// 自上次调用以来电源状态是否变过。
+    public static func consumeChange() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let c = changed
+        changed = false
+        return c
+    }
+
+    /// 电池控制器（IORegistry 里的 AppleSmartBattery）的几项属性：是否接着电源、实际电流、电压、循环次数、温度。
+    /// 只读取需要的键，不复制整个属性表（其中有很大的历史数据）。
+    static func smartBatteryProperties() -> [String: Any]? {
+        lock.lock()
+        defer { lock.unlock() }
+        if service == 0 {
+            service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+            if service == 0 { return nil }
+        }
+        var properties: [String: Any] = [:]
+        for key in BatteryStatus.smartBatteryKeys {
+            if let value = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() {
+                properties[key] = value
+            }
+        }
+        if properties.isEmpty {
+            IOObjectRelease(service)
+            service = 0
+            return nil
+        }
+        return properties
     }
 }
 
