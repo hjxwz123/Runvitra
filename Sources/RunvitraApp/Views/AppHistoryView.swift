@@ -93,41 +93,41 @@ struct AppHistoryView: View {
                     }
                     .help(row.id)
                 }
-                .width(min: 180, ideal: 240)
+                .width(min: 180, ideal: 204)
                 TableColumn("CPU 时间", value: \HistoryTableRow.cpuSeconds) { row in
                     Text(Format.duration(row.cpuSeconds)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 72, ideal: 88)
+                .width(min: 72, ideal: 75)
                 TableColumn("磁盘读取", value: \HistoryTableRow.diskRead) { row in
                     Text(Format.bytes(row.diskRead)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 72, ideal: 88)
+                .width(min: 72, ideal: 75)
                 TableColumn("磁盘写入", value: \HistoryTableRow.diskWrite) { row in
                     Text(Format.bytes(row.diskWrite)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 72, ideal: 88)
+                .width(min: 72, ideal: 75)
                 TableColumn("内存峰值", value: \HistoryTableRow.peakMemory) { row in
                     Text(Format.bytes(row.peakMemory)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 72, ideal: 88)
+                .width(min: 72, ideal: 75)
                 TableColumn("网络", value: \HistoryTableRow.network) { row in
                     Text(row.hasNetwork ? Format.bytes(UInt64(row.network)) : "—")
                         .monospacedDigit()
                         .foregroundStyle(row.hasNetwork ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 64, ideal: 80)
+                .width(min: 64, ideal: 68)
                 TableColumn("CPU 能耗", value: \HistoryTableRow.energy) { row in
                     Text(row.hasEnergy ? Format.energy(joules: row.energy) : "—")
                         .monospacedDigit()
                         .foregroundStyle(row.hasEnergy ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 64, ideal: 80)
+                .width(min: 64, ideal: 68)
                 TableColumn("运行时长", value: \HistoryTableRow.observed) { row in
                     Text(Format.duration(row.observed)).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 72, ideal: 88)
+                .width(min: 72, ideal: 75)
             }
             .overlay {
                 if rows.isEmpty {

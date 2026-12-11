@@ -9,20 +9,27 @@ struct PerformanceView: View {
     @ObservedObject var thermal: ThermalStore
 
     var body: some View {
-        let devices = performance.devices + (thermal.showsTile ? [PerfDevice.thermal] : []) + [PerfDevice.cache]
+        let devices = orderedDevices
         let selected = devices.first { $0.id == model.performanceDevice } ?? .cpu
         VStack(spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(devices) { device in
-                        let info = DeviceSummary.make(device, performance, thermal)
-                        LiveTile(title: info.title, symbol: info.symbol, color: info.color, value: info.value, detail: info.subtitle,
-                                 values: info.values, yMax: info.yMax, selected: device.id == selected.id, large: true) {
-                            model.performanceDevice = device.id
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(devices) { device in
+                            let info = DeviceSummary.make(device, performance, thermal)
+                            LiveTile(title: info.title, symbol: info.symbol, color: info.color, value: info.value, detail: info.subtitle,
+                                     values: info.values, yMax: info.yMax, selected: device.id == selected.id, large: true) {
+                                model.performanceDevice = device.id
+                            }
+                            .id(device.id)
                         }
                     }
+                    .padding(1)
                 }
-                .padding(1)
+                .onAppear { proxy.scrollTo(selected.id) }
+                .onChange(of: model.performanceDevice) { _, id in
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) }
+                }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("设备")
@@ -44,6 +51,18 @@ struct PerformanceView: View {
         }
         .padding(.horizontal, Theme.pagePadding)
         .padding(.bottom, Theme.pagePadding)
+    }
+}
+
+extension PerformanceView {
+    /// CPU、内存、GPU、风扇在前，然后是磁盘、网络接口和内容缓存。
+    var orderedDevices: [PerfDevice] {
+        let all = performance.devices
+        func pick(_ match: (PerfDevice) -> Bool) -> [PerfDevice] { all.filter(match) }
+        let gpus = pick { if case .gpu = $0 { return true } else { return false } }
+        let disks = pick { if case .disk = $0 { return true } else { return false } }
+        let nets = pick { if case .network = $0 { return true } else { return false } }
+        return [.cpu, .memory] + gpus + (thermal.showsTile ? [.thermal] : []) + disks + nets + [.cache]
     }
 }
 
@@ -443,7 +462,7 @@ private struct ThermalDetail: View {
                                 ChartSeries(id: "fan\(fan.index)", name: fan.name, color: color(fan.index), values: thermal.fanHistory[fan.index]?.values ?? [])
                             },
                             interval: 2,
-                            yMax: snap.fans.compactMap(\.maximumRPM).max().map { GraphMath.niceCeiling($0) },
+                            yMax: snap.fans.compactMap(\.maximumRPM).max().map { ($0 / 1000).rounded(.up) * 1000 },
                             accessibilityTitle: "风扇转速",
                             format: { "\(Int($0))" }
                         )
@@ -550,16 +569,18 @@ private struct FanControlCard: View {
                 })
                 if choice == .fixed, let range {
                     HStack(spacing: 8) {
-                        Slider(value: $rpm, in: Double(range.lowerBound)...Double(range.upperBound), step: 100)
+                        Slider(value: $rpm, in: Double(range.lowerBound)...Double(range.upperBound))
                             .frame(width: 180)
                             .tint(color)
-                        Text("\(Int(rpm))").font(.system(size: 12, weight: .medium).monospacedDigit()).frame(width: 44, alignment: .trailing)
+                            .accessibilityLabel("目标转速")
+                            .accessibilityValue("\(roundedRPM) 转每分")
+                        Text("\(roundedRPM)").font(.system(size: 12, weight: .medium).monospacedDigit()).frame(width: 44, alignment: .trailing)
                     }
                 }
                 Button {
                     switch choice {
                     case .automatic: apply(.automatic(fan: fan.index))
-                    case .fixed: apply(.fixed(fan: fan.index, rpm: Int(rpm)))
+                    case .fixed: apply(.fixed(fan: fan.index, rpm: roundedRPM))
                     case .maximum: apply(.maximum(fan: fan.index))
                     }
                 } label: {
@@ -576,6 +597,8 @@ private struct FanControlCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(fan.name)
     }
+
+    private var roundedRPM: Int { Int((rpm / 100).rounded()) * 100 }
 
     private func load() {
         guard loadedIndex != fan.index else { return }

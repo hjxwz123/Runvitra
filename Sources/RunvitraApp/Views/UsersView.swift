@@ -83,6 +83,7 @@ struct UsersView: View {
                 .frame(height: 150)
                 .background(Theme.raised.opacity(0.5))
         }
+        .onAppear { if selection == nil { selection = model.consoleUID } }
     }
 
     private func makeRow(_ s: UserSummary) -> UserTableRow {

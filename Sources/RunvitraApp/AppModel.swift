@@ -265,8 +265,16 @@ final class AppModel: ObservableObject {
         mainWindow = nil
         apply(speed: settings.updateSpeed)
         history.saveNow()
-        // 后台运行：去掉程序坞图标，只留菜单栏图标。
-        if keepsRunningInBackground { NSApp.setActivationPolicy(.accessory) }
+        // 后台运行：去掉程序坞图标，只留菜单栏图标，并归还窗口占用的内存。
+        if keepsRunningInBackground {
+            NSApp.setActivationPolicy(.accessory)
+            IconCache.shared.removeAll()
+            Task { @MainActor in
+                // 等 SwiftUI 释放窗口的视图层级后，再把空闲的 malloc 页还给系统。
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                _ = malloc_zone_pressure_relief(nil, 0)
+            }
+        }
     }
 
     /// 关闭主窗口后继续在后台运行（需要菜单栏图标，才能重新打开或退出）。
@@ -461,7 +469,15 @@ final class AppModel: ObservableObject {
     /// 在检查器中查看进程。
     func inspect(_ identity: ProcessIdentity) {
         page = .processes
-        processSelection = [Self.rowID(for: identity)]
+        var row = Self.rowID(for: identity)
+        if processLayout == .grouped {
+            // 分组排列：应用主进程选中应用组那一行；辅助进程展开所在的应用组。
+            for case .group(let g) in store.sections.flatMap(\.items) where g.members.contains(where: { $0.identity == identity }) {
+                if g.main?.identity == identity { row = g.id } else { expandedGroups.insert(g.id) }
+                break
+            }
+        }
+        processSelection = [row]
         showInspector = true
     }
 

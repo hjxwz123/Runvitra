@@ -330,112 +330,112 @@ struct ProcessesView: View {
         return Table(rows, selection: $model.processSelection, sortOrder: $sortOrder, columnCustomization: $columns) {
             Group {
                 TableColumn("名称", sortUsing: ProcSort(.name)) { row in nameCell(row) }
-                    .width(min: 180, ideal: 260)
+                    .width(min: 160, ideal: 210)
                     .customizationID("name")
                     .disabledCustomizationBehavior(.visibility)
-                TableColumn("趋势", sortUsing: ProcSort(.cpu)) { row in TrendCell(values: row.trend) }
-                    .width(min: 44, ideal: 60, max: 90).customizationID("trend")
+                TableColumn("趋势", sortUsing: ProcSort(.cpu, order: .reverse, column: "trend")) { row in TrendCell(values: row.trend) }
+                    .width(min: 44, ideal: 53, max: 90).customizationID("trend")
                 TableColumn("CPU", sortUsing: ProcSort(.cpu)) { MetricCell(metric: $0.cpu, heatEnabled: heat) }
-                    .width(min: 54, ideal: 68, max: 100).customizationID("cpu")
+                    .width(min: 54, ideal: 60, max: 100).customizationID("cpu")
                 TableColumn("CPU 时间", sortUsing: ProcSort(.cpuTime)) { MetricCell(metric: $0.cpuTime, heatEnabled: false) }
-                    .width(min: 64, ideal: 80, max: 120).customizationID("cpuTime")
+                    .width(min: 64, ideal: 70, max: 120).customizationID("cpuTime")
                 TableColumn("线程", sortUsing: ProcSort(.threads)) { MetricCell(metric: $0.threads, heatEnabled: false) }
-                    .width(min: 40, ideal: 52, max: 80).customizationID("threads")
+                    .width(min: 40, ideal: 46, max: 80).customizationID("threads")
                 TableColumn("空闲唤醒", sortUsing: ProcSort(.idleWakeups)) { MetricCell(metric: $0.wakeups, heatEnabled: false) }
-                    .width(min: 54, ideal: 70, max: 100).customizationID("wakeups")
+                    .width(min: 54, ideal: 62, max: 100).customizationID("wakeups")
                 TableColumn("内存", sortUsing: ProcSort(.memory)) { MetricCell(metric: $0.memory, heatEnabled: heat, tint: Theme.memory) }
-                    .width(min: 64, ideal: 86, max: 130).customizationID("memory")
+                    .width(min: 64, ideal: 76, max: 130).customizationID("memory")
                 TableColumn("被压缩", sortUsing: ProcSort(.compressedMemory)) { MetricCell(metric: $0.compressed, heatEnabled: false) }
-                    .width(min: 60, ideal: 80, max: 130).customizationID("compressed")
+                    .width(min: 60, ideal: 70, max: 130).customizationID("compressed")
                 TableColumn("实际内存", sortUsing: ProcSort(.realMemory)) { MetricCell(metric: $0.realMemory, heatEnabled: false) }
-                    .width(min: 64, ideal: 86, max: 130).customizationID("realMemory")
+                    .width(min: 64, ideal: 76, max: 130).customizationID("realMemory")
                 TableColumn("峰值内存", sortUsing: ProcSort(.peakMemory)) { MetricCell(metric: $0.peakMemory, heatEnabled: false) }
-                    .width(min: 64, ideal: 86, max: 130).customizationID("peakMemory")
+                    .width(min: 64, ideal: 76, max: 130).customizationID("peakMemory")
             }
             Group {
                 TableColumn("可清除", sortUsing: ProcSort(.purgeableMemory)) { MetricCell(metric: $0.purgeable, heatEnabled: false) }
-                    .width(min: 56, ideal: 76, max: 130).customizationID("purgeable")
+                    .width(min: 56, ideal: 67, max: 130).customizationID("purgeable")
                 TableColumn("Mach 端口", sortUsing: ProcSort(.machPorts)) { MetricCell(metric: $0.machPorts, heatEnabled: false) }
-                    .width(min: 50, ideal: 72, max: 100).customizationID("machPorts")
+                    .width(min: 50, ideal: 63, max: 100).customizationID("machPorts")
                 TableColumn("运行中线程", sortUsing: ProcSort(.runningThreads)) { MetricCell(metric: $0.runningThreads, heatEnabled: false) }
-                    .width(min: 56, ideal: 76, max: 110).customizationID("runningThreads")
+                    .width(min: 56, ideal: 67, max: 110).customizationID("runningThreads")
                 TableColumn("能耗分数", sortUsing: ProcSort(.powerScore)) { MetricCell(metric: $0.powerScore, heatEnabled: false) }
-                    .width(min: 56, ideal: 72, max: 110).customizationID("powerScore")
+                    .width(min: 56, ideal: 63, max: 110).customizationID("powerScore")
                 TableColumn("CPU 功耗", sortUsing: ProcSort(.power)) { MetricCell(metric: $0.power, heatEnabled: false) }
-                    .width(min: 78, ideal: 96, max: 130).customizationID("power")
+                    .width(min: 78, ideal: 84, max: 130).customizationID("power")
                 TableColumn("累计能耗", sortUsing: ProcSort(.energy)) { MetricCell(metric: $0.energy, heatEnabled: false) }
-                    .width(min: 64, ideal: 84, max: 120).customizationID("energy")
+                    .width(min: 64, ideal: 74, max: 120).customizationID("energy")
                 TableColumn("阻止睡眠", sortUsing: ProcSort(.preventingSleep)) { MetricCell(metric: $0.sleep, heatEnabled: false) }
-                    .width(min: 56, ideal: 70, max: 100).customizationID("sleep")
+                    .width(min: 56, ideal: 62, max: 100).customizationID("sleep")
                 TableColumn("沙盒", sortUsing: ProcSort(.sandbox)) { MetricCell(metric: $0.sandbox, heatEnabled: false) }
-                    .width(min: 40, ideal: 52, max: 80).customizationID("sandbox")
+                    .width(min: 40, ideal: 46, max: 80).customizationID("sandbox")
                 TableColumn("窗口", sortUsing: ProcSort(.windowed)) { MetricCell(metric: $0.windowed, heatEnabled: false) }
-                    .width(min: 40, ideal: 52, max: 80).customizationID("windowed")
+                    .width(min: 40, ideal: 46, max: 80).customizationID("windowed")
                 TableColumn("磁盘", sortUsing: ProcSort(.disk)) { MetricCell(metric: $0.diskRate, heatEnabled: heat, tint: Theme.diskRead) }
-                    .width(min: 64, ideal: 86, max: 130).customizationID("diskRate")
+                    .width(min: 64, ideal: 76, max: 130).customizationID("diskRate")
             }
             Group {
                 TableColumn("读取速率", sortUsing: ProcSort(.diskRead)) { MetricCell(metric: $0.readRate, heatEnabled: heat, tint: Theme.diskRead) }
-                    .width(min: 70, ideal: 90, max: 130).customizationID("readRate")
+                    .width(min: 70, ideal: 79, max: 130).customizationID("readRate")
                 TableColumn("写入速率", sortUsing: ProcSort(.diskWrite)) { MetricCell(metric: $0.writeRate, heatEnabled: heat, tint: Theme.diskWrite) }
-                    .width(min: 70, ideal: 90, max: 130).customizationID("writeRate")
+                    .width(min: 70, ideal: 79, max: 130).customizationID("writeRate")
                 TableColumn("读取的字节", sortUsing: ProcSort(.diskReadTotal)) { MetricCell(metric: $0.readTotal, heatEnabled: false) }
-                    .width(min: 76, ideal: 96, max: 140).customizationID("readTotal")
+                    .width(min: 76, ideal: 84, max: 140).customizationID("readTotal")
                 TableColumn("写入的字节", sortUsing: ProcSort(.diskWriteTotal)) { MetricCell(metric: $0.writeTotal, heatEnabled: false) }
-                    .width(min: 76, ideal: 96, max: 140).customizationID("writeTotal")
+                    .width(min: 76, ideal: 84, max: 140).customizationID("writeTotal")
                 TableColumn("网络", sortUsing: ProcSort(.network)) { MetricCell(metric: $0.netRate, heatEnabled: heat, tint: Theme.netReceive) }
-                    .width(min: 64, ideal: 84, max: 130).customizationID("netRate")
+                    .width(min: 64, ideal: 74, max: 130).customizationID("netRate")
                 TableColumn("发送速率", sortUsing: ProcSort(.networkSend)) { MetricCell(metric: $0.sendRate, heatEnabled: false) }
-                    .width(min: 70, ideal: 90, max: 130).customizationID("sendRate")
+                    .width(min: 70, ideal: 79, max: 130).customizationID("sendRate")
                 TableColumn("接收速率", sortUsing: ProcSort(.networkReceive)) { MetricCell(metric: $0.recvRate, heatEnabled: false) }
-                    .width(min: 70, ideal: 90, max: 130).customizationID("recvRate")
+                    .width(min: 70, ideal: 79, max: 130).customizationID("recvRate")
                 TableColumn("发送的字节", sortUsing: ProcSort(.networkSentTotal)) { MetricCell(metric: $0.sentTotal, heatEnabled: false) }
-                    .width(min: 76, ideal: 96, max: 140).customizationID("sentTotal")
+                    .width(min: 76, ideal: 84, max: 140).customizationID("sentTotal")
                 TableColumn("接收的字节", sortUsing: ProcSort(.networkReceivedTotal)) { MetricCell(metric: $0.recvTotal, heatEnabled: false) }
-                    .width(min: 76, ideal: 96, max: 140).customizationID("recvTotal")
+                    .width(min: 76, ideal: 84, max: 140).customizationID("recvTotal")
                 TableColumn("发送的包", sortUsing: ProcSort(.packetsOut)) { MetricCell(metric: $0.packetsOut, heatEnabled: false) }
-                    .width(min: 64, ideal: 80, max: 130).customizationID("packetsOut")
+                    .width(min: 64, ideal: 70, max: 130).customizationID("packetsOut")
             }
             Group {
                 TableColumn("接收的包", sortUsing: ProcSort(.packetsIn)) { MetricCell(metric: $0.packetsIn, heatEnabled: false) }
-                    .width(min: 64, ideal: 80, max: 130).customizationID("packetsIn")
+                    .width(min: 64, ideal: 70, max: 130).customizationID("packetsIn")
                 TableColumn("GPU", sortUsing: ProcSort(.gpu)) { MetricCell(metric: $0.gpu, heatEnabled: false) }
-                    .width(min: 50, ideal: 62, max: 100).customizationID("gpu")
+                    .width(min: 50, ideal: 55, max: 100).customizationID("gpu")
                 TableColumn("GPU 时间", sortUsing: ProcSort(.gpuTime)) { MetricCell(metric: $0.gpuTime, heatEnabled: false) }
-                    .width(min: 60, ideal: 76, max: 120).customizationID("gpuTime")
+                    .width(min: 60, ideal: 67, max: 120).customizationID("gpuTime")
                 TableColumn("种类", sortUsing: ProcSort(.architecture)) { row in Text(row.kindText).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
-                    .width(min: 50, ideal: 70, max: 120).customizationID("kind")
+                    .width(min: 50, ideal: 62, max: 120).customizationID("kind")
                 TableColumn("端口", sortUsing: ProcSort(.ports)) { PortsCell(display: $0.ports) }
-                    .width(min: 60, ideal: 110, max: 260).customizationID("ports")
+                    .width(min: 60, ideal: 97, max: 260).customizationID("ports")
                 TableColumn("PID", sortUsing: ProcSort(.pid)) { row in
                     Text(row.pidText).font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 44, ideal: 58, max: 90).customizationID("pid")
+                .width(min: 44, ideal: 51, max: 90).customizationID("pid")
                 TableColumn("用户", sortUsing: ProcSort(.user)) { row in Text(row.user).font(.system(size: 12)).lineLimit(1) }
-                    .width(min: 60, ideal: 88, max: 160).customizationID("user")
+                    .width(min: 60, ideal: 77, max: 160).customizationID("user")
                 TableColumn("父进程", sortUsing: ProcSort(.parentPID)) { row in Text(row.parentText).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
-                    .width(min: 80, ideal: 140, max: 220).customizationID("ppid")
+                    .width(min: 80, ideal: 123, max: 220).customizationID("ppid")
                 TableColumn("进程组", sortUsing: ProcSort(.processGroup)) { row in
                     Text(row.primary?.activity.processGroupID.map { String($0) } ?? "").font(.system(size: 12).monospacedDigit()).frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 44, ideal: 60, max: 90).customizationID("pgid")
+                .width(min: 44, ideal: 53, max: 90).customizationID("pgid")
                 TableColumn("nice", sortUsing: ProcSort(.nice)) { row in
                     Text(row.primary?.nice.map { String($0) } ?? "").font(.system(size: 12).monospacedDigit()).frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 36, ideal: 44, max: 70).customizationID("nice")
+                .width(min: 36, ideal: 39, max: 70).customizationID("nice")
             }
             Group {
                 TableColumn("状态", sortUsing: ProcSort(.status)) { row in Text(row.statusText).font(.system(size: 12)).foregroundStyle(.secondary) }
-                    .width(min: 50, ideal: 64, max: 100).customizationID("status")
+                    .width(min: 50, ideal: 56, max: 100).customizationID("status")
                 TableColumn("启动时间", sortUsing: ProcSort(.startTime)) { row in
                     Text(row.primary.map { DateText.string($0.startDate) } ?? "").font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
                 }
-                .width(min: 90, ideal: 140, max: 200).customizationID("start")
+                .width(min: 90, ideal: 123, max: 200).customizationID("start")
                 TableColumn("路径", sortUsing: ProcSort(.path)) { row in
                     Text(row.isSection ? "" : (row.path.isEmpty ? "无权限" : row.path))
                         .font(.system(size: 12)).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                 }
-                .width(min: 120, ideal: 260).customizationID("path")
+                .width(min: 120, ideal: 229None).customizationID("path")
             }
         }
         .scrollContentBackground(.hidden)

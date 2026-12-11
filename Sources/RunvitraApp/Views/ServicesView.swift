@@ -61,27 +61,27 @@ struct ServicesView: View {
                     TableColumn("标签", value: \ServiceTableRow.label) { row in
                         Text(row.label).lineLimit(1).truncationMode(.middle).help(row.label)
                     }
-                    .width(min: 200, ideal: 320)
+                    .width(min: 200, ideal: 272)
                     TableColumn("PID", value: \ServiceTableRow.pid) { row in
                         Text(row.pid > 0 ? String(row.pid) : "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    .width(min: 44, ideal: 60, max: 90)
+                    .width(min: 44, ideal: 51, max: 90)
                     TableColumn("状态", value: \ServiceTableRow.state) { row in
                         Text(row.state).foregroundStyle(row.service.status.isRunning ? Color.primary : Color.secondary)
                     }
-                    .width(min: 60, ideal: 110)
+                    .width(min: 60, ideal: 94)
                     TableColumn("上次退出", value: \ServiceTableRow.lastExit) { row in
                         Text(row.lastExit).monospacedDigit().foregroundStyle(.secondary)
                     }
-                    .width(min: 50, ideal: 70, max: 100)
+                    .width(min: 50, ideal: 60, max: 100)
                     TableColumn("程序", value: \ServiceTableRow.program) { row in
                         Text(row.program.isEmpty ? "—" : row.program).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.program)
                     }
-                    .width(min: 120, ideal: 240)
+                    .width(min: 120, ideal: 204)
                     TableColumn("定义文件", value: \ServiceTableRow.plist) { row in
                         Text(row.plist.isEmpty ? "—" : row.plist).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.plist)
                     }
-                    .width(min: 120, ideal: 240)
+                    .width(min: 120, ideal: 204)
                 }
                 .contextMenu(forSelectionType: String.self) { ids in
                     let selected = rows.filter { ids.contains($0.id) }

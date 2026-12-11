@@ -236,8 +236,8 @@ public enum CPUPercentMode: String, Sendable, Codable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .totalCapacity: return "全部核心合计 100%（Windows 方式）"
-        case .perCore: return "单核 100%（活动监视器方式）"
+        case .totalCapacity: return "全部核心合计 100%"
+        case .perCore: return "每个核心 100%"
         }
     }
 

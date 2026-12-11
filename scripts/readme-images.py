@@ -95,9 +95,12 @@ def main():
         hero(d, theme)
     card([load(d, "performance-dark.png")], "dark", (1280, 800), "performance.png")
     card([load(d, "inspector-memory-light.png")], "light", (1280, 800), "inspector.png")
-    card([load(d, "activity-memory-dark.png")], "dark", (1280, 800), "memory.png")
-    card([load(d, "activity-recent-apps-light.png")], "light", (1280, 800), "recent-apps.png")
-    card([load(d, "details-port-search-light.png")], "light", (1280, 800), "ports.png")
+    card([load(d, "lens-memory-dark.png")], "dark", (1280, 800), "memory.png")
+    card([load(d, "filter-recent-apps-light.png")], "light", (1280, 800), "recent-apps.png")
+    card([load(d, "processes-port-search-light.png")], "light", (1280, 800), "ports.png")
+    # 风扇截图只用真机数据；CI 虚拟机上的预览数据不放进 README。
+    if os.path.exists(os.path.join(d, "performance-fans-dark.png")):
+        card([load(d, "performance-fans-dark.png")], "dark", (1280, 800), "fans.png")
     panels = [load(d, "menubar-panel-light.png")]
     if os.path.exists(os.path.join(d, "menubar-panel-dark.png")):
         panels.append(load(d, "menubar-panel-dark.png"))

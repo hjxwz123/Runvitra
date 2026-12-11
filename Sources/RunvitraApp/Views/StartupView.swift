@@ -74,27 +74,27 @@ struct StartupView: View {
                         Text(row.name).lineLimit(1)
                     }
                 }
-                .width(min: 160, ideal: 220)
+                .width(min: 160, ideal: 187)
                 TableColumn("发布者", value: \StartupTableRow.publisher) { row in
                     Text(row.publisher).lineLimit(1).foregroundStyle(.secondary)
                 }
-                .width(min: 100, ideal: 160)
+                .width(min: 100, ideal: 136)
                 TableColumn("类型", value: \StartupTableRow.kind) { row in
                     Text(row.kind).lineLimit(1)
                 }
-                .width(min: 120, ideal: 180)
+                .width(min: 120, ideal: 153)
                 TableColumn("状态", value: \StartupTableRow.status) { row in
                     Text(row.status).foregroundStyle(row.item.status == .enabled ? Color.primary : Color.secondary)
                 }
-                .width(min: 60, ideal: 80)
+                .width(min: 60, ideal: 68)
                 TableColumn("运行时机", value: \StartupTableRow.trigger) { row in
                     Text(row.trigger).lineLimit(1).foregroundStyle(.secondary)
                 }
-                .width(min: 90, ideal: 140)
+                .width(min: 90, ideal: 119)
                 TableColumn("路径", value: \StartupTableRow.path) { row in
                     Text(row.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.path)
                 }
-                .width(min: 140, ideal: 300)
+                .width(min: 140, ideal: 255)
             }
             .contextMenu(forSelectionType: String.self) { ids in
                 let items = rows.filter { ids.contains($0.id) }.map(\.item)

@@ -136,6 +136,9 @@ final class IconCache {
     static let shared = IconCache()
     private var cache: [String: NSImage] = [:]
 
+    /// 主窗口关闭时清空（后台运行时不需要图标）。
+    func removeAll() { cache.removeAll() }
+
     func icon(forPath path: String?, size: CGFloat = 16) -> NSImage {
         let pixels = size <= 16 ? 32 : (size <= 24 ? 48 : 64)
         let bundle = path.flatMap { BundlePath.outermostAppBundle(of: $0) }
@@ -340,20 +343,24 @@ enum DateText {
 struct ColumnSort<Row>: SortComparator, Hashable {
     var key: ProcessSortKey
     var order: SortOrder
+    /// 两列共用一个排序键时（「趋势」按 CPU 排序）用来区分列，表头只在被点按的那一列显示排序箭头。
+    var column = ""
 
-    init(_ key: ProcessSortKey, order: SortOrder = .forward) {
+    init(_ key: ProcessSortKey, order: SortOrder = .forward, column: String = "") {
         self.key = key
         self.order = order
+        self.column = column
     }
 
     func compare(_ lhs: Row, _ rhs: Row) -> ComparisonResult { .orderedSame }
 
     var processSort: ProcessSort { ProcessSort(key: key, ascending: order == .forward) }
 
-    static func == (a: ColumnSort, b: ColumnSort) -> Bool { a.key == b.key && a.order == b.order }
+    static func == (a: ColumnSort, b: ColumnSort) -> Bool { a.key == b.key && a.order == b.order && a.column == b.column }
     func hash(into h: inout Hasher) {
         h.combine(key)
         h.combine(order == .forward)
+        h.combine(column)
     }
 }
 
