@@ -7,9 +7,9 @@ public enum MemoryPressure: String, Sendable, Codable {
 
     public var label: String {
         switch self {
-        case .normal: return "正常"
-        case .warning: return "警告"
-        case .critical: return "严重"
+        case .normal: return L("正常")
+        case .warning: return L("警告")
+        case .critical: return L("严重")
         }
     }
 }
@@ -128,12 +128,12 @@ public enum NetworkInterfaceKind: String, Sendable, Codable {
     public var label: String {
         switch self {
         case .wifi: return "Wi-Fi"
-        case .ethernet: return "以太网"
-        case .cellular: return "蜂窝网络"
-        case .bridge: return "网桥"
-        case .vpn: return "VPN / 隧道"
-        case .loopback: return "回环"
-        case .other: return "其他"
+        case .ethernet: return L("以太网")
+        case .cellular: return L("蜂窝网络")
+        case .bridge: return L("网桥")
+        case .vpn: return L("VPN / 隧道")
+        case .loopback: return L("回环")
+        case .other: return L("其他")
         }
     }
 }

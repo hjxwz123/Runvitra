@@ -35,9 +35,9 @@ public enum ProcessCategory: String, Sendable, CaseIterable, Codable {
 
     public var title: String {
         switch self {
-        case .apps: return "应用"
-        case .background: return "后台进程"
-        case .system: return "macOS 系统进程"
+        case .apps: return L("应用")
+        case .background: return L("后台进程")
+        case .system: return L("macOS 系统进程")
         }
     }
 }

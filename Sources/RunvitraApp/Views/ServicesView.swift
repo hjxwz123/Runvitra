@@ -11,7 +11,7 @@ struct ServiceTableRow: Identifiable {
     var state: String { service.stateTitle }
     var lastExit: String {
         guard let s = service.status.lastExitStatus else { return "—" }
-        return s < 0 ? "信号 \(-s)" : "\(s)"
+        return s < 0 ? L("信号 \(-s)") : "\(s)"
     }
     var program: String { service.plist?.job.executablePath ?? "" }
     var plist: String { service.plist?.path ?? "" }
@@ -36,18 +36,18 @@ struct ServicesView: View {
         VStack(spacing: 0) {
             CardToolbar {
                 SegmentedPills(options: LaunchdService.Domain.allCases, selection: $store.domain, title: { $0.title })
-                SegmentedPills(options: [false, true], selection: $runningOnly, title: { $0 ? "运行中" : "全部" })
+                SegmentedPills(options: [false, true], selection: $runningOnly, title: { $0 ? L("运行中") : L("全部") })
                 Spacer(minLength: 8)
                 if store.isLoading { ProgressView().controlSize(.small) }
-                Text("\(rows.count) 项 · 只读").font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
+                Text(L("\(rows.count) 项 · 只读")).font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
                 Button {
                     store.refresh()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(IconButtonStyle())
-                .help(store.loadedAt.map { "刷新（读取于 \(DateText.string($0))）" } ?? "刷新")
-                .accessibilityLabel("刷新")
+                .help(store.loadedAt.map { L("刷新（读取于 \(DateText.string($0))）") } ?? L("刷新"))
+                .accessibilityLabel(L("刷新"))
             }
 
             if let error = store.error {
@@ -58,7 +58,7 @@ struct ServicesView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Table(rows, selection: $selection, sortOrder: $sortOrder) {
-                    TableColumn("标签", value: \ServiceTableRow.label) { row in
+                    TableColumn(L("标签"), value: \ServiceTableRow.label) { row in
                         Text(row.label).lineLimit(1).truncationMode(.middle).help(row.label)
                     }
                     .width(min: 200, ideal: 272)
@@ -66,31 +66,31 @@ struct ServicesView: View {
                         Text(row.pid > 0 ? String(row.pid) : "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .width(min: 44, ideal: 51, max: 90)
-                    TableColumn("状态", value: \ServiceTableRow.state) { row in
+                    TableColumn(L("状态"), value: \ServiceTableRow.state) { row in
                         Text(row.state).foregroundStyle(row.service.status.isRunning ? Color.primary : Color.secondary)
                     }
                     .width(min: 60, ideal: 94)
-                    TableColumn("上次退出", value: \ServiceTableRow.lastExit) { row in
+                    TableColumn(L("上次退出"), value: \ServiceTableRow.lastExit) { row in
                         Text(row.lastExit).monospacedDigit().foregroundStyle(.secondary)
                     }
                     .width(min: 50, ideal: 60, max: 100)
-                    TableColumn("程序", value: \ServiceTableRow.program) { row in
+                    TableColumn(L("程序"), value: \ServiceTableRow.program) { row in
                         Text(row.program.isEmpty ? "—" : row.program).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.program)
                     }
                     .width(min: 120, ideal: 204)
-                    TableColumn("定义文件", value: \ServiceTableRow.plist) { row in
+                    TableColumn(L("定义文件"), value: \ServiceTableRow.plist) { row in
                         Text(row.plist.isEmpty ? "—" : row.plist).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.plist)
                     }
                     .width(min: 120, ideal: 204)
                 }
                 .contextMenu(forSelectionType: String.self) { ids in
                     let selected = rows.filter { ids.contains($0.id) }
-                    Button("拷贝标签") { model.copyToPasteboard(selected.map(\.label).joined(separator: "\n")) }
-                    Button("在访达中显示定义文件") {
+                    Button(L("拷贝标签")) { model.copyToPasteboard(selected.map(\.label).joined(separator: "\n")) }
+                    Button(L("在访达中显示定义文件")) {
                         NSWorkspace.shared.activateFileViewerSelecting(selected.compactMap { $0.plist.isEmpty ? nil : URL(fileURLWithPath: $0.plist) })
                     }
                     .disabled(selected.allSatisfy { $0.plist.isEmpty })
-                    Button("检查进程") {
+                    Button(L("检查进程")) {
                         if let pid = selected.first?.service.status.pid, let record = model.store.recordsByPID[pid] {
                             model.showDetails(for: record)
                         }

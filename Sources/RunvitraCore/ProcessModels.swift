@@ -31,12 +31,12 @@ public enum ProcessRunState: String, Sendable, Codable {
 
     public var label: String {
         switch self {
-        case .running: return "运行中"
-        case .sleeping: return "运行中"
-        case .stopped: return "已暂停"
-        case .zombie: return "僵尸"
-        case .idle: return "正在创建"
-        case .unknown: return "未知"
+        case .running: return L("运行中")
+        case .sleeping: return L("运行中")
+        case .stopped: return L("已暂停")
+        case .zombie: return L("僵尸")
+        case .idle: return L("正在创建")
+        case .unknown: return L("未知")
         }
     }
 }
@@ -51,7 +51,7 @@ public enum ProcessArchitecture: String, Sendable, Codable {
         switch self {
         case .appleSilicon: return "Apple"
         case .intel: return "Intel"
-        case .intelTranslated: return "Intel（Rosetta）"
+        case .intelTranslated: return L("Intel（Rosetta）")
         case .unknown: return "—"
         }
     }
@@ -236,8 +236,8 @@ public enum CPUPercentMode: String, Sendable, Codable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .totalCapacity: return "全部核心合计 100%"
-        case .perCore: return "每个核心 100%"
+        case .totalCapacity: return L("全部核心合计 100%")
+        case .perCore: return L("每个核心 100%")
         }
     }
 

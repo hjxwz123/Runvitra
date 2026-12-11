@@ -45,131 +45,131 @@ struct LensSummary: View {
     // CPU：系统 / 用户 / 空闲，CPU 负载图，线程与进程数。
     @ViewBuilder private var cpuPanel: some View {
         SummaryColumn(rows: [
-            ("系统", Format.measured(s.cpu) { Format.percent($0.system * 100) }, Theme.netSend),
-            ("用户", Format.measured(s.cpu) { Format.percent(($0.user + $0.nice) * 100) }, Theme.cpu),
-            ("空闲", Format.measured(s.cpu) { Format.percent($0.idle * 100) }, nil),
+            (L("系统"), Format.measured(s.cpu) { Format.percent($0.system * 100) }, Theme.netSend),
+            (L("用户"), Format.measured(s.cpu) { Format.percent(($0.user + $0.nice) * 100) }, Theme.cpu),
+            (L("空闲"), Format.measured(s.cpu) { Format.percent($0.idle * 100) }, nil),
         ])
-        SummaryChart(title: "CPU 负载", series: [
-            ChartSeries(id: "user", name: "用户", color: Theme.cpu, values: performance.cpuUser.values),
-            ChartSeries(id: "system", name: "系统", color: Theme.netSend, values: performance.cpuSystem.values),
+        SummaryChart(title: L("CPU 负载"), series: [
+            ChartSeries(id: "user", name: L("用户"), color: Theme.cpu, values: performance.cpuUser.values),
+            ChartSeries(id: "system", name: L("系统"), color: Theme.netSend, values: performance.cpuSystem.values),
         ], interval: performance.interval, yMax: 100) { Format.percent($0, digits: 0) }
         SummaryColumn(rows: [
-            ("线程", partial(performance.threadTotal) { String($0) }, nil),
-            ("进程", String(performance.processCount), nil),
-            ("平均负载", s.loadAverage.map { $0.map { Format.fixed($0, 2) }.joined(separator: "  ") } ?? "读取失败", nil),
+            (L("线程"), partial(performance.threadTotal) { String($0) }, nil),
+            (L("进程"), String(performance.processCount), nil),
+            (L("平均负载"), s.loadAverage.map { $0.map { Format.fixed($0, 2) }.joined(separator: "  ") } ?? L("读取失败"), nil),
         ])
     }
 
     @ViewBuilder private var memoryPanel: some View {
         let m = s.memory.value
-        SummaryChart(title: "内存压力" + (m?.pressure.value.map { "：" + $0.label } ?? ""), series: [
-            ChartSeries(id: "pressure", name: "已用", color: pressureColor(m?.pressure.value), values: performance.memoryPressure.values),
+        SummaryChart(title: L("内存压力") + (m?.pressure.value.map { L("：") + $0.label } ?? ""), series: [
+            ChartSeries(id: "pressure", name: L("已用"), color: pressureColor(m?.pressure.value), values: performance.memoryPressure.values),
         ], interval: performance.interval, yMax: 100) { Format.percent($0, digits: 0) }
         SummaryColumn(rows: [
-            ("物理内存", m.map { Format.bytes($0.totalBytes) } ?? "—", nil),
-            ("已使用内存", m.map { Format.bytes($0.usedBytes) } ?? "—", nil),
-            ("已缓存文件", m.map { Format.bytes($0.cachedFilesBytes) } ?? "—", nil),
-            ("已使用的交换", m.map { Format.measured($0.swapUsedBytes) { Format.bytes($0) } } ?? "—", nil),
+            (L("物理内存"), m.map { Format.bytes($0.totalBytes) } ?? "—", nil),
+            (L("已使用内存"), m.map { Format.bytes($0.usedBytes) } ?? "—", nil),
+            (L("已缓存文件"), m.map { Format.bytes($0.cachedFilesBytes) } ?? "—", nil),
+            (L("已使用的交换"), m.map { Format.measured($0.swapUsedBytes) { Format.bytes($0) } } ?? "—", nil),
         ])
         SummaryColumn(rows: [
-            ("App 内存", m.map { Format.bytes($0.appBytes) } ?? "—", .orange),
-            ("联动内存", m.map { Format.bytes($0.wiredBytes) } ?? "—", .red),
-            ("被压缩", m.map { Format.bytes($0.compressedBytes) } ?? "—", .purple),
+            (L("App 内存"), m.map { Format.bytes($0.appBytes) } ?? "—", .orange),
+            (L("联动内存"), m.map { Format.bytes($0.wiredBytes) } ?? "—", .red),
+            (L("被压缩"), m.map { Format.bytes($0.compressedBytes) } ?? "—", .purple),
         ])
     }
 
     @ViewBuilder private var energyPanel: some View {
-        SummaryChart(title: "CPU 功耗", series: [
-            ChartSeries(id: "power", name: "功耗", color: Theme.energy, values: performance.processPower.values),
+        SummaryChart(title: L("CPU 功耗"), series: [
+            ChartSeries(id: "power", name: L("功耗"), color: Theme.energy, values: performance.processPower.values),
         ], interval: performance.interval, yMax: nil) { Format.power(milliwatts: $0) }
         SummaryColumn(rows: [
-            ("合计", partial(performance.powerTotal) { Format.power(milliwatts: $0) }, nil),
+            (L("合计"), partial(performance.powerTotal) { Format.power(milliwatts: $0) }, nil),
         ])
         if let b = s.battery.value {
             SummaryColumn(rows: [
-                ("剩余电量", Format.percent(b.chargePercent, digits: 0), nil),
-                (b.isCharging ? "充满所需" : "剩余时间", Format.measured(b.timeRemaining) { Format.duration($0) }, nil),
-                ("电源", b.powerSource.title + "，" + b.stateTitle, nil),
-                ("电池状况", b.health ?? "未报告", nil),
+                (L("剩余电量"), Format.percent(b.chargePercent, digits: 0), nil),
+                (b.isCharging ? L("充满所需") : L("剩余时间"), Format.measured(b.timeRemaining) { Format.duration($0) }, nil),
+                (L("电源"), b.powerSource.title + L("，") + b.stateTitle, nil),
+                (L("电池状况"), b.health ?? L("未报告"), nil),
             ])
         } else {
-            SummaryColumn(rows: [("电池", s.battery.status == .unsupported ? "无" : s.battery.status.shortLabel, nil)])
+            SummaryColumn(rows: [(L("电池"), s.battery.status == .unsupported ? L("无") : s.battery.status.shortLabel, nil)])
         }
     }
 
     @ViewBuilder private var diskPanel: some View {
         let t = s.diskTotals
         SummaryColumn(rows: [
-            ("读取次数", Format.count(t.readOps), Theme.diskRead),
-            ("写入次数", Format.count(t.writeOps), Theme.diskWrite),
-            ("每秒读取次数", Format.measured(s.totalDiskReadOpsRate) { Format.fixed($0, 0) }, nil),
-            ("每秒写入次数", Format.measured(s.totalDiskWriteOpsRate) { Format.fixed($0, 0) }, nil),
+            (L("读取次数"), Format.count(t.readOps), Theme.diskRead),
+            (L("写入次数"), Format.count(t.writeOps), Theme.diskWrite),
+            (L("每秒读取次数"), Format.measured(s.totalDiskReadOpsRate) { Format.fixed($0, 0) }, nil),
+            (L("每秒写入次数"), Format.measured(s.totalDiskWriteOpsRate) { Format.fixed($0, 0) }, nil),
         ])
         VStack(alignment: .leading, spacing: 4) {
-            SegmentedPills(options: [true, false], selection: $diskShowsData, title: { $0 ? "数据" : "IO" })
+            SegmentedPills(options: [true, false], selection: $diskShowsData, title: { $0 ? L("数据") : "IO" })
             if diskShowsData {
                 SummaryChart(title: nil, series: [
-                    ChartSeries(id: "r", name: "读取", color: Theme.diskRead, values: performance.diskReadTotal.values),
-                    ChartSeries(id: "w", name: "写入", color: Theme.diskWrite, values: performance.diskWriteTotal.values),
+                    ChartSeries(id: "r", name: L("读取"), color: Theme.diskRead, values: performance.diskReadTotal.values),
+                    ChartSeries(id: "w", name: L("写入"), color: Theme.diskWrite, values: performance.diskWriteTotal.values),
                 ], interval: performance.interval, yMax: nil) { Format.byteRate($0) }
             } else {
                 SummaryChart(title: nil, series: [
-                    ChartSeries(id: "r", name: "读取", color: Theme.diskRead, values: performance.diskReadOps.values),
-                    ChartSeries(id: "w", name: "写入", color: Theme.diskWrite, values: performance.diskWriteOps.values),
-                ], interval: performance.interval, yMax: nil) { Format.fixed($0, 0) + "/秒" }
+                    ChartSeries(id: "r", name: L("读取"), color: Theme.diskRead, values: performance.diskReadOps.values),
+                    ChartSeries(id: "w", name: L("写入"), color: Theme.diskWrite, values: performance.diskWriteOps.values),
+                ], interval: performance.interval, yMax: nil) { Format.fixed($0, 0) + L("/秒") }
             }
         }
         SummaryColumn(rows: [
-            ("读取的数据", Format.bytes(t.bytesRead), Theme.diskRead),
-            ("写入的数据", Format.bytes(t.bytesWritten), Theme.diskWrite),
-            ("每秒读取数据", Format.measured(s.totalDiskReadRate) { Format.byteRate($0) }, nil),
-            ("每秒写入数据", Format.measured(s.totalDiskWriteRate) { Format.byteRate($0) }, nil),
+            (L("读取的数据"), Format.bytes(t.bytesRead), Theme.diskRead),
+            (L("写入的数据"), Format.bytes(t.bytesWritten), Theme.diskWrite),
+            (L("每秒读取数据"), Format.measured(s.totalDiskReadRate) { Format.byteRate($0) }, nil),
+            (L("每秒写入数据"), Format.measured(s.totalDiskWriteRate) { Format.byteRate($0) }, nil),
         ])
     }
 
     @ViewBuilder private var networkPanel: some View {
         let t = s.networkTotals
         SummaryColumn(rows: [
-            ("接收的包", Format.count(t.packetsIn), Theme.netReceive),
-            ("发送的包", Format.count(t.packetsOut), Theme.netSend),
-            ("每秒接收包", Format.measured(s.totalReceivePacketRate) { Format.fixed($0, 0) }, nil),
-            ("每秒发送包", Format.measured(s.totalSendPacketRate) { Format.fixed($0, 0) }, nil),
+            (L("接收的包"), Format.count(t.packetsIn), Theme.netReceive),
+            (L("发送的包"), Format.count(t.packetsOut), Theme.netSend),
+            (L("每秒接收包"), Format.measured(s.totalReceivePacketRate) { Format.fixed($0, 0) }, nil),
+            (L("每秒发送包"), Format.measured(s.totalSendPacketRate) { Format.fixed($0, 0) }, nil),
         ])
         VStack(alignment: .leading, spacing: 4) {
-            SegmentedPills(options: [true, false], selection: $networkShowsData, title: { $0 ? "数据" : "包" })
+            SegmentedPills(options: [true, false], selection: $networkShowsData, title: { $0 ? L("数据") : L("包") })
             if networkShowsData {
                 SummaryChart(title: nil, series: [
-                    ChartSeries(id: "in", name: "接收", color: Theme.netReceive, values: performance.netReceiveTotal.values),
-                    ChartSeries(id: "out", name: "发送", color: Theme.netSend, values: performance.netSendTotal.values),
+                    ChartSeries(id: "in", name: L("接收"), color: Theme.netReceive, values: performance.netReceiveTotal.values),
+                    ChartSeries(id: "out", name: L("发送"), color: Theme.netSend, values: performance.netSendTotal.values),
                 ], interval: performance.interval, yMax: nil) { Format.byteRate($0) }
             } else {
                 SummaryChart(title: nil, series: [
-                    ChartSeries(id: "in", name: "接收", color: Theme.netReceive, values: performance.netPacketsIn.values),
-                    ChartSeries(id: "out", name: "发送", color: Theme.netSend, values: performance.netPacketsOut.values),
-                ], interval: performance.interval, yMax: nil) { Format.fixed($0, 0) + "/秒" }
+                    ChartSeries(id: "in", name: L("接收"), color: Theme.netReceive, values: performance.netPacketsIn.values),
+                    ChartSeries(id: "out", name: L("发送"), color: Theme.netSend, values: performance.netPacketsOut.values),
+                ], interval: performance.interval, yMax: nil) { Format.fixed($0, 0) + L("/秒") }
             }
         }
         SummaryColumn(rows: [
-            ("接收的数据", Format.bytes(t.bytesIn), Theme.netReceive),
-            ("发送的数据", Format.bytes(t.bytesOut), Theme.netSend),
-            ("每秒接收数据", Format.measured(s.totalReceiveRate) { Format.byteRate($0) }, nil),
-            ("每秒发送数据", Format.measured(s.totalSendRate) { Format.byteRate($0) }, nil),
+            (L("接收的数据"), Format.bytes(t.bytesIn), Theme.netReceive),
+            (L("发送的数据"), Format.bytes(t.bytesOut), Theme.netSend),
+            (L("每秒接收数据"), Format.measured(s.totalReceiveRate) { Format.byteRate($0) }, nil),
+            (L("每秒发送数据"), Format.measured(s.totalSendRate) { Format.byteRate($0) }, nil),
         ])
     }
 
     @ViewBuilder private var gpuPanel: some View {
         if let gpu = s.gpus.first {
             SummaryChart(title: gpu.name, series: [
-                ChartSeries(id: gpu.id, name: "利用率", color: Theme.gpu, values: performance.gpuUtilization[gpu.id]?.values ?? []),
+                ChartSeries(id: gpu.id, name: L("利用率"), color: Theme.gpu, values: performance.gpuUtilization[gpu.id]?.values ?? []),
             ], interval: performance.interval, yMax: 100) { Format.percent($0, digits: 0) }
             SummaryColumn(rows: [
-                ("利用率", Format.measured(gpu.utilization) { Format.percent($0, digits: 0) }, nil),
-                ("渲染器", Format.measured(gpu.rendererUtilization) { Format.percent($0, digits: 0) }, nil),
-                ("拼贴器", Format.measured(gpu.tilerUtilization) { Format.percent($0, digits: 0) }, nil),
-                ("使用中的内存", Format.measured(gpu.memoryInUse) { Format.bytes($0) }, nil),
+                (L("利用率"), Format.measured(gpu.utilization) { Format.percent($0, digits: 0) }, nil),
+                (L("渲染器"), Format.measured(gpu.rendererUtilization) { Format.percent($0, digits: 0) }, nil),
+                (L("拼贴器"), Format.measured(gpu.tilerUtilization) { Format.percent($0, digits: 0) }, nil),
+                (L("使用中的内存"), Format.measured(gpu.memoryInUse) { Format.bytes($0) }, nil),
             ])
         } else {
-            Text("没有检测到 GPU。").foregroundStyle(.secondary)
+            Text(L("没有检测到 GPU。")).foregroundStyle(.secondary)
         }
     }
 
@@ -243,11 +243,11 @@ private struct SummaryChart: View {
             if let title {
                 Text(title).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
-            UsageChart(series: series, interval: interval, yMax: yMax, accessibilityTitle: title ?? series.map(\.name).joined(separator: "、"), format: format)
+            UsageChart(series: series, interval: interval, yMax: yMax, accessibilityTitle: title ?? series.map(\.name).joined(separator: L("、")), format: format)
                 .frame(minWidth: 180, maxWidth: .infinity)
                 .overlay {
                     if series.allSatisfy({ $0.values.allSatisfy { $0 == nil } }) {
-                        Text("无数据").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(L("无数据")).font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }
         }
@@ -267,12 +267,12 @@ struct ContentCachePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("内容缓存").font(.system(size: 15, weight: .semibold))
+                Text(L("内容缓存")).font(.system(size: 15, weight: .semibold))
                 Spacer()
-                Button(loading ? "正在读取…" : "读取状态") { load() }
+                Button(loading ? L("正在读取…") : L("读取状态")) { load() }
                     .buttonStyle(SoftButtonStyle(prominent: true))
                     .disabled(loading)
-                Button("共享设置") {
+                Button(L("共享设置")) {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension") {
                         NSWorkspace.shared.open(url)
                     }
@@ -283,12 +283,12 @@ struct ContentCachePanel: View {
             }
             if !entries.isEmpty {
                 Table(entries.map { CacheEntry(key: $0.0, value: $0.1) }) {
-                    TableColumn("项目", value: \.key)
-                    TableColumn("值", value: \.value)
+                    TableColumn(L("项目"), value: \.key)
+                    TableColumn(L("值"), value: \.value)
                 }
                 .scrollContentBackground(.hidden)
             } else if error == nil {
-                Text(loadedAt == nil ? "尚未读取" : "没有返回任何状态")
+                Text(loadedAt == nil ? L("尚未读取") : L("没有返回任何状态"))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -316,7 +316,7 @@ struct ContentCachePanel: View {
                     error = nil
                     entries = dict.keys.sorted().map { key in (key, Self.describe(dict[key] as Any)) }
                     if (dict["Activated"] as? Bool) == false {
-                        error = "内容缓存未开启"
+                        error = L("内容缓存未开启")
                     }
                 case .failure(let e):
                     entries = []
@@ -328,11 +328,11 @@ struct ContentCachePanel: View {
 
     private static func describe(_ value: Any) -> String {
         switch value {
-        case let b as Bool: return b ? "是" : "否"
+        case let b as Bool: return b ? L("是") : L("否")
         case let n as NSNumber: return n.stringValue
         case let s as String: return s
-        case let a as [Any]: return a.isEmpty ? "（无）" : a.map { describe($0) }.joined(separator: "，")
-        case let d as [String: Any]: return d.keys.sorted().map { "\($0)=\(describe(d[$0] as Any))" }.joined(separator: "，")
+        case let a as [Any]: return a.isEmpty ? L("（无）") : a.map { describe($0) }.joined(separator: L("，"))
+        case let d as [String: Any]: return d.keys.sorted().map { "\($0)=\(describe(d[$0] as Any))" }.joined(separator: L("，"))
         default: return String(describing: value)
         }
     }
@@ -351,7 +351,7 @@ struct RecentQuitAppsStrip: View {
         let info = history.recentQuitApps(running: store.result?.apps ?? [])
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("已退出 · \(info.apps.count)")
+                Text(L("已退出 · \(info.apps.count)"))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text(coverageText(info.covered))
@@ -363,7 +363,7 @@ struct RecentQuitAppsStrip: View {
                 }
             }
             if info.apps.isEmpty {
-                Text("无")
+                Text(L("无"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             } else {
@@ -379,7 +379,7 @@ struct RecentQuitAppsStrip: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("过去 12 小时内已退出的应用")
+        .accessibilityLabel(L("过去 12 小时内已退出的应用"))
     }
 
     private func chip(_ app: RecentAppRecord, usage: HistoryUsage?) -> some View {
@@ -397,12 +397,12 @@ struct RecentQuitAppsStrip: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .help("\(app.name)\n最后运行：\(DateText.string(app.lastSeen))\n启动次数：\(app.launches)")
+        .help(L("\(app.name)\n最后运行：\(DateText.string(app.lastSeen))\n启动次数：\(app.launches)"))
         .accessibilityElement(children: .combine)
     }
 
     private func detail(_ app: RecentAppRecord, usage: HistoryUsage?) -> String {
-        var parts = ["\(Self.relative.localizedString(for: app.lastSeen, relativeTo: Date()))退出"]
+        var parts = [L("\(Self.relative.localizedString(for: app.lastSeen, relativeTo: Date()))退出")]
         if let usage, usage.cpuNanos > 0 {
             parts.append("CPU \(Format.cpuTime(usage.cpuSeconds))")
         }
@@ -414,8 +414,8 @@ struct RecentQuitAppsStrip: View {
 
     private func coverageText(_ covered: TimeInterval) -> String {
         let window = HistoryDatabase.recentAppsWindow
-        if covered >= window - 60 { return "已记录完整 12 小时" }
-        return "已记录 \(Format.duration(covered))"
+        if covered >= window - 60 { return L("已记录完整 12 小时") }
+        return L("已记录 \(Format.duration(covered))")
     }
 
     private static var relative: RelativeDateTimeFormatter {

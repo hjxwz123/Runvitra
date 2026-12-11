@@ -17,11 +17,11 @@ public struct LaunchdServiceStatus: Sendable, Equatable {
     public var isRunning: Bool { pid != nil }
 
     public var statusDescription: String {
-        if let pid { return "运行中（PID \(pid)）" }
-        guard let s = lastExitStatus else { return "已停止" }
-        if s == 0 { return "已停止" }
-        if s < 0 { return "已停止（被信号 \(-s) 终止）" }
-        return "已停止（退出码 \(s)）"
+        if let pid { return L("运行中（PID \(pid)）") }
+        guard let s = lastExitStatus else { return L("已停止") }
+        if s == 0 { return L("已停止") }
+        if s < 0 { return L("已停止（被信号 \(-s) 终止）") }
+        return L("已停止（退出码 \(s)）")
     }
 }
 
@@ -187,12 +187,12 @@ public struct LaunchdJobDefinition: Sendable, Equatable {
     /// 运行时机说明。
     public var triggerDescription: String {
         var parts: [String] = []
-        if runAtLoad { parts.append("加载时运行") }
-        if keepAlive { parts.append("保持运行") }
-        if let s = startInterval { parts.append("每 \(s) 秒") }
-        if hasCalendarInterval { parts.append("按日程") }
-        if hasWatchPaths { parts.append("路径变化时") }
-        return parts.isEmpty ? "按需启动" : parts.joined(separator: "、")
+        if runAtLoad { parts.append(L("加载时运行")) }
+        if keepAlive { parts.append(L("保持运行")) }
+        if let s = startInterval { parts.append(L("每 \(s) 秒")) }
+        if hasCalendarInterval { parts.append(L("按日程")) }
+        if hasWatchPaths { parts.append(L("路径变化时")) }
+        return parts.isEmpty ? L("按需启动") : parts.joined(separator: L("、"))
     }
 }
 
@@ -210,11 +210,11 @@ public enum LaunchdScope: String, Sendable, Codable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .userAgent: return "用户代理（仅当前用户）"
-        case .globalAgent: return "全局代理（所有用户登录时）"
-        case .globalDaemon: return "系统守护进程（开机时）"
-        case .systemAgent: return "macOS 自带代理"
-        case .systemDaemon: return "macOS 自带守护进程"
+        case .userAgent: return L("用户代理（仅当前用户）")
+        case .globalAgent: return L("全局代理（所有用户登录时）")
+        case .globalDaemon: return L("系统守护进程（开机时）")
+        case .systemAgent: return L("macOS 自带代理")
+        case .systemDaemon: return L("macOS 自带守护进程")
         }
     }
 

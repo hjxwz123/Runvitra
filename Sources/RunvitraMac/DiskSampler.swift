@@ -44,7 +44,7 @@ public final class DiskSampler {
                 let protocolInfo = IOKitUtil.searchParents(service, "Protocol Characteristics") as? [String: Any]
                 let location = protocolInfo?["Physical Interconnect Location"] as? String
                 let isInternal: Bool? = location.map { $0 == "Internal" }
-                info = DiskName(bsd: bsd, name: product ?? bsd ?? "磁盘", isInternal: isInternal)
+                info = DiskName(bsd: bsd, name: product ?? bsd ?? L("磁盘"), isInternal: isInternal)
                 nameCache[entryID] = info
             }
 

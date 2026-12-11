@@ -10,12 +10,12 @@ enum ProcessLens: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .overview: return "概览"
+        case .overview: return L("概览")
         case .cpu: return "CPU"
-        case .memory: return "内存"
-        case .energy: return "能耗"
-        case .disk: return "磁盘"
-        case .network: return "网络"
+        case .memory: return L("内存")
+        case .energy: return L("能耗")
+        case .disk: return L("磁盘")
+        case .network: return L("网络")
         case .gpu: return "GPU"
         }
     }
@@ -82,9 +82,9 @@ enum ProcessLayout: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .grouped: return "按类型分组"
-        case .flat: return "平铺列表"
-        case .tree: return "进程树"
+        case .grouped: return L("按类型分组")
+        case .flat: return L("平铺列表")
+        case .tree: return L("进程树")
         }
     }
 

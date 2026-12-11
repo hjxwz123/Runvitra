@@ -19,6 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
+      - name: Translations cover every UI string
+        run: python3 scripts/l10n.py check
       - name: swift test (RunvitraCore)
         run: swift test
 

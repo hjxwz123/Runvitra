@@ -28,26 +28,26 @@ struct TerminationRequest: Identifiable, Equatable {
     let blocked: [String]
 
     var title: String {
-        if targets.count == 1 { return "\(kind.title)「\(targets[0].name)」？" }
-        return "\(kind.title) \(targets.count) 个进程？"
+        if targets.count == 1 { return L("\(kind.title)「\(targets[0].name)」？") }
+        return L("\(kind.title) \(targets.count) 个进程？")
     }
 
     var message: String {
         var lines: [String] = []
         switch kind {
         case .quit:
-            lines.append("应用会收到正常的退出请求，可以先保存数据；普通进程会收到 SIGTERM。")
+            lines.append(L("应用会收到正常的退出请求，可以先保存数据；普通进程会收到 SIGTERM。"))
         case .forceKill:
-            lines.append("进程会被立即终止（SIGKILL），未保存的数据会丢失。")
+            lines.append(L("进程会被立即终止（SIGKILL），未保存的数据会丢失。"))
         }
-        let names = targets.prefix(6).map { "· \($0.name)（PID \($0.identity.pid)）" }
+        let names = targets.prefix(6).map { L("· \($0.name)（PID \($0.identity.pid)）") }
         lines.append(contentsOf: names)
-        if targets.count > 6 { lines.append("· 以及另外 \(targets.count - 6) 个进程") }
+        if targets.count > 6 { lines.append(L("· 以及另外 \(targets.count - 6) 个进程")) }
         for t in targets {
             if case .critical(let warning) = t.protection { lines.append("⚠️ " + warning) }
         }
-        if !blocked.isEmpty { lines.append("以下目标不会被处理：" + blocked.joined(separator: "；")) }
-        lines.append("执行前会再次核对 PID 与启动时间，目标已退出或已变化时不会执行。")
+        if !blocked.isEmpty { lines.append(L("以下目标不会被处理：") + blocked.joined(separator: L("；"))) }
+        lines.append(L("执行前会再次核对 PID 与启动时间，目标已退出或已变化时不会执行。"))
         return lines.joined(separator: "\n")
     }
 }
@@ -60,19 +60,19 @@ struct SignalRequest: Identifiable, Equatable {
     let blocked: [String]
 
     var title: String {
-        if targets.count == 1 { return "向「\(targets[0].name)」发送 \(signal.name)？" }
-        return "向 \(targets.count) 个进程发送 \(signal.name)？"
+        if targets.count == 1 { return L("向「\(targets[0].name)」发送 \(signal.name)？") }
+        return L("向 \(targets.count) 个进程发送 \(signal.name)？")
     }
 
     var message: String {
-        var lines = [signal.title + "：" + signal.effect]
-        lines += targets.prefix(6).map { "· \($0.name)（PID \($0.identity.pid)）" }
-        if targets.count > 6 { lines.append("· 以及另外 \(targets.count - 6) 个进程") }
+        var lines = [signal.title + L("：") + signal.effect]
+        lines += targets.prefix(6).map { L("· \($0.name)（PID \($0.identity.pid)）") }
+        if targets.count > 6 { lines.append(L("· 以及另外 \(targets.count - 6) 个进程")) }
         for t in targets {
             if case .critical(let warning) = t.protection { lines.append("⚠️ " + warning) }
         }
-        if !blocked.isEmpty { lines.append("以下目标不会被处理：" + blocked.joined(separator: "；")) }
-        lines.append("执行前会再次核对 PID 与启动时间。")
+        if !blocked.isEmpty { lines.append(L("以下目标不会被处理：") + blocked.joined(separator: L("；"))) }
+        lines.append(L("执行前会再次核对 PID 与启动时间。"))
         return lines.joined(separator: "\n")
     }
 }
@@ -384,7 +384,7 @@ final class AppModel: ObservableObject {
             let display = name ?? r.name
             let protection = TerminationGuard.protection(pid: r.pid, name: r.name, ownPID: own)
             if case .blocked(let reason) = protection {
-                blocked.append("\(display)：\(reason)")
+                blocked.append(L("\(display)：\(reason)"))
                 return
             }
             targets.append(TerminationTarget(identity: r.identity, name: display, protection: protection, isApp: store.appPIDs.contains(r.pid)))
@@ -427,8 +427,8 @@ final class AppModel: ObservableObject {
             show(messages[0], isError: failures > 0)
         } else {
             let summary = failures == 0
-                ? "已处理 \(messages.count) 个进程。"
-                : "已处理 \(messages.count) 个进程，其中 \(failures) 个失败：" + messages.prefix(3).joined(separator: " ")
+                ? L("已处理 \(messages.count) 个进程。")
+                : L("已处理 \(messages.count) 个进程，其中 \(failures) 个失败：") + messages.prefix(3).joined(separator: " ")
             show(summary, isError: failures > 0)
         }
         Task { @MainActor [weak self] in
@@ -448,13 +448,13 @@ final class AppModel: ObservableObject {
             guard let r = store.recordsByIdentity[id] else { continue }
             let protection = TerminationGuard.protection(pid: r.pid, name: r.name, ownPID: signal == .resume ? -1 : own)
             if case .blocked(let reason) = protection {
-                blocked.append("\(r.name)：\(reason)")
+                blocked.append(L("\(r.name)：\(reason)"))
                 continue
             }
             targets.append(TerminationTarget(identity: r.identity, name: r.name, protection: protection, isApp: store.appPIDs.contains(r.pid)))
         }
         guard !targets.isEmpty else {
-            show(blocked.isEmpty ? "没有选中进程。" : blocked.joined(separator: "\n"), isError: true)
+            show(blocked.isEmpty ? L("没有选中进程。") : blocked.joined(separator: "\n"), isError: true)
             return
         }
         let request = SignalRequest(signal: signal, targets: targets, blocked: blocked)
@@ -474,7 +474,7 @@ final class AppModel: ObservableObject {
             if !outcome.isSuccess { failures += 1 }
             messages.append(outcome.message)
         }
-        show(messages.count == 1 ? messages[0] : "已向 \(messages.count) 个进程发送 \(request.signal.name)" + (failures > 0 ? "，\(failures) 个失败。" : "。"), isError: failures > 0)
+        show(messages.count == 1 ? messages[0] : L("已向 \(messages.count) 个进程发送 \(request.signal.name)") + (failures > 0 ? L("，\(failures) 个失败。") : L("。")), isError: failures > 0)
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             self?.refreshNow()
@@ -502,9 +502,9 @@ final class AppModel: ObservableObject {
         switch page {
         case .processes: return "\(processFilter.title) · \(processLayout.title)"
         case .performance: return performance.cpuInfo.brand
-        case .appHistory: return "仅含 Runvitra 运行期间采集的数据"
-        case .repository: return "源代码、发布版本与问题反馈"
-        case .about: return "版本 \(UpdateChecker.currentVersion)"
+        case .appHistory: return L("仅含 Runvitra 运行期间采集的数据")
+        case .repository: return L("源代码、发布版本与问题反馈")
+        case .about: return L("版本 \(UpdateChecker.currentVersion)")
         default: return nil
         }
     }
@@ -522,7 +522,7 @@ final class AppModel: ObservableObject {
             return URL(fileURLWithPath: BundlePath.outermostAppBundle(of: path) ?? path)
         }
         if urls.isEmpty {
-            show("无法取得所选进程的可执行文件路径（可能属于其他用户）。", isError: true)
+            show(L("无法取得所选进程的可执行文件路径（可能属于其他用户）。"), isError: true)
         } else {
             NSWorkspace.shared.activateFileViewerSelecting(urls)
         }
@@ -540,7 +540,7 @@ final class AppModel: ObservableObject {
     /// 导出当前完整快照（不受搜索影响）。
     func exportCSV() {
         guard store.result != nil else {
-            show("还没有采样数据。", isError: true)
+            show(L("还没有采样数据。"), isError: true)
             return
         }
         let panel = NSSavePanel()
@@ -548,16 +548,16 @@ final class AppModel: ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         panel.nameFieldStringValue = "Runvitra-\(formatter.string(from: Date())).csv"
-        panel.message = "导出全部 \(store.processCount) 个进程的当前快照（不受搜索影响）。数值列为原始数字；读不到的值写为 pending / denied / unsupported / unavailable。"
+        panel.message = L("导出全部 \(store.processCount) 个进程的当前快照（不受搜索影响）。数值列为原始数字；读不到的值写为 pending / denied / unsupported / unavailable。")
         panel.canCreateDirectories = true
         let csv = ProcessCSVExporter.export(sections: store.sections, cpuMode: settings.cpuMode, logicalCores: store.logicalCores)
         let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             do {
                 try csv.write(to: url, atomically: true, encoding: .utf8)
-                self?.show("已导出到 \(url.lastPathComponent)。")
+                self?.show(L("已导出到 \(url.lastPathComponent)。"))
             } catch {
-                self?.show("导出失败：\(error.localizedDescription)", isError: true)
+                self?.show(L("导出失败：\(error.localizedDescription)"), isError: true)
             }
         }
         if let window = mainWindow {

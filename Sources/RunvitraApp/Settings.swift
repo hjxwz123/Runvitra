@@ -11,15 +11,15 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .processes: return "进程"
-        case .performance: return "性能"
-        case .appHistory: return "应用历史"
-        case .startup: return "启动项"
-        case .services: return "服务"
-        case .users: return "用户"
-        case .settings: return "设置"
-        case .repository: return "仓库"
-        case .about: return "关于"
+        case .processes: return L("进程")
+        case .performance: return L("性能")
+        case .appHistory: return L("应用历史")
+        case .startup: return L("启动项")
+        case .services: return L("服务")
+        case .users: return L("用户")
+        case .settings: return L("设置")
+        case .repository: return L("仓库")
+        case .about: return L("关于")
         }
     }
 
@@ -57,8 +57,8 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .monitor: return "监视"
-            case .system: return "系统"
+            case .monitor: return L("监视")
+            case .system: return L("系统")
             case .app: return "Runvitra"
             }
         }
@@ -87,12 +87,12 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
 
     var searchPrompt: String? {
         switch self {
-        case .processes: return "名称、PID、:端口、用户或路径"
+        case .processes: return L("名称、PID、:端口、用户或路径")
         case .performance: return nil
-        case .appHistory: return "搜索应用"
-        case .startup: return "搜索启动项"
-        case .services: return "搜索服务"
-        case .users: return "搜索用户"
+        case .appHistory: return L("搜索应用")
+        case .startup: return L("搜索启动项")
+        case .services: return L("搜索服务")
+        case .users: return L("搜索用户")
         case .settings, .repository, .about: return nil
         }
     }
@@ -106,12 +106,12 @@ enum UpdateSpeed: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .high: return "高（每 0.5 秒）"
-        case .normal: return "正常（每 1 秒）"
-        case .often: return "经常（每 2 秒）"
-        case .low: return "低（每 4 秒）"
-        case .normally: return "一般（每 5 秒）"
-        case .paused: return "已暂停"
+        case .high: return L("高（每 0.5 秒）")
+        case .normal: return L("正常（每 1 秒）")
+        case .often: return L("经常（每 2 秒）")
+        case .low: return L("低（每 4 秒）")
+        case .normally: return L("一般（每 5 秒）")
+        case .paused: return L("已暂停")
         }
     }
 
@@ -135,9 +135,9 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
+        case .system: return L("跟随系统")
+        case .light: return L("浅色")
+        case .dark: return L("深色")
         }
     }
 
@@ -159,15 +159,15 @@ enum AccentChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .indigo: return "靛蓝"
-        case .system: return "跟随系统"
-        case .blue: return "蓝色"
-        case .purple: return "紫色"
-        case .pink: return "粉色"
-        case .orange: return "橙色"
-        case .green: return "绿色"
-        case .teal: return "青色"
-        case .graphite: return "石墨"
+        case .indigo: return L("靛蓝")
+        case .system: return L("跟随系统")
+        case .blue: return L("蓝色")
+        case .purple: return L("紫色")
+        case .pink: return L("粉色")
+        case .orange: return L("橙色")
+        case .green: return L("绿色")
+        case .teal: return L("青色")
+        case .graphite: return L("石墨")
         }
     }
 
@@ -205,10 +205,10 @@ enum MenuBarLabelStyle: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .icon: return "只显示图标"
-        case .cpu: return "图标和 CPU 百分比"
-        case .cpuAndMemory: return "CPU 和内存百分比"
-        case .cpuGraph: return "CPU 历史小图"
+        case .icon: return L("只显示图标")
+        case .cpu: return L("图标和 CPU 百分比")
+        case .cpuAndMemory: return L("CPU 和内存百分比")
+        case .cpuGraph: return L("CPU 历史小图")
         }
     }
 }
@@ -221,12 +221,12 @@ enum DockIconMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .appIcon: return "应用图标"
-        case .cpuUsage: return "显示 CPU 使用率"
-        case .cpuHistory: return "显示 CPU 历史记录"
-        case .memory: return "显示内存使用率"
-        case .network: return "显示网络使用率"
-        case .disk: return "显示磁盘活动"
+        case .appIcon: return L("应用图标")
+        case .cpuUsage: return L("显示 CPU 使用率")
+        case .cpuHistory: return L("显示 CPU 历史记录")
+        case .memory: return L("显示内存使用率")
+        case .network: return L("显示网络使用率")
+        case .disk: return L("显示磁盘活动")
         }
     }
 }

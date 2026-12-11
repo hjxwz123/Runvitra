@@ -64,7 +64,7 @@ public enum Format {
         let m = (total % 3600) / 60
         let s = total % 60
         let clock = String(format: "%d:%02d:%02d", h, m, s)
-        return days > 0 ? "\(days) 天 \(clock)" : clock
+        return days > 0 ? L("\(days) 天 \(clock)") : clock
     }
 
     /// 毫秒级延迟。

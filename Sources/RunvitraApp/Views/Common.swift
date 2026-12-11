@@ -19,11 +19,11 @@ struct MetricDisplay: Equatable {
     static func make<V>(_ title: String, _ m: Measured<V>, partialMissing: Int = 0, heat: Double = 0, format: (V) -> String) -> MetricDisplay {
         if let v = m.value {
             let text = format(v) + (partialMissing > 0 ? "*" : "")
-            let note = partialMissing > 0 ? "（另有 \(partialMissing) 个子进程无法读取，未计入）" : ""
-            return MetricDisplay(text: text, status: .measured, heat: min(1, max(0, heat)), help: "\(title)：\(format(v))\(note)", accessibility: "\(title) \(format(v))\(note)")
+            let note = partialMissing > 0 ? L("（另有 \(partialMissing) 个子进程无法读取，未计入）") : ""
+            return MetricDisplay(text: text, status: .measured, heat: min(1, max(0, heat)), help: L("\(title)：\(format(v))\(note)"), accessibility: "\(title) \(format(v))\(note)")
         }
         let s = m.status
-        return MetricDisplay(text: s.shortLabel, status: s, heat: 0, help: "\(title)：\(s.explanation)", accessibility: "\(title)：\(s.explanation)")
+        return MetricDisplay(text: s.shortLabel, status: s, heat: 0, help: L("\(title)：\(s.explanation)"), accessibility: L("\(title)：\(s.explanation)"))
     }
 
     static func make<V: AdditiveArithmetic & Equatable>(_ title: String, _ sum: MeasuredSum<V>, heat: Double = 0, format: (V) -> String) -> MetricDisplay {
@@ -52,15 +52,15 @@ struct PortsDisplay: Equatable {
     }
 
     var help: String {
-        guard let ports else { return "端口：\(status.explanation)" }
-        var text = "端口\n" + ports.detail
-        if missing > 0 { text += "\n另有 \(missing) 个成员进程属于其他用户，无法读取，未计入" }
+        guard let ports else { return L("端口：\(status.explanation)") }
+        var text = L("端口\n") + ports.detail
+        if missing > 0 { text += L("\n另有 \(missing) 个成员进程属于其他用户，无法读取，未计入") }
         return text
     }
 
     var accessibility: String {
-        guard let ports else { return "端口：\(status.shortLabel)" }
-        return ports.isEmpty ? "没有监听端口" : "监听端口 \(ports.summary)"
+        guard let ports else { return L("端口：\(status.shortLabel)") }
+        return ports.isEmpty ? L("没有监听端口") : L("监听端口 \(ports.summary)")
     }
 
     var copyText: String { ports?.summary ?? "" }
@@ -226,7 +226,7 @@ struct ToastView: View {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("关闭提示")
+                .accessibilityLabel(L("关闭提示"))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

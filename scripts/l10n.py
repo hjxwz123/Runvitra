@@ -170,9 +170,10 @@ def wrap(paths):
         src = open(path, encoding="utf-8").read()
         _, lits = scan(src)
         targets = [l for l in lits if l.has_cjk and not preceded_by_L(src, l.start)]
-        # 从后往前替换，嵌套的字面量（在外层之后收集）先处理也不影响外层位置。
-        for lit in sorted(targets, key=lambda l: l.start, reverse=True):
-            src = src[:lit.start] + "L(" + src[lit.start:lit.end] + ")" + src[lit.end:]
+        # 插入点从后往前处理，嵌套的字面量（插值里的）不会让外层的位置错开。
+        inserts = [(l.end, 0, ")") for l in targets] + [(l.start, 1, "L(") for l in targets]
+        for pos, _, text in sorted(inserts, reverse=True):
+            src = src[:pos] + text + src[pos:]
         if targets:
             open(path, "w", encoding="utf-8").write(src)
             total += len(targets)

@@ -38,8 +38,8 @@ struct RootView: View {
             titleVisibility: .visible,
             presenting: model.signalRequest
         ) { request in
-            Button("发送 \(request.signal.name)", role: .destructive) { model.perform(request) }
-            Button("取消", role: .cancel) { model.signalRequest = nil }
+            Button(L("发送 \(request.signal.name)"), role: .destructive) { model.perform(request) }
+            Button(L("取消"), role: .cancel) { model.signalRequest = nil }
         } message: { request in
             Text(request.message)
         }
@@ -50,7 +50,7 @@ struct RootView: View {
             presenting: model.terminationRequest
         ) { request in
             Button(request.kind.title, role: .destructive) { model.perform(request) }
-            Button("取消", role: .cancel) { model.terminationRequest = nil }
+            Button(L("取消"), role: .cancel) { model.terminationRequest = nil }
         } message: { request in
             Text(request.message)
         }
@@ -121,7 +121,7 @@ private struct Sidebar: View {
                         model.page = .performance
                         model.performanceDevice = PerfDevice.thermal.id
                     } label: {
-                        Label("风扇为手动模式", systemImage: "fanblades.fill")
+                        Label(L("风扇为手动模式"), systemImage: "fanblades.fill")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Theme.fan)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -163,7 +163,7 @@ private struct VersionTag: View {
                 Spacer()
                 if case .available? = updates.verdict {
                     Circle().fill(Theme.accent).frame(width: 6, height: 6)
-                        .accessibilityLabel("有新版本")
+                        .accessibilityLabel(L("有新版本"))
                 }
                 Text(UpdateChecker.currentVersion)
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
@@ -179,8 +179,8 @@ private struct VersionTag: View {
             .onHover { hovering = $0 }
         }
         .buttonStyle(.plain)
-        .help("关于 Runvitra")
-        .accessibilityLabel("关于 Runvitra，版本 \(UpdateChecker.currentVersion)")
+        .help(L("关于 Runvitra"))
+        .accessibilityLabel(L("关于 Runvitra，版本 \(UpdateChecker.currentVersion)"))
     }
 }
 
@@ -226,7 +226,7 @@ private struct SidebarItem: View {
         .padding(.horizontal, 10)
         .accessibilityLabel(page.title)
         .accessibilityAddTraits(selected ? AccessibilityTraits([.isButton, .isSelected]) : AccessibilityTraits.isButton)
-        .help("\(page.title)（⌘\(String(page.shortcut.character))）")
+        .help(L("\(page.title)（⌘\(String(page.shortcut.character))）"))
     }
 }
 
@@ -242,9 +242,9 @@ private struct PulseCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 row("CPU", Format.measured(s.cpu) { Format.percent($0.busy * 100, digits: 0) }, performance.cpu.values, Theme.cpu)
-                row("内存", Format.measured(s.memory) { Format.percent($0.usedFraction * 100, digits: 0) }, performance.memory.values, Theme.memory)
+                row(L("内存"), Format.measured(s.memory) { Format.percent($0.usedFraction * 100, digits: 0) }, performance.memory.values, Theme.memory)
                 HStack(spacing: 6) {
-                    Text("网络").foregroundStyle(.secondary)
+                    Text(L("网络")).foregroundStyle(.secondary)
                     Spacer(minLength: 4)
                     Text("↓\(Format.measured(s.totalReceiveRate) { Format.bitRate($0) })  ↑\(Format.measured(s.totalSendRate) { Format.bitRate($0) })")
                         .monospacedDigit()
@@ -327,10 +327,10 @@ private struct PageHeader: View {
                 Button {
                     model.refreshNow()
                 } label: {
-                    Label("已暂停", systemImage: "pause.circle.fill")
+                    Label(L("已暂停"), systemImage: "pause.circle.fill")
                 }
                 .buttonStyle(SoftButtonStyle())
-                .help("实时更新已暂停，点按刷新一次（⌘R）")
+                .help(L("实时更新已暂停，点按刷新一次（⌘R）"))
             }
             if let prompt = model.page.searchPrompt {
                 SearchField(text: $model.searchText, prompt: prompt, focus: $searchFocused)
@@ -366,8 +366,8 @@ private struct ProcessActions: View {
                 Image(systemName: "plus")
             }
             .buttonStyle(IconButtonStyle())
-            .help("运行新任务（⌘N）")
-            .accessibilityLabel("运行新任务")
+            .help(L("运行新任务（⌘N）"))
+            .accessibilityLabel(L("运行新任务"))
 
             Button {
                 model.showStopDialog = true
@@ -376,46 +376,46 @@ private struct ProcessActions: View {
             }
             .buttonStyle(IconButtonStyle())
             .disabled(!model.canTerminateSelection)
-            .help("退出或强制退出所选进程（⌫）")
-            .accessibilityLabel("退出所选进程")
+            .help(L("退出或强制退出所选进程（⌫）"))
+            .accessibilityLabel(L("退出所选进程"))
 
             Menu {
-                Picker("更新速度", selection: $settings.updateSpeed) {
+                Picker(L("更新速度"), selection: $settings.updateSpeed) {
                     ForEach(UpdateSpeed.allCases) { Text($0.title).tag($0) }
                 }
-                Button("立即刷新") { model.refreshNow() }
-                Toggle("窗口置顶", isOn: $settings.alwaysOnTop)
+                Button(L("立即刷新")) { model.refreshNow() }
+                Toggle(L("窗口置顶"), isOn: $settings.alwaysOnTop)
                 Divider()
-                Menu("发送信号") {
+                Menu(L("发送信号")) {
                     ForEach(ProcessSignal.menuOrder) { s in
                         Button(s.title) { model.requestSignal(s) }
                     }
                 }
                 .disabled(model.selectedRecords.isEmpty)
-                Button("对所选进程运行 Spindump…") {
+                Button(L("对所选进程运行 Spindump…")) {
                     if let r = model.selectedRecords.first { model.diagnostics.spindump(target: r, model: model) }
                 }
                 .disabled(model.selectedRecords.count != 1 || model.diagnostics.isBusy)
-                Button("对所有进程运行 Spindump…") { model.diagnostics.spindump(target: nil, model: model) }
+                Button(L("对所有进程运行 Spindump…")) { model.diagnostics.spindump(target: nil, model: model) }
                     .disabled(model.diagnostics.isBusy)
-                Button("收集系统诊断…") { model.diagnostics.sysdiagnose(model: model) }
+                Button(L("收集系统诊断…")) { model.diagnostics.sysdiagnose(model: model) }
                     .disabled(model.diagnostics.isBusy)
                 Divider()
                 if model.processLayout == .tree {
-                    Button("全部展开") { model.collapsedTree.removeAll() }
-                    Button("全部收起") { model.collapsedTree = Set((model.store.result?.processes ?? []).map(\.identity)) }
+                    Button(L("全部展开")) { model.collapsedTree.removeAll() }
+                    Button(L("全部收起")) { model.collapsedTree = Set((model.store.result?.processes ?? []).map(\.identity)) }
                 } else if model.processLayout == .grouped {
-                    Button("展开所有应用") { model.expandedGroups = Set(model.store.sections.flatMap(\.items).compactMap { if case .group(let g) = $0 { return g.id } else { return nil } }) }
-                    Button("收起所有应用") { model.expandedGroups.removeAll() }
+                    Button(L("展开所有应用")) { model.expandedGroups = Set(model.store.sections.flatMap(\.items).compactMap { if case .group(let g) = $0 { return g.id } else { return nil } }) }
+                    Button(L("收起所有应用")) { model.expandedGroups.removeAll() }
                 }
-                Button("恢复此透镜的默认列") { model.resetLensColumns() }
+                Button(L("恢复此透镜的默认列")) { model.resetLensColumns() }
                 Divider()
-                Button("导出 CSV…") { model.exportCSV() }
-                Button("清除 CPU 历史记录") { model.performance.clearCPUHistory() }
+                Button(L("导出 CSV…")) { model.exportCSV() }
+                Button(L("清除 CPU 历史记录")) { model.performance.clearCPUHistory() }
                 Divider()
-                Button("CPU 使用率窗口") { openWindow(id: FloatingWindowID.cpuUsage) }
-                Button("CPU 历史记录窗口") { openWindow(id: FloatingWindowID.cpuHistory) }
-                Button("GPU 历史记录窗口") { openWindow(id: FloatingWindowID.gpuHistory) }
+                Button(L("CPU 使用率窗口")) { openWindow(id: FloatingWindowID.cpuUsage) }
+                Button(L("CPU 历史记录窗口")) { openWindow(id: FloatingWindowID.cpuHistory) }
+                Button(L("GPU 历史记录窗口")) { openWindow(id: FloatingWindowID.gpuHistory) }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -423,8 +423,8 @@ private struct ProcessActions: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .frame(width: 30, height: 28)
-            .help("更多")
-            .accessibilityLabel("更多")
+            .help(L("更多"))
+            .accessibilityLabel(L("更多"))
         }
     }
 }

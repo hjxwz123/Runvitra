@@ -18,11 +18,11 @@ public struct CodeSignatureInfo: Sendable, Equatable {
     /// 简短的发布者名称。
     public var publisher: String {
         switch validity {
-        case .unsigned: return "未签名"
-        case .invalid: return "签名无效"
+        case .unsigned: return L("未签名")
+        case .invalid: return L("签名无效")
         case .valid:
             if isApple { return "Apple" }
-            guard let signer else { return teamIdentifier ?? "已签名（未知发布者）" }
+            guard let signer else { return teamIdentifier ?? L("已签名（未知发布者）") }
             // 去掉证书类型前缀和团队 ID 后缀。
             var name = signer
             for prefix in ["Developer ID Application: ", "Apple Development: ", "Apple Distribution: ", "Mac Developer: ", "3rd Party Mac Developer Application: "] where name.hasPrefix(prefix) {
@@ -56,7 +56,7 @@ public enum CodeSignature {
         var staticCode: SecStaticCode?
         let url = URL(fileURLWithPath: path) as CFURL
         guard SecStaticCodeCreateWithPath(url, [], &staticCode) == errSecSuccess, let code = staticCode else {
-            return CodeSignatureInfo(validity: .invalid("无法读取"), signer: nil, teamIdentifier: nil, isApple: false)
+            return CodeSignatureInfo(validity: .invalid(L("无法读取")), signer: nil, teamIdentifier: nil, isApple: false)
         }
         let status = SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSDoNotValidateResources), nil)
         if status == errSecCSUnsigned {

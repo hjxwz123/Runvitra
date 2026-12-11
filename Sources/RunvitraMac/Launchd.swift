@@ -16,7 +16,7 @@ public struct LaunchdService: Sendable, Identifiable, Equatable {
         case user
         case system
 
-        public var title: String { self == .user ? "当前用户" : "系统" }
+        public var title: String { self == .user ? L("当前用户") : L("系统") }
     }
 
     public var id: String { domain.rawValue + ":" + label }
@@ -28,8 +28,8 @@ public struct LaunchdService: Sendable, Identifiable, Equatable {
     public var plist: LaunchdPlistItem?
 
     public var stateTitle: String {
-        if disabled == true { return status.isRunning ? "运行中（已标记禁用）" : "已禁用" }
-        return status.isRunning ? "运行中" : "已停止"
+        if disabled == true { return status.isRunning ? L("运行中（已标记禁用）") : L("已禁用") }
+        return status.isRunning ? L("运行中") : L("已停止")
     }
 }
 
@@ -87,7 +87,7 @@ public enum LaunchdReader {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             let message = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            throw ReadError.launchctlFailed("launchctl \(arguments.joined(separator: " ")) 失败（\(process.terminationStatus)）：\(message)")
+            throw ReadError.launchctlFailed(L("launchctl \(arguments.joined(separator: " ")) 失败（\(process.terminationStatus)）：\(message)"))
         }
         return String(decoding: data, as: UTF8.self)
     }
@@ -139,10 +139,10 @@ public struct StartupItem: Sendable, Identifiable, Equatable {
 
         public var title: String {
             switch self {
-            case .enabled: return "已启用"
-            case .disabled: return "已禁用"
-            case .requiresApproval: return "等待批准"
-            case .notRegistered: return "未注册"
+            case .enabled: return L("已启用")
+            case .disabled: return L("已禁用")
+            case .requiresApproval: return L("等待批准")
+            case .notRegistered: return L("未注册")
             case .unknown(let s): return s
             }
         }
@@ -161,9 +161,9 @@ public struct StartupItem: Sendable, Identifiable, Equatable {
 
     public var kindTitle: String {
         switch kind {
-        case .thisApp: return "登录项（本应用）"
+        case .thisApp: return L("登录项（本应用）")
         case .launchd(let scope): return scope.title
-        case .loginItem: return "登录时打开"
+        case .loginItem: return L("登录时打开")
         }
     }
 }
@@ -179,15 +179,15 @@ public enum StartupItemsReader {
         case .enabled: status = .enabled
         case .requiresApproval: status = .requiresApproval
         case .notRegistered: status = .notRegistered
-        case .notFound: status = .unknown("未找到")
-        @unknown default: status = .unknown("未知")
+        case .notFound: status = .unknown(L("未找到"))
+        @unknown default: status = .unknown(L("未知"))
         }
         return StartupItem(
             id: "this-app",
             name: "Runvitra",
             kind: .thisApp,
             status: status,
-            trigger: "登录时打开",
+            trigger: L("登录时打开"),
             executablePath: Bundle.main.executablePath,
             plistPath: nil,
             appBundlePath: Bundle.main.bundlePath,
@@ -216,8 +216,8 @@ public enum StartupItemsReader {
             case .enabled: status = .enabled
             case .requiresApproval: status = .requiresApproval
             case .notRegistered: status = .notRegistered
-            case .notFound: status = .unknown("未记录")
-            @unknown default: status = .unknown("未知")
+            case .notFound: status = .unknown(L("未记录"))
+            @unknown default: status = .unknown(L("未知"))
             }
             if job.disabledKey == true, status != .enabled { status = .disabled }
             let exe = job.executablePath
@@ -226,7 +226,7 @@ public enum StartupItemsReader {
                 ?? exe.map { ($0 as NSString).lastPathComponent }
                 ?? job.label
             let publisher = exe.flatMap { path -> String? in
-                FileManager.default.fileExists(atPath: path) ? CodeSignature.info(forPath: bundle ?? path).publisher : "文件不存在"
+                FileManager.default.fileExists(atPath: path) ? CodeSignature.info(forPath: bundle ?? path).publisher : L("文件不存在")
             }
             return StartupItem(
                 id: item.path,
@@ -257,14 +257,14 @@ public enum StartupItemsReader {
         end tell
         """
         guard let script = NSAppleScript(source: source) else {
-            return .failure(LaunchdReader.ReadError.launchctlFailed("无法创建脚本"))
+            return .failure(LaunchdReader.ReadError.launchctlFailed(L("无法创建脚本")))
         }
         var errorInfo: NSDictionary?
         let descriptor = script.executeAndReturnError(&errorInfo)
         if let errorInfo {
-            let message = (errorInfo[NSAppleScript.errorMessage] as? String) ?? "未知错误"
+            let message = (errorInfo[NSAppleScript.errorMessage] as? String) ?? L("未知错误")
             let code = (errorInfo[NSAppleScript.errorNumber] as? Int) ?? 0
-            let hint = code == -1743 ? "（没有获得自动化授权，可在「系统设置 › 隐私与安全性 › 自动化」中允许 Runvitra 控制「系统事件」）" : ""
+            let hint = code == -1743 ? L("（没有获得自动化授权，可在「系统设置 › 隐私与安全性 › 自动化」中允许 Runvitra 控制「系统事件」）") : ""
             return .failure(LaunchdReader.ReadError.launchctlFailed(message + hint))
         }
         let text = descriptor.stringValue ?? ""
@@ -278,7 +278,7 @@ public enum StartupItemsReader {
                 name: name,
                 kind: .loginItem,
                 status: .enabled,
-                trigger: hidden ? "登录时打开（隐藏）" : "登录时打开",
+                trigger: hidden ? L("登录时打开（隐藏）") : L("登录时打开"),
                 executablePath: path,
                 plistPath: nil,
                 appBundlePath: path.flatMap { $0.hasSuffix(".app") || $0.hasSuffix(".app/") ? $0 : BundlePath.outermostAppBundle(of: $0) },

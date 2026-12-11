@@ -30,15 +30,15 @@ struct MenuBarLabel: View {
                 Image(systemName: "cpu")
                 Text(cpu).monospacedDigit()
             }
-            .accessibilityLabel("Runvitra，CPU \(cpu)")
+            .accessibilityLabel(L("Runvitra，CPU \(cpu)"))
         case .cpuAndMemory:
             let mem = s.memory.value.map { Format.percent($0.usedFraction * 100, digits: 0) } ?? "—"
-            Text("CPU \(cpu)  内存 \(mem)")
+            Text(L("CPU \(cpu)  内存 \(mem)"))
                 .monospacedDigit()
-                .accessibilityLabel("Runvitra，CPU \(cpu)，内存 \(mem)")
+                .accessibilityLabel(L("Runvitra，CPU \(cpu)，内存 \(mem)"))
         case .cpuGraph:
             Image(nsImage: MenuBarGraph.image(values: performance.cpu.values))
-                .accessibilityLabel("Runvitra，CPU \(cpu)")
+                .accessibilityLabel(L("Runvitra，CPU \(cpu)"))
         }
     }
 }
@@ -142,9 +142,9 @@ private struct MenuBarContent: View {
                 Text("Runvitra").font(.system(size: 13, weight: .semibold))
                 Spacer()
                 if settings.updateSpeed == .paused {
-                    Pill(text: "已暂停", color: .orange, systemImage: "pause.fill")
+                    Pill(text: L("已暂停"), color: .orange, systemImage: "pause.fill")
                 } else {
-                    Text("\(performance.processCount) 个进程")
+                    Text(L("\(performance.processCount) 个进程"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -154,19 +154,19 @@ private struct MenuBarContent: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 MiniTile(title: "CPU", value: Format.measured(s.cpu) { Format.percent($0.busy * 100, digits: 0) },
                          values: performance.cpu.values, color: Theme.cpu, yMax: 100) { open(.performance) }
-                MiniTile(title: "内存", value: Format.measured(s.memory) { Format.bytes($0.usedBytes) },
+                MiniTile(title: L("内存"), value: Format.measured(s.memory) { Format.bytes($0.usedBytes) },
                          values: performance.memory.values, color: Theme.memory, yMax: 100) { open(.performance) }
-                MiniTile(title: "网络", value: "↓" + Format.measured(s.totalReceiveRate) { Format.bitRate($0) },
+                MiniTile(title: L("网络"), value: "↓" + Format.measured(s.totalReceiveRate) { Format.bitRate($0) },
                          values: performance.netReceiveTotal.values, color: Theme.netReceive, yMax: nil) { open(.performance) }
-                MiniTile(title: "磁盘", value: Format.measured(s.totalDiskReadRate) { Format.byteRate($0) },
+                MiniTile(title: L("磁盘"), value: Format.measured(s.totalDiskReadRate) { Format.byteRate($0) },
                          values: performance.diskReadTotal.values, color: Theme.diskRead, yMax: nil) { open(.performance) }
             }
 
             if let fan = thermal.snapshot?.fans.first {
                 HStack(spacing: 6) {
                     Image(systemName: "fanblades").foregroundStyle(Theme.fan)
-                    Text("\(Int(fan.currentRPM.rounded())) 转/分").monospacedDigit()
-                    if fan.mode == .manual { Pill(text: "手动", color: Theme.fan) }
+                    Text(L("\(Int(fan.currentRPM.rounded())) 转/分")).monospacedDigit()
+                    if fan.mode == .manual { Pill(text: L("手动"), color: Theme.fan) }
                     Spacer()
                     if let t = thermal.snapshot?.temperature {
                         Text(Format.fixed(t.maximum, 0) + " °C").monospacedDigit().foregroundStyle(.secondary)
@@ -184,7 +184,7 @@ private struct MenuBarContent: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("CPU 占用最高").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary)
+                Text(L("CPU 占用最高")).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary)
                     .padding(.bottom, 3)
                 ForEach(topItems, id: \.id) { item in
                     HStack(spacing: 7) {
@@ -200,14 +200,14 @@ private struct MenuBarContent: View {
                     .accessibilityElement(children: .combine)
                 }
                 if topItems.isEmpty {
-                    Text("正在采样…").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(L("正在采样…")).font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }
 
             Rectangle().fill(Theme.hairline).frame(height: 1)
 
             HStack(spacing: 6) {
-                Button("打开 Runvitra") { open(nil) }
+                Button(L("打开 Runvitra")) { open(nil) }
                     .buttonStyle(SoftButtonStyle(prominent: true))
                     .keyboardShortcut(.defaultAction)
                 Spacer()
@@ -217,9 +217,9 @@ private struct MenuBarContent: View {
                     Image(systemName: "gearshape")
                 }
                 .buttonStyle(IconButtonStyle())
-                .help("设置")
-                .accessibilityLabel("设置")
-                Button("退出") { NSApp.terminate(nil) }
+                .help(L("设置"))
+                .accessibilityLabel(L("设置"))
+                Button(L("退出")) { NSApp.terminate(nil) }
                     .buttonStyle(SoftButtonStyle())
                     .keyboardShortcut("q")
             }

@@ -114,22 +114,22 @@ public enum UpdateVerdict: Equatable, Sendable {
                                 rateLimitReset: Date? = nil, timeZone: TimeZone = .current) -> UpdateVerdict {
         switch status {
         case 200:
-            guard let release = try? GitHubRelease.decode(data) else { return .failed("无法解析 GitHub 的响应") }
+            guard let release = try? GitHubRelease.decode(data) else { return .failed(L("无法解析 GitHub 的响应")) }
             guard !release.draft, !release.prerelease, let latest = release.version else {
-                return .failed("最新发布版本的标签不是版本号：\(release.tagName)")
+                return .failed(L("最新发布版本的标签不是版本号：\(release.tagName)"))
             }
             guard let current = AppVersion(currentVersion) else { return .available(release) }
             return latest > current ? .available(release) : .upToDate(latest: latest.description)
         case 404:
             return .noReleases
         case 403, 429:
-            guard let reset = rateLimitReset else { return .failed("GitHub 暂时限制了请求次数，请稍后再试") }
+            guard let reset = rateLimitReset else { return .failed(L("GitHub 暂时限制了请求次数，请稍后再试")) }
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = timeZone
             let c = calendar.dateComponents([.hour, .minute], from: reset)
-            return .failed(String(format: "GitHub 暂时限制了请求次数，请在 %02d:%02d 后再试", c.hour ?? 0, c.minute ?? 0))
+            return .failed(String(format: L("GitHub 暂时限制了请求次数，请在 %02d:%02d 后再试"), c.hour ?? 0, c.minute ?? 0))
         default:
-            return .failed("GitHub 返回 HTTP \(status)")
+            return .failed(L("GitHub 返回 HTTP \(status)"))
         }
     }
 }

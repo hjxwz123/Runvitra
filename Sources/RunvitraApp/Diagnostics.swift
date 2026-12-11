@@ -17,8 +17,8 @@ final class DiagnosticsController: ObservableObject {
 
         var title: String {
             switch self {
-            case .spindump(let target): return "Spindump：\(target)"
-            case .sysdiagnose: return "系统诊断"
+            case .spindump(let target): return L("Spindump：\(target)")
+            case .sysdiagnose: return L("系统诊断")
             }
         }
     }
@@ -34,13 +34,13 @@ final class DiagnosticsController: ObservableObject {
 
     /// 对选中的进程（nil = 整个系统）运行 spindump，结果保存到用户选择的文件。
     func spindump(target: ProcessRecord?, model: AppModel) {
-        guard !isBusy else { return model.show("\(job?.title ?? "诊断")正在进行，请等它完成。", isError: true) }
+        guard !isBusy else { return model.show(L("\(job?.title ?? L("诊断"))正在进行，请等它完成。"), isError: true) }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = Self.spindumpFileName(target: target)
         panel.allowedContentTypes = [.plainText]
         panel.canCreateDirectories = true
-        panel.message = target.map { "对「\($0.name)」（PID \(String($0.pid))）取样 \(Self.spindumpSeconds) 秒。spindump 需要管理员权限，下一步系统会请你输入密码。" }
-            ?? "对所有进程取样 \(Self.spindumpSeconds) 秒。spindump 需要管理员权限，下一步系统会请你输入密码。"
+        panel.message = target.map { L("对「\($0.name)」（PID \(String($0.pid))）取样 \(Self.spindumpSeconds) 秒。spindump 需要管理员权限，下一步系统会请你输入密码。") }
+            ?? L("对所有进程取样 \(Self.spindumpSeconds) 秒。spindump 需要管理员权限，下一步系统会请你输入密码。")
         present(panel, model: model) { [weak self] url in
             self?.runSpindump(target: target, destination: url, model: model) { _ in }
         }
@@ -48,14 +48,14 @@ final class DiagnosticsController: ObservableObject {
 
     /// 收集系统诊断，归档保存到用户选择的文件夹。
     func sysdiagnose(model: AppModel) {
-        guard !isBusy else { return model.show("\(job?.title ?? "诊断")正在进行，请等它完成。", isError: true) }
+        guard !isBusy else { return model.show(L("\(job?.title ?? L("诊断"))正在进行，请等它完成。"), isError: true) }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = "选取"
+        panel.prompt = L("选取")
         panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-        panel.message = "选择保存系统诊断归档的文件夹。收集通常需要 2–10 分钟，归档约 100–500 MB，包含系统日志和配置信息，分享前请注意隐私。需要管理员权限。"
+        panel.message = L("选择保存系统诊断归档的文件夹。收集通常需要 2–10 分钟，归档约 100–500 MB，包含系统日志和配置信息，分享前请注意隐私。需要管理员权限。")
         present(panel, model: model) { [weak self] url in
             self?.runSysdiagnose(directory: url, model: model) { _ in }
         }
@@ -84,18 +84,18 @@ final class DiagnosticsController: ObservableObject {
                 return completion(.failed(check.message))
             }
         }
-        guard let work = makeWorkDirectory(model: model) else { return completion(.failed("无法创建临时目录")) }
+        guard let work = makeWorkDirectory(model: model) else { return completion(.failed(L("无法创建临时目录"))) }
         let temp = work.appendingPathComponent("spindump.txt")
         let command = PrivilegedCommand.spindump(pid: target?.pid, duration: Self.spindumpSeconds, output: temp.path, ownerUID: getuid())
-        let label = target.map { "\($0.name)（PID \(String($0.pid))）" } ?? "所有进程"
+        let label = target.map { L("\($0.name)（PID \(String($0.pid))）") } ?? L("所有进程")
         start(.spindump(label))
-        PrivilegedRunner.run(command, prompt: "Runvitra 需要管理员权限来运行 spindump，对\(label)取样 \(Self.spindumpSeconds) 秒。") { [weak self] outcome in
-            self?.finish(outcome, temp: temp, destination: destination, work: work, model: model, success: "spindump 报告已保存到 \(destination.path)。", completion: completion)
+        PrivilegedRunner.run(command, prompt: L("Runvitra 需要管理员权限来运行 spindump，对\(label)取样 \(Self.spindumpSeconds) 秒。")) { [weak self] outcome in
+            self?.finish(outcome, temp: temp, destination: destination, work: work, model: model, success: L("spindump 报告已保存到 \(destination.path)。"), completion: completion)
         }
     }
 
     func runSysdiagnose(directory: URL, model: AppModel, completion: @escaping (PrivilegedRunner.Outcome) -> Void) {
-        guard let work = makeWorkDirectory(model: model) else { return completion(.failed("无法创建临时目录")) }
+        guard let work = makeWorkDirectory(model: model) else { return completion(.failed(L("无法创建临时目录"))) }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy.MM.dd_HH-mm-ss"
         let name = "sysdiagnose_\(formatter.string(from: Date()))"
@@ -103,9 +103,9 @@ final class DiagnosticsController: ObservableObject {
         let temp = URL(fileURLWithPath: command.outputPath)
         let destination = directory.appendingPathComponent(temp.lastPathComponent)
         start(.sysdiagnose)
-        model.show("正在收集系统诊断，通常需要 2–10 分钟。可以继续使用 Runvitra。")
-        PrivilegedRunner.run(command, prompt: "Runvitra 需要管理员权限来收集系统诊断（sysdiagnose）。") { [weak self] outcome in
-            self?.finish(outcome, temp: temp, destination: destination, work: work, model: model, success: "系统诊断已保存到 \(destination.path)。", completion: completion)
+        model.show(L("正在收集系统诊断，通常需要 2–10 分钟。可以继续使用 Runvitra。"))
+        PrivilegedRunner.run(command, prompt: L("Runvitra 需要管理员权限来收集系统诊断（sysdiagnose）。")) { [weak self] outcome in
+            self?.finish(outcome, temp: temp, destination: destination, work: work, model: model, success: L("系统诊断已保存到 \(destination.path)。"), completion: completion)
         }
     }
 
@@ -122,7 +122,7 @@ final class DiagnosticsController: ObservableObject {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             return dir
         } catch {
-            model.show("无法创建临时目录：\(error.localizedDescription)", isError: true)
+            model.show(L("无法创建临时目录：\(error.localizedDescription)"), isError: true)
             return nil
         }
     }
@@ -144,15 +144,15 @@ final class DiagnosticsController: ObservableObject {
                 }
                 completion(.succeeded(path: destination.path))
             } catch {
-                let message = "结果已生成，但无法移动到所选位置：\(error.localizedDescription)"
+                let message = L("结果已生成，但无法移动到所选位置：\(error.localizedDescription)")
                 model.show(message, isError: true)
                 completion(.failed(message))
             }
         case .cancelled:
-            model.show("已取消：没有输入管理员密码。")
+            model.show(L("已取消：没有输入管理员密码。"))
             completion(.cancelled)
         case .failed(let message):
-            model.show("失败：\(String(message.suffix(300)))", isError: true)
+            model.show(L("失败：\(String(message.suffix(300)))"), isError: true)
             completion(.failed(message))
         }
     }

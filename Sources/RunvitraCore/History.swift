@@ -122,10 +122,10 @@ public enum HistoryRange: String, CaseIterable, Sendable, Codable {
 
     public var title: String {
         switch self {
-        case .lastHour: return "最近 1 小时"
-        case .last24Hours: return "最近 24 小时"
-        case .last7Days: return "最近 7 天"
-        case .last30Days: return "最近 30 天"
+        case .lastHour: return L("最近 1 小时")
+        case .last24Hours: return L("最近 24 小时")
+        case .last7Days: return L("最近 7 天")
+        case .last30Days: return L("最近 30 天")
         }
     }
 

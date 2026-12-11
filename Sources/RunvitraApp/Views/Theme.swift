@@ -244,7 +244,7 @@ struct SearchField: View {
                 .font(.system(size: 12.5))
                 .focused(focus)
                 .onExitCommand { text = ""; focus.wrappedValue = false }
-                .accessibilityLabel("搜索")
+                .accessibilityLabel(L("搜索"))
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -252,7 +252,7 @@ struct SearchField: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("清除搜索")
+                .accessibilityLabel(L("清除搜索"))
             }
         }
         .padding(.horizontal, 9)

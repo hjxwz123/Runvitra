@@ -103,7 +103,7 @@ struct UsageChart: View {
                     p.addLine(to: CGPoint(x: x, y: plot.maxY))
                     context.stroke(p, with: grid, style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
                     let seconds = Int((span * (1 - f)).rounded())
-                    context.draw(Text("\(seconds) 秒前").font(.system(size: 9.5)).foregroundStyle(.secondary),
+                    context.draw(Text(L("\(seconds) 秒前")).font(.system(size: 9.5)).foregroundStyle(.secondary),
                                  at: CGPoint(x: x, y: plot.maxY + 3), anchor: .top)
                 }
             }
@@ -120,8 +120,8 @@ struct UsageChart: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityTitle)
         .accessibilityValue(series.map { s in
-            "\(s.name) " + (s.values.last.flatMap { $0 }.map(format) ?? "无数据")
-        }.joined(separator: "，"))
+            "\(s.name) " + (s.values.last.flatMap { $0 }.map(format) ?? L("无数据"))
+        }.joined(separator: L("，")))
     }
 }
 

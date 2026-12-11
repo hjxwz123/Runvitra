@@ -12,13 +12,13 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: return "通用"
-        case .appearance: return "外观"
-        case .menuBar: return "菜单栏与程序坞"
-        case .history: return "应用历史"
-        case .alerts: return "提醒"
-        case .privacy: return "隐私"
-        case .updates: return "更新"
+        case .general: return L("通用")
+        case .appearance: return L("外观")
+        case .menuBar: return L("菜单栏与程序坞")
+        case .history: return L("应用历史")
+        case .alerts: return L("提醒")
+        case .privacy: return L("隐私")
+        case .updates: return L("更新")
         }
     }
 
@@ -209,44 +209,44 @@ private struct GeneralSettings: View {
     @State private var launchedLanguage = Localization.language
 
     var body: some View {
-        SettingsSection("语言") {
-            SettingRow(title: "界面语言", detail: languageDetail) {
+        SettingsSection(L("语言")) {
+            SettingRow(title: L("界面语言"), detail: languageDetail) {
                 HStack(spacing: 8) {
                     if needsRelaunch {
-                        Button("重新打开") { model.relaunch() }
+                        Button(L("重新打开")) { model.relaunch() }
                             .buttonStyle(SoftButtonStyle())
                     }
-                    MenuControl(label: "界面语言", selection: $settings.language, options: AppLanguage.allCases, title: \.displayName)
+                    MenuControl(label: L("界面语言"), selection: $settings.language, options: AppLanguage.allCases, title: \.displayName)
                 }
             }
         }
-        SettingsSection("启动与退出") {
+        SettingsSection(L("启动与退出")) {
             LaunchAtLoginRow(startup: model.startup)
-            SettingRow(title: "登录时只在菜单栏运行", detail: "开机后不打开主窗口") {
-                SwitchControl(isOn: $settings.launchHiddenAtLogin, label: "登录时只在菜单栏运行")
+            SettingRow(title: L("登录时只在菜单栏运行"), detail: L("开机后不打开主窗口")) {
+                SwitchControl(isOn: $settings.launchHiddenAtLogin, label: L("登录时只在菜单栏运行"))
                     .disabled(!showMenuBarExtra)
             }
-            SettingRow(title: "关闭窗口后在后台运行", detail: keepRunning && showMenuBarExtra
-                       ? "点关闭按钮只关窗口；从菜单栏图标或 ⌘Q 退出"
-                       : "点关闭按钮即退出 Runvitra") {
-                SwitchControl(isOn: $keepRunning, label: "关闭窗口后在后台运行")
+            SettingRow(title: L("关闭窗口后在后台运行"), detail: keepRunning && showMenuBarExtra
+                       ? L("点关闭按钮只关窗口；从菜单栏图标或 ⌘Q 退出")
+                       : L("点关闭按钮即退出 Runvitra")) {
+                SwitchControl(isOn: $keepRunning, label: L("关闭窗口后在后台运行"))
                     .disabled(!showMenuBarExtra)
             }
         }
-        SettingsSection("数据") {
-            SettingRow(title: "更新速度") {
-                MenuControl(label: "更新速度", selection: $settings.updateSpeed, options: UpdateSpeed.allCases, title: \.title)
+        SettingsSection(L("数据")) {
+            SettingRow(title: L("更新速度")) {
+                MenuControl(label: L("更新速度"), selection: $settings.updateSpeed, options: UpdateSpeed.allCases, title: \.title)
             }
-            SettingRow(title: "CPU 百分比") {
-                MenuControl(label: "CPU 百分比", selection: $settings.cpuMode, options: CPUPercentMode.allCases, title: \.label)
+            SettingRow(title: L("CPU 百分比")) {
+                MenuControl(label: L("CPU 百分比"), selection: $settings.cpuMode, options: CPUPercentMode.allCases, title: \.label)
             }
-            SettingRow(title: "单元格用量条") {
-                SwitchControl(isOn: $settings.heatColoring, label: "单元格用量条")
+            SettingRow(title: L("单元格用量条")) {
+                SwitchControl(isOn: $settings.heatColoring, label: L("单元格用量条"))
             }
         }
-        SettingsSection("窗口") {
-            SettingRow(title: "窗口置顶") {
-                SwitchControl(isOn: $settings.alwaysOnTop, label: "窗口置顶")
+        SettingsSection(L("窗口")) {
+            SettingRow(title: L("窗口置顶")) {
+                SwitchControl(isOn: $settings.alwaysOnTop, label: L("窗口置顶"))
             }
         }
     }
@@ -257,8 +257,8 @@ extension GeneralSettings {
     fileprivate var needsRelaunch: Bool { settings.language.resolved != launchedLanguage }
 
     fileprivate var languageDetail: String {
-        if needsRelaunch { return "菜单栏里的系统菜单项会在重新打开 Runvitra 后切换" }
-        return settings.language == .system ? "跟随 macOS 的首选语言" : "不跟随系统"
+        if needsRelaunch { return L("菜单栏里的系统菜单项会在重新打开 Runvitra 后切换") }
+        return settings.language == .system ? L("跟随 macOS 的首选语言") : L("不跟随系统")
     }
 }
 
@@ -268,16 +268,16 @@ private struct LaunchAtLoginRow: View {
 
     var body: some View {
         let status = startup.thisApp?.status
-        SettingRow(title: "登录时打开 Runvitra", detail: detail(status)) {
+        SettingRow(title: L("登录时打开 Runvitra"), detail: detail(status)) {
             HStack(spacing: 8) {
                 if status == .requiresApproval {
-                    Button("登录项设置") { StartupItemsReader.openLoginItemsSettings() }
+                    Button(L("登录项设置")) { StartupItemsReader.openLoginItemsSettings() }
                         .buttonStyle(SoftButtonStyle())
                 }
                 SwitchControl(isOn: Binding(
                     get: { status == .enabled || status == .requiresApproval },
                     set: { startup.setThisApp(enabled: $0) }
-                ), label: "登录时打开 Runvitra")
+                ), label: L("登录时打开 Runvitra"))
                 .disabled(startup.thisApp == nil)
             }
         }
@@ -285,8 +285,8 @@ private struct LaunchAtLoginRow: View {
     }
 
     private func detail(_ status: StartupItem.Status?) -> String? {
-        if startup.thisApp == nil { return "需要以 Runvitra.app 运行" }
-        if status == .requiresApproval { return "等待在「登录项与扩展」中批准" }
+        if startup.thisApp == nil { return L("需要以 Runvitra.app 运行") }
+        if status == .requiresApproval { return L("等待在「登录项与扩展」中批准") }
         return startup.message
     }
 }
@@ -297,7 +297,7 @@ private struct AppearanceSettings: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        SettingsSection("主题") {
+        SettingsSection(L("主题")) {
             HStack(spacing: 14) {
                 ForEach(AppAppearance.allCases) { option in
                     ThemeChoice(option: option, selected: settings.appearance == option) {
@@ -309,7 +309,7 @@ private struct AppearanceSettings: View {
             .padding(14)
             .settingsRowSeparator()
         }
-        SettingsSection("强调色") {
+        SettingsSection(L("强调色")) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     ForEach(AccentChoice.allCases) { choice in
@@ -358,7 +358,7 @@ private struct ThemeChoice: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("主题：\(option.title)")
+        .accessibilityLabel(L("主题：\(option.title)"))
         .accessibilityAddTraits(selected ? AccessibilityTraits([.isButton, .isSelected]) : AccessibilityTraits.isButton)
     }
 
@@ -425,7 +425,7 @@ private struct AccentSwatch: View {
         }
         .buttonStyle(.plain)
         .help(choice.title)
-        .accessibilityLabel("强调色：\(choice.title)")
+        .accessibilityLabel(L("强调色：\(choice.title)"))
         .accessibilityAddTraits(selected ? AccessibilityTraits([.isButton, .isSelected]) : AccessibilityTraits.isButton)
     }
 }
@@ -437,18 +437,18 @@ private struct MenuBarSettings: View {
     @AppStorage(SettingsKeys.showMenuBarExtra) private var showMenuBarExtra = true
 
     var body: some View {
-        SettingsSection("菜单栏图标") {
-            SettingRow(title: "显示菜单栏图标", detail: showMenuBarExtra ? nil : "隐藏后，关闭窗口即退出 Runvitra") {
-                SwitchControl(isOn: $showMenuBarExtra, label: "显示菜单栏图标")
+        SettingsSection(L("菜单栏图标")) {
+            SettingRow(title: L("显示菜单栏图标"), detail: showMenuBarExtra ? nil : L("隐藏后，关闭窗口即退出 Runvitra")) {
+                SwitchControl(isOn: $showMenuBarExtra, label: L("显示菜单栏图标"))
             }
-            SettingRow(title: "图标内容") {
-                MenuControl(label: "图标内容", selection: $settings.menuBarLabel, options: MenuBarLabelStyle.allCases, title: \.title)
+            SettingRow(title: L("图标内容")) {
+                MenuControl(label: L("图标内容"), selection: $settings.menuBarLabel, options: MenuBarLabelStyle.allCases, title: \.title)
                     .disabled(!showMenuBarExtra)
             }
         }
-        SettingsSection("程序坞") {
-            SettingRow(title: "程序坞图标", detail: "后台运行时不显示程序坞图标") {
-                MenuControl(label: "程序坞图标", selection: $settings.dockIconMode, options: DockIconMode.allCases, title: \.title)
+        SettingsSection(L("程序坞")) {
+            SettingRow(title: L("程序坞图标"), detail: L("后台运行时不显示程序坞图标")) {
+                MenuControl(label: L("程序坞图标"), selection: $settings.dockIconMode, options: DockIconMode.allCases, title: \.title)
             }
         }
     }
@@ -464,35 +464,35 @@ private struct HistorySettings: View {
     @State private var confirmClear = false
 
     var body: some View {
-        SettingsSection("记录") {
-            SettingRow(title: "记录应用历史") {
-                SwitchControl(isOn: $settings.historyEnabled, label: "记录应用历史")
+        SettingsSection(L("记录")) {
+            SettingRow(title: L("记录应用历史")) {
+                SwitchControl(isOn: $settings.historyEnabled, label: L("记录应用历史"))
             }
-            SettingRow(title: "在后台运行时也记录") {
-                SwitchControl(isOn: $settings.historyInBackground, label: "在后台运行时也记录")
+            SettingRow(title: L("在后台运行时也记录")) {
+                SwitchControl(isOn: $settings.historyInBackground, label: L("在后台运行时也记录"))
                     .disabled(!(showMenuBarExtra && keepRunning))
             }
-            SettingRow(title: "保留时间") {
-                Stepper("\(settings.historyRetentionDays) 天", value: $settings.historyRetentionDays, in: 1...90)
+            SettingRow(title: L("保留时间")) {
+                Stepper(L("\(settings.historyRetentionDays) 天"), value: $settings.historyRetentionDays, in: 1...90)
                     .font(.system(size: 12).monospacedDigit())
                     .fixedSize()
             }
         }
-        SettingsSection("数据") {
-            SettingRow(title: "历史文件", detail: model.history.fileURL.path) {
+        SettingsSection(L("数据")) {
+            SettingRow(title: L("历史文件"), detail: model.history.fileURL.path) {
                 HStack(spacing: 6) {
-                    Button("在访达中显示") { revealHistory() }
+                    Button(L("在访达中显示")) { revealHistory() }
                         .buttonStyle(SoftButtonStyle())
-                    Button("清空…") { confirmClear = true }
+                    Button(L("清空…")) { confirmClear = true }
                         .buttonStyle(SoftButtonStyle(destructive: true))
                 }
             }
         }
-        .confirmationDialog("清空全部应用历史记录？", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("清空", role: .destructive) { model.history.clear() }
-            Button("取消", role: .cancel) {}
+        .confirmationDialog(L("清空全部应用历史记录？"), isPresented: $confirmClear, titleVisibility: .visible) {
+            Button(L("清空"), role: .destructive) { model.history.clear() }
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("此操作不能撤销。")
+            Text(L("此操作不能撤销。"))
         }
     }
 
@@ -514,22 +514,22 @@ private struct AlertSettingsView: View {
 
     var body: some View {
         SettingsSection {
-            SettingRow(title: "CPU 或内存持续过高时提醒", detail: "通知：\(model.alerts.notificationStatus)") {
-                SwitchControl(isOn: $settings.alerts.enabled, label: "提醒")
+            SettingRow(title: L("CPU 或内存持续过高时提醒"), detail: L("通知：\(model.alerts.notificationStatus)")) {
+                SwitchControl(isOn: $settings.alerts.enabled, label: L("提醒"))
             }
         }
-        SettingsSection("阈值") {
-            sliderRow("单个进程 CPU 高于", value: $settings.alerts.processCPUPercent,
+        SettingsSection(L("阈值")) {
+            sliderRow(L("单个进程 CPU 高于"), value: $settings.alerts.processCPUPercent,
                       range: 10...(settings.cpuMode == .perCore ? 800 : 100), step: 5) { Format.percent($0, digits: 0) }
-            sliderRow("单个进程内存高于", value: memoryGB, range: 0.5...64, step: 0.5) { Format.fixed($0, 1) + " GB" }
-            sliderRow("整机 CPU 高于", value: $settings.alerts.systemCPUPercent, range: 10...100, step: 5) { Format.percent($0, digits: 0) }
-            sliderRow("整机内存已用高于", value: $settings.alerts.systemMemoryPercent, range: 10...100, step: 5) { Format.percent($0, digits: 0) }
-            SettingRow(title: "持续时间") {
-                Stepper("\(Int(settings.alerts.sustainSeconds)) 秒", value: $settings.alerts.sustainSeconds, in: 10...600, step: 10)
+            sliderRow(L("单个进程内存高于"), value: memoryGB, range: 0.5...64, step: 0.5) { Format.fixed($0, 1) + " GB" }
+            sliderRow(L("整机 CPU 高于"), value: $settings.alerts.systemCPUPercent, range: 10...100, step: 5) { Format.percent($0, digits: 0) }
+            sliderRow(L("整机内存已用高于"), value: $settings.alerts.systemMemoryPercent, range: 10...100, step: 5) { Format.percent($0, digits: 0) }
+            SettingRow(title: L("持续时间")) {
+                Stepper(L("\(Int(settings.alerts.sustainSeconds)) 秒"), value: $settings.alerts.sustainSeconds, in: 10...600, step: 10)
                     .font(.system(size: 12).monospacedDigit()).fixedSize()
             }
-            SettingRow(title: "同一对象最短间隔") {
-                Stepper("\(Int(settings.alerts.cooldownSeconds / 60)) 分钟", value: $settings.alerts.cooldownSeconds, in: 60...7200, step: 60)
+            SettingRow(title: L("同一对象最短间隔")) {
+                Stepper(L("\(Int(settings.alerts.cooldownSeconds / 60)) 分钟"), value: $settings.alerts.cooldownSeconds, in: 60...7200, step: 60)
                     .font(.system(size: 12).monospacedDigit()).fixedSize()
             }
         }
@@ -565,17 +565,17 @@ private struct PrivacySettings: View {
 
     var body: some View {
         SettingsSection {
-            SettingRow(title: "数据只保存在本机", detail: "历史记录、设置和诊断报告都不会上传") {
+            SettingRow(title: L("数据只保存在本机"), detail: L("历史记录、设置和诊断报告都不会上传")) {
                 Image(systemName: "checkmark.shield.fill").foregroundStyle(Theme.diskRead).font(.system(size: 18))
             }
-            SettingRow(title: "检查更新", detail: "只在检查时向 GitHub 请求一次最新版本信息，不发送本机数据") {
+            SettingRow(title: L("检查更新"), detail: L("只在检查时向 GitHub 请求一次最新版本信息，不发送本机数据")) {
                 Image(systemName: "network").foregroundStyle(.secondary).font(.system(size: 16))
             }
-            SettingRow(title: "管理员权限", detail: "Spindump 和系统诊断每次都由 macOS 请求密码，不常驻") {
+            SettingRow(title: L("管理员权限"), detail: L("Spindump 和系统诊断每次都由 macOS 请求密码，不常驻")) {
                 Image(systemName: "lock.shield").foregroundStyle(.secondary).font(.system(size: 16))
             }
         }
-        SettingsSection("风扇") {
+        SettingsSection(L("风扇")) {
             FanHelperRow(thermal: model.thermal)
         }
     }
@@ -586,18 +586,18 @@ private struct FanHelperRow: View {
     @ObservedObject var thermal: ThermalStore
 
     var body: some View {
-        SettingRow(title: "免密码调节风扇", detail: detail) {
+        SettingRow(title: L("免密码调节风扇"), detail: detail) {
             switch thermal.helperState {
             case .ready:
-                Button("移除…") { thermal.removeHelper(model: model) }
+                Button(L("移除…")) { thermal.removeHelper(model: model) }
                     .buttonStyle(SoftButtonStyle())
                     .disabled(thermal.busy)
             case .notInstalled:
-                Button("开启…") { thermal.installHelper(model: model) }
+                Button(L("开启…")) { thermal.installHelper(model: model) }
                     .buttonStyle(SoftButtonStyle())
                     .disabled(thermal.busy)
             case .outdated, .invalid:
-                Button("重新安装…") { thermal.installHelper(model: model) }
+                Button(L("重新安装…")) { thermal.installHelper(model: model) }
                     .buttonStyle(SoftButtonStyle())
                     .disabled(thermal.busy)
             }
@@ -607,10 +607,10 @@ private struct FanHelperRow: View {
 
     private var detail: String {
         switch thermal.helperState {
-        case .ready: return "已开启：只接受风扇命令的助手，只有管理员账户可以使用"
-        case .notInstalled: return "未开启：每次调节都请求管理员密码"
-        case .outdated: return "需要更新：授权一次即可"
-        case .invalid: return "已安装的助手权限不正确，不会使用"
+        case .ready: return L("已开启：只接受风扇命令的助手，只有管理员账户可以使用")
+        case .notInstalled: return L("未开启：每次调节都请求管理员密码")
+        case .outdated: return L("需要更新：授权一次即可")
+        case .invalid: return L("已安装的助手权限不正确，不会使用")
         }
     }
 }
@@ -624,15 +624,15 @@ struct UpdateCard: View {
     var showAutoToggle = false
 
     var body: some View {
-        SettingsSection(showAutoToggle ? "更新" : nil) {
+        SettingsSection(showAutoToggle ? L("更新") : nil) {
             SettingRow(title: "Runvitra \(UpdateChecker.currentVersion)", detail: statusText) {
                 Button {
                     Task { await updates.check() }
                 } label: {
                     if updates.isChecking {
-                        HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("正在检查…") }
+                        HStack(spacing: 6) { ProgressView().controlSize(.mini); Text(L("正在检查…")) }
                     } else {
-                        Text("检查更新")
+                        Text(L("检查更新"))
                     }
                 }
                 .buttonStyle(SoftButtonStyle(prominent: true))
@@ -642,8 +642,8 @@ struct UpdateCard: View {
                 ReleaseRow(release: release, updates: updates)
             }
             if showAutoToggle {
-                SettingRow(title: "启动时自动检查", detail: "每天最多一次") {
-                    SwitchControl(isOn: $settings.autoCheckUpdates, label: "启动时自动检查")
+                SettingRow(title: L("启动时自动检查"), detail: L("每天最多一次")) {
+                    SwitchControl(isOn: $settings.autoCheckUpdates, label: L("启动时自动检查"))
                 }
             }
         }
@@ -651,11 +651,11 @@ struct UpdateCard: View {
 
     private var statusText: String {
         switch updates.verdict {
-        case .none: return "构建 \(UpdateChecker.buildNumber)"
-        case .upToDate(let latest)?: return "已是最新版本（GitHub 最新 \(latest)）"
-        case .available(let r)?: return "有新版本 \(r.version?.description ?? r.tagName)"
-        case .noReleases?: return "仓库还没有发布版本"
-        case .failed(let message)?: return "检查失败：\(message)"
+        case .none: return L("构建 \(UpdateChecker.buildNumber)")
+        case .upToDate(let latest)?: return L("已是最新版本（GitHub 最新 \(latest)）")
+        case .available(let r)?: return L("有新版本 \(r.version?.description ?? r.tagName)")
+        case .noReleases?: return L("仓库还没有发布版本")
+        case .failed(let message)?: return L("检查失败：\(message)")
         }
     }
 }
@@ -673,9 +673,9 @@ private struct ReleaseRow: View {
                     Text(DateText.string(date)).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("发布页") { NSWorkspace.shared.open(release.htmlURL) }
+                Button(L("发布页")) { NSWorkspace.shared.open(release.htmlURL) }
                     .buttonStyle(SoftButtonStyle())
-                Button(release.appArchive == nil ? "前往下载" : "下载 \(release.appArchive!.name)") { updates.openDownload(release) }
+                Button(release.appArchive == nil ? L("前往下载") : L("下载 \(release.appArchive!.name)")) { updates.openDownload(release) }
                     .buttonStyle(SoftButtonStyle(prominent: true))
             }
             if let body = release.body, !body.isEmpty {

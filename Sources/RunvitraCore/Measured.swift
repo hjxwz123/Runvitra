@@ -85,21 +85,21 @@ public enum MeasurementStatus: Int, Sendable, CaseIterable, Comparable {
     public var shortLabel: String {
         switch self {
         case .measured: return ""
-        case .pending: return "等待采样"
-        case .unavailable: return "读取失败"
-        case .denied: return "无权限"
-        case .unsupported: return "不支持"
+        case .pending: return L("等待采样")
+        case .unavailable: return L("读取失败")
+        case .denied: return L("无权限")
+        case .unsupported: return L("不支持")
         }
     }
 
     /// 提示和辅助功能使用的完整说明。
     public var explanation: String {
         switch self {
-        case .measured: return "实际测得的值"
-        case .pending: return "等待首次采样：速率需要两次采样之间的差值"
-        case .unavailable: return "读取失败：进程可能已退出或系统暂时没有返回数据"
-        case .denied: return "权限不足：macOS 不允许普通用户读取该进程的这项数据"
-        case .unsupported: return "不支持：macOS 没有提供可靠的公开数据来源"
+        case .measured: return L("实际测得的值")
+        case .pending: return L("等待首次采样：速率需要两次采样之间的差值")
+        case .unavailable: return L("读取失败：进程可能已退出或系统暂时没有返回数据")
+        case .denied: return L("权限不足：macOS 不允许普通用户读取该进程的这项数据")
+        case .unsupported: return L("不支持：macOS 没有提供可靠的公开数据来源")
         }
     }
 }

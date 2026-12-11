@@ -56,7 +56,7 @@ struct AppHistoryView: View {
         VStack(spacing: 0) {
             CardToolbar {
                 SegmentedPills(options: HistoryRange.allCases, selection: $range, title: { $0.title })
-                SegmentedPills(options: [true, false], selection: $appsOnly, title: { $0 ? "应用" : "全部进程" })
+                SegmentedPills(options: [true, false], selection: $appsOnly, title: { $0 ? L("应用") : L("全部进程") })
                 Spacer(minLength: 8)
                 statusBadge(covered: covered)
                 Button {
@@ -66,81 +66,81 @@ struct AppHistoryView: View {
                     Image(systemName: history.pausedByUser ? "play.fill" : "pause.fill")
                 }
                 .buttonStyle(IconButtonStyle())
-                .help(history.pausedByUser ? "继续记录" : "暂停记录")
-                .accessibilityLabel(history.pausedByUser ? "继续记录" : "暂停记录")
+                .help(history.pausedByUser ? L("继续记录") : L("暂停记录"))
+                .accessibilityLabel(history.pausedByUser ? L("继续记录") : L("暂停记录"))
                 Button {
                     confirmClear = true
                 } label: {
                     Image(systemName: "trash")
                 }
                 .buttonStyle(IconButtonStyle())
-                .help("清空历史…")
-                .accessibilityLabel("清空历史")
+                .help(L("清空历史…"))
+                .accessibilityLabel(L("清空历史"))
             }
             if let error = history.lastError {
-                Text("保存失败：\(error)").font(.system(size: 11.5)).foregroundStyle(.red)
+                Text(L("保存失败：\(error)")).font(.system(size: 11.5)).foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6)
             }
 
             Table(rows, sortOrder: $sortOrder) {
-                TableColumn("名称", value: \HistoryTableRow.name) { row in
+                TableColumn(L("名称"), value: \HistoryTableRow.name) { row in
                     HStack(spacing: 6) {
                         FileIcon(path: row.iconPath)
                         Text(row.name).lineLimit(1)
                         if !row.isApp {
-                            Pill(text: "进程")
+                            Pill(text: L("进程"))
                         }
                     }
                     .help(row.id)
                 }
                 .width(min: 180, ideal: 204)
-                TableColumn("CPU 时间", value: \HistoryTableRow.cpuSeconds) { row in
+                TableColumn(L("CPU 时间"), value: \HistoryTableRow.cpuSeconds) { row in
                     Text(Format.duration(row.cpuSeconds)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 72, ideal: 75)
-                TableColumn("磁盘读取", value: \HistoryTableRow.diskRead) { row in
+                TableColumn(L("磁盘读取"), value: \HistoryTableRow.diskRead) { row in
                     Text(Format.bytes(row.diskRead)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 72, ideal: 75)
-                TableColumn("磁盘写入", value: \HistoryTableRow.diskWrite) { row in
+                TableColumn(L("磁盘写入"), value: \HistoryTableRow.diskWrite) { row in
                     Text(Format.bytes(row.diskWrite)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 72, ideal: 75)
-                TableColumn("内存峰值", value: \HistoryTableRow.peakMemory) { row in
+                TableColumn(L("内存峰值"), value: \HistoryTableRow.peakMemory) { row in
                     Text(Format.bytes(row.peakMemory)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 72, ideal: 75)
-                TableColumn("网络", value: \HistoryTableRow.network) { row in
+                TableColumn(L("网络"), value: \HistoryTableRow.network) { row in
                     Text(row.hasNetwork ? Format.bytes(UInt64(row.network)) : "—")
                         .monospacedDigit()
                         .foregroundStyle(row.hasNetwork ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 64, ideal: 68)
-                TableColumn("CPU 能耗", value: \HistoryTableRow.energy) { row in
+                TableColumn(L("CPU 能耗"), value: \HistoryTableRow.energy) { row in
                     Text(row.hasEnergy ? Format.energy(joules: row.energy) : "—")
                         .monospacedDigit()
                         .foregroundStyle(row.hasEnergy ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 64, ideal: 68)
-                TableColumn("运行时长", value: \HistoryTableRow.observed) { row in
+                TableColumn(L("运行时长"), value: \HistoryTableRow.observed) { row in
                     Text(Format.duration(row.observed)).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 72, ideal: 75)
             }
             .overlay {
                 if rows.isEmpty {
-                    Text("没有记录").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(L("没有记录")).font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }
 
         }
-        .confirmationDialog("清空全部应用历史记录？", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("清空", role: .destructive) { history.clear() }
-            Button("取消", role: .cancel) {}
+        .confirmationDialog(L("清空全部应用历史记录？"), isPresented: $confirmClear, titleVisibility: .visible) {
+            Button(L("清空"), role: .destructive) { history.clear() }
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("此操作不能撤销。")
+            Text(L("此操作不能撤销。"))
         }
     }
 
@@ -152,10 +152,10 @@ struct AppHistoryView: View {
             Circle()
                 .fill(state.isRecording ? Color.red : Color.orange)
                 .frame(width: 7, height: 7)
-            Text(state.isRecording ? "记录中" : state.title)
+            Text(state.isRecording ? L("记录中") : state.title)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(state.isRecording ? Color.primary : Color.orange)
-            Text("已采集 \(Format.duration(covered)) · \(Format.percent(percent, digits: 0))")
+            Text(L("已采集 \(Format.duration(covered)) · \(Format.percent(percent, digits: 0))"))
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -163,7 +163,7 @@ struct AppHistoryView: View {
         .padding(.horizontal, 8)
         .frame(height: 24)
         .background((state.isRecording ? Theme.groupFill : Color.orange.opacity(0.12)), in: Capsule())
-        .help("由 Runvitra 自己在运行时采集，不是开机以来的完整记录。" + (history.database.firstCoverageDate.map { "最早记录：\(DateText.string($0))" } ?? ""))
+        .help(L("由 Runvitra 自己在运行时采集，不是开机以来的完整记录。") + (history.database.firstCoverageDate.map { L("最早记录：\(DateText.string($0))") } ?? ""))
         .accessibilityElement(children: .combine)
     }
 }

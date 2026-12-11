@@ -94,7 +94,7 @@ public struct FanReading: Codable, Sendable, Equatable, Identifiable {
         self.mode = mode
     }
 
-    public var name: String { "风扇 \(index + 1)" }
+    public var name: String { L("风扇 \(index + 1)") }
 
     /// 当前转速在最低到最高之间的位置（0...1）；缺少范围时为 nil。
     public var fraction: Double? {
@@ -272,10 +272,10 @@ public enum FanPlanError: Error, Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .noSuchFan(let i): return "没有风扇 \(i + 1)。"
-        case .noRange(let i): return "读不到风扇 \(i + 1) 的转速范围，没有写入。"
-        case .unsupportedTargetType(let t): return "不认识目标转速键的类型「\(t)」，没有写入。"
-        case .noControlKey: return "这台 Mac 的 SMC 没有风扇模式键，无法手动控制。"
+        case .noSuchFan(let i): return L("没有风扇 \(i + 1)。")
+        case .noRange(let i): return L("读不到风扇 \(i + 1) 的转速范围，没有写入。")
+        case .unsupportedTargetType(let t): return L("不认识目标转速键的类型「\(t)」，没有写入。")
+        case .noControlKey: return L("这台 Mac 的 SMC 没有风扇模式键，无法手动控制。")
         }
     }
 }

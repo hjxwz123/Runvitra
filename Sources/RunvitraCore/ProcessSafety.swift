@@ -17,8 +17,8 @@ public enum TerminationKind: String, Sendable {
 
     public var title: String {
         switch self {
-        case .quit: return "退出"
-        case .forceKill: return "强制退出"
+        case .quit: return L("退出")
+        case .forceKill: return L("强制退出")
         }
     }
 }
@@ -41,9 +41,9 @@ public enum TerminationCheck: Sendable, Equatable {
     public var message: String {
         switch self {
         case .proceed: return ""
-        case .targetExited: return "目标进程已经退出，没有执行任何操作。"
-        case .identityChanged: return "该 PID 现在属于另一个进程（PID 已被复用），为安全起见没有执行任何操作。"
-        case .cannotVerify(let reason): return "无法确认目标进程的身份（\(reason)），没有执行任何操作。"
+        case .targetExited: return L("目标进程已经退出，没有执行任何操作。")
+        case .identityChanged: return L("该 PID 现在属于另一个进程（PID 已被复用），为安全起见没有执行任何操作。")
+        case .cannotVerify(let reason): return L("无法确认目标进程的身份（\(reason)），没有执行任何操作。")
         case .blocked(let reason): return reason
         }
     }
@@ -51,20 +51,22 @@ public enum TerminationCheck: Sendable, Equatable {
 
 public enum TerminationGuard {
     /// 结束后会导致注销或系统不稳定的进程名。
-    public static let criticalNames: [String: String] = [
-        "WindowServer": "结束 WindowServer 会立即注销当前用户，所有未保存的工作都会丢失。",
-        "loginwindow": "结束 loginwindow 会注销当前用户，所有未保存的工作都会丢失。",
-        "kernel_task": "kernel_task 是内核，不能结束。",
-        "launchd": "launchd 是所有进程的根进程，不能结束。",
-    ]
+    public static var criticalNames: [String: String] {
+        [
+            "WindowServer": L("结束 WindowServer 会立即注销当前用户，所有未保存的工作都会丢失。"),
+            "loginwindow": L("结束 loginwindow 会注销当前用户，所有未保存的工作都会丢失。"),
+            "kernel_task": L("kernel_task 是内核，不能结束。"),
+            "launchd": L("launchd 是所有进程的根进程，不能结束。"),
+        ]
+    }
 
     /// 判断对某个进程执行结束操作的保护级别。
     public static func protection(pid: Int32, name: String, ownPID: Int32) -> ProtectionLevel {
-        if pid <= 0 { return .blocked("PID \(pid) 是内核，不能结束。") }
-        if pid == 1 { return .blocked("PID 1 是 launchd，不能结束。") }
-        if pid == ownPID { return .blocked("这是 Runvitra 自身。请用「退出 Runvitra」菜单。") }
+        if pid <= 0 { return .blocked(L("PID \(pid) 是内核，不能结束。")) }
+        if pid == 1 { return .blocked(L("PID 1 是 launchd，不能结束。")) }
+        if pid == ownPID { return .blocked(L("这是 Runvitra 自身。请用「退出 Runvitra」菜单。")) }
         if name == "kernel_task" || name == "launchd" {
-            return .blocked(criticalNames[name] ?? "该系统进程不能结束。")
+            return .blocked(criticalNames[name] ?? L("该系统进程不能结束。"))
         }
         if let warning = criticalNames[name] { return .critical(warning) }
         return .normal
@@ -81,7 +83,7 @@ public enum TerminationGuard {
         case .failed(let reason):
             return .cannotVerify(reason)
         case .found(let identity):
-            guard identity.pid == target.pid else { return .cannotVerify("系统返回的 PID 不一致") }
+            guard identity.pid == target.pid else { return .cannotVerify(L("系统返回的 PID 不一致")) }
             return identity.startMicroseconds == target.startMicroseconds ? .proceed : .identityChanged
         }
     }
@@ -96,11 +98,11 @@ public enum PriorityLevel: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .high: return "高（nice -10）"
-        case .aboveNormal: return "高于正常（nice -5）"
-        case .normal: return "正常（nice 0）"
-        case .belowNormal: return "低于正常（nice 10）"
-        case .low: return "低（nice 20）"
+        case .high: return L("高（nice -10）")
+        case .aboveNormal: return L("高于正常（nice -5）")
+        case .normal: return L("正常（nice 0）")
+        case .belowNormal: return L("低于正常（nice 10）")
+        case .low: return L("低（nice 20）")
         }
     }
 
@@ -132,8 +134,8 @@ public enum PriorityChangeDecision: Sendable, Equatable {
     public var message: String {
         switch self {
         case .allowed, .unchanged: return ""
-        case .requiresAdministrator: return "提高优先级需要管理员权限。Runvitra 不以管理员身份运行，因此只能降低优先级。"
-        case .notOwner: return "只能调整属于当前用户的进程。"
+        case .requiresAdministrator: return L("提高优先级需要管理员权限。Runvitra 不以管理员身份运行，因此只能降低优先级。")
+        case .notOwner: return L("只能调整属于当前用户的进程。")
         case .blocked(let reason): return reason
         }
     }
@@ -141,7 +143,7 @@ public enum PriorityChangeDecision: Sendable, Equatable {
 
 public enum PriorityPolicy {
     public static func decide(currentNice: Int32?, targetNice: Int32, processUID: UInt32, currentUID: UInt32, pid: Int32, ownPID: Int32) -> PriorityChangeDecision {
-        if pid <= 1 { return .blocked("不能调整内核或 launchd 的优先级。") }
+        if pid <= 1 { return .blocked(L("不能调整内核或 launchd 的优先级。")) }
         if currentUID == 0 { return currentNice == targetNice ? .unchanged : .allowed }
         guard processUID == currentUID else { return .notOwner }
         guard let currentNice else { return .notOwner }

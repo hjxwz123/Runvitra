@@ -68,7 +68,7 @@ final class DockTileView: NSView {
                 return Content(kind: .twoLines, primary: normalized(performance.netReceiveTotal.values, max: top), secondary: normalized(performance.netSendTotal.values, max: top), caption: s.totalReceiveRate.value.map { "↓" + Format.bitRate($0) } ?? "", primaryColor: .systemBlue, secondaryColor: .systemRed)
             case .disk:
                 let top = Swift.max(1, (performance.diskReadTotal.values + performance.diskWriteTotal.values).compactMap { $0 }.max() ?? 1)
-                return Content(kind: .twoLines, primary: normalized(performance.diskReadTotal.values, max: top), secondary: normalized(performance.diskWriteTotal.values, max: top), caption: s.totalDiskReadRate.value.map { "读" + Format.byteRate($0) } ?? "", primaryColor: .systemBlue, secondaryColor: .systemRed)
+                return Content(kind: .twoLines, primary: normalized(performance.diskReadTotal.values, max: top), secondary: normalized(performance.diskWriteTotal.values, max: top), caption: s.totalDiskReadRate.value.map { L("读") + Format.byteRate($0) } ?? "", primaryColor: .systemBlue, secondaryColor: .systemRed)
             }
         }
     }

@@ -213,7 +213,7 @@ public enum PowerAssertions {
                 guard let type = a["AssertType"] as? String, sleepPreventingTypes.contains(type) else { return nil }
                 if let level = (a["AssertLevel"] as? NSNumber)?.intValue, level == 0 { return nil }
                 let name = (a["AssertName"] as? String) ?? ""
-                return name.isEmpty ? type : "\(type)：\(name)"
+                return name.isEmpty ? type : L("\(type)：\(name)")
             }
             if !names.isEmpty { result[key.int32Value] = names }
         }
@@ -431,7 +431,7 @@ public enum ProcessInspection {
             let path = CStringTuple.string(psi.soi_proto.pri_un.unsi_addr.ua_sun.sun_path)
             return OpenFileEntry(fd: fd, kind: .socketUnix, detail: path)
         default:
-            return OpenFileEntry(fd: fd, kind: .socketOther, detail: "协议族 \(psi.soi_family)")
+            return OpenFileEntry(fd: fd, kind: .socketOther, detail: L("协议族 \(psi.soi_family)"))
         }
     }
 
@@ -462,7 +462,7 @@ public enum ProcessInspection {
 
     static func tcpState(_ state: Int32) -> String {
         let names = ["CLOSED", "LISTEN", "SYN_SENT", "SYN_RECEIVED", "ESTABLISHED", "CLOSE_WAIT", "FIN_WAIT_1", "CLOSING", "LAST_ACK", "FIN_WAIT_2", "TIME_WAIT"]
-        return state >= 0 && Int(state) < names.count ? names[Int(state)] : "状态 \(state)"
+        return state >= 0 && Int(state) < names.count ? names[Int(state)] : L("状态 \(state)")
     }
 
     /// 逐个内存区域统计私有 / 共享内存。只能读取当前用户自己的进程；开销较大，只按需调用。
@@ -508,7 +508,7 @@ public enum ContentCacheStatus {
     public static func read() -> Result<[String: Any], Error> {
         let tool = "/usr/bin/AssetCacheManagerUtil"
         guard FileManager.default.isExecutableFile(atPath: tool) else {
-            return .failure(LaunchdReader.ReadError.launchctlFailed("系统中没有 AssetCacheManagerUtil"))
+            return .failure(LaunchdReader.ReadError.launchctlFailed(L("系统中没有 AssetCacheManagerUtil")))
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
@@ -521,7 +521,7 @@ public enum ContentCacheStatus {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return .failure(LaunchdReader.ReadError.launchctlFailed("无法解析内容缓存状态（退出码 \(process.terminationStatus)）"))
+            return .failure(LaunchdReader.ReadError.launchctlFailed(L("无法解析内容缓存状态（退出码 \(process.terminationStatus)）")))
         }
         if let result = object["result"] as? [String: Any] { return .success(result) }
         return .success(object)

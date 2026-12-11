@@ -9,7 +9,7 @@ struct RunTaskSheet: View {
     enum Mode: String, CaseIterable, Identifiable {
         case application, executable
         var id: String { rawValue }
-        var title: String { self == .application ? "打开应用" : "运行可执行文件" }
+        var title: String { self == .application ? L("打开应用") : L("运行可执行文件") }
     }
 
     struct Argument: Identifiable, Equatable {
@@ -32,8 +32,8 @@ struct RunTaskSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("运行新任务").font(.title3.weight(.semibold))
-            Picker("类型", selection: $mode) {
+            Text(L("运行新任务")).font(.title3.weight(.semibold))
+            Picker(L("类型"), selection: $mode) {
                 ForEach(Mode.allCases) { m in Text(m.title).tag(m) }
             }
             .pickerStyle(.segmented)
@@ -41,49 +41,49 @@ struct RunTaskSheet: View {
 
             if mode == .application {
                 HStack {
-                    TextField("应用名称或 Bundle ID，例如 Safari 或 com.apple.Safari", text: $appQuery)
+                    TextField(L("应用名称或 Bundle ID，例如 Safari 或 com.apple.Safari"), text: $appQuery)
                         .textFieldStyle(.roundedBorder)
-                    Button("选择应用…", action: chooseApplication)
+                    Button(L("选择应用…"), action: chooseApplication)
                 }
                 if let appURL = chosenAppURL {
                     Label(appURL.path, systemImage: "app").font(.caption).foregroundStyle(.secondary)
                 }
             } else {
                 HStack {
-                    Text(executableURL?.path ?? "尚未选择可执行文件")
+                    Text(executableURL?.path ?? L("尚未选择可执行文件"))
                         .font(.callout.monospaced())
                         .foregroundStyle(executableURL == nil ? Color.secondary : Color.primary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("选择文件…", action: chooseExecutable)
+                    Button(L("选择文件…"), action: chooseExecutable)
                 }
                 HStack {
-                    Text("工作目录：" + (workingDirectory?.path ?? "默认"))
+                    Text(L("工作目录：") + (workingDirectory?.path ?? L("默认")))
                         .font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Button("选择…", action: chooseDirectory).controlSize(.small)
+                    Button(L("选择…"), action: chooseDirectory).controlSize(.small)
                     if workingDirectory != nil {
-                        Button("清除") { workingDirectory = nil }.controlSize(.small)
+                        Button(L("清除")) { workingDirectory = nil }.controlSize(.small)
                     }
                 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("参数（每行一个，按原样传递）").font(.callout)
+                    Text(L("参数（每行一个，按原样传递）")).font(.callout)
                     Spacer()
                     Button {
                         arguments.append(Argument(value: ""))
                     } label: {
-                        Label("添加参数", systemImage: "plus")
+                        Label(L("添加参数"), systemImage: "plus")
                     }
                     .controlSize(.small)
                 }
                 ForEach($arguments) { $arg in
                     HStack {
-                        TextField("参数", text: $arg.value)
+                        TextField(L("参数"), text: $arg.value)
                             .textFieldStyle(.roundedBorder)
                             .font(.callout.monospaced())
                         Button {
@@ -92,20 +92,20 @@ struct RunTaskSheet: View {
                             Image(systemName: "minus.circle")
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("删除参数")
+                        .accessibilityLabel(L("删除参数"))
                     }
                 }
                 HStack {
-                    TextField("或粘贴一行参数，按引号拆分（不展开变量、通配符）", text: $pasteLine)
+                    TextField(L("或粘贴一行参数，按引号拆分（不展开变量、通配符）"), text: $pasteLine)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption.monospaced())
-                    Button("拆分并添加") { splitPasteLine() }
+                    Button(L("拆分并添加")) { splitPasteLine() }
                         .controlSize(.small)
                         .disabled(pasteLine.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
 
-            Text("参数以数组形式直接交给程序，不经过 shell：不会执行管道、重定向、变量替换或通配符。Runvitra 不以管理员身份运行任务。")
+            Text(L("参数以数组形式直接交给程序，不经过 shell：不会执行管道、重定向、变量替换或通配符。Runvitra 不以管理员身份运行任务。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -116,9 +116,9 @@ struct RunTaskSheet: View {
 
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }
+                Button(L("取消")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("运行") { run() }
+                Button(L("运行")) { run() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(running || !canRun)
             }
@@ -149,9 +149,9 @@ struct RunTaskSheet: View {
             pasteLine = ""
             error = nil
         } catch ArgumentTokenizer.TokenizeError.unterminatedQuote(let q) {
-            error = "引号 \(q) 没有闭合。"
+            error = L("引号 \(q) 没有闭合。")
         } catch {
-            self.error = "行尾的反斜杠后面缺少字符。"
+            self.error = L("行尾的反斜杠后面缺少字符。")
         }
     }
 
@@ -171,7 +171,7 @@ struct RunTaskSheet: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.treatsFilePackagesAsDirectories = true
-        panel.message = "选择要运行的可执行文件"
+        panel.message = L("选择要运行的可执行文件")
         if panel.runModal() == .OK, let url = panel.url {
             executableURL = url
             error = nil
@@ -190,7 +190,7 @@ struct RunTaskSheet: View {
         switch mode {
         case .application:
             guard let url = chosenAppURL ?? TaskLauncher.findApplication(named: appQuery) else {
-                error = "找不到名为「\(appQuery)」的应用。可以点「选择应用…」手动选择。"
+                error = L("找不到名为「\(appQuery)」的应用。可以点「选择应用…」手动选择。")
                 return
             }
             running = true
@@ -198,18 +198,18 @@ struct RunTaskSheet: View {
                 running = false
                 switch result {
                 case .success(let pid):
-                    model.show("已打开「\(url.deletingPathExtension().lastPathComponent)」\(pid > 0 ? "（PID \(pid)）" : "")。")
+                    model.show(L("已打开「\(url.deletingPathExtension().lastPathComponent)」\(pid > 0 ? L("（PID \(pid)）") : "")。"))
                     model.refreshNow()
                     dismiss()
                 case .failure(let e):
-                    error = "无法打开：\(e.localizedDescription)"
+                    error = L("无法打开：\(e.localizedDescription)")
                 }
             }
         case .executable:
             guard let url = executableURL else { return }
             do {
                 let pid = try TaskLauncher.runExecutable(at: url, arguments: argumentValues, workingDirectory: workingDirectory)
-                model.show("已运行「\(url.lastPathComponent)」（PID \(pid)）。输出已丢弃。")
+                model.show(L("已运行「\(url.lastPathComponent)」（PID \(pid)）。输出已丢弃。"))
                 model.refreshNow()
                 dismiss()
             } catch {

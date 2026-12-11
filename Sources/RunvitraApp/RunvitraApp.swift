@@ -24,7 +24,7 @@ struct RunvitraApp: App {
             AppCommands(model: model, settings: model.settings)
         }
 
-        Window("CPU 使用率", id: FloatingWindowID.cpuUsage) {
+        Window(L("CPU 使用率"), id: FloatingWindowID.cpuUsage) {
             CPUUsageWindow()
                 .environmentObject(model)
                 .environmentObject(model.settings)
@@ -32,14 +32,14 @@ struct RunvitraApp: App {
         .defaultSize(width: 220, height: 180)
         .windowResizability(.contentMinSize)
 
-        Window("CPU 历史记录", id: FloatingWindowID.cpuHistory) {
+        Window(L("CPU 历史记录"), id: FloatingWindowID.cpuHistory) {
             CPUHistoryWindow()
                 .environmentObject(model)
                 .environmentObject(model.settings)
         }
         .defaultSize(width: 380, height: 320)
 
-        Window("GPU 历史记录", id: FloatingWindowID.gpuHistory) {
+        Window(L("GPU 历史记录"), id: FloatingWindowID.gpuHistory) {
             GPUHistoryWindow()
                 .environmentObject(model)
                 .environmentObject(model.settings)
@@ -100,19 +100,19 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
-            Button("关于 Runvitra") { model.page = .about; model.showMainWindow() }
-            Button("检查更新…") {
+            Button(L("关于 Runvitra")) { model.page = .about; model.showMainWindow() }
+            Button(L("检查更新…")) {
                 model.page = .about
                 model.showMainWindow()
                 Task { await model.updates.check() }
             }
         }
         CommandGroup(replacing: .appSettings) {
-            Button("设置…") { model.openSettingsPage() }
+            Button(L("设置…")) { model.openSettingsPage() }
                 .keyboardShortcut(",")
         }
         CommandGroup(replacing: .newItem) {
-            Button("运行新任务…") { model.showRunTask = true }
+            Button(L("运行新任务…")) { model.showRunTask = true }
                 .keyboardShortcut("n")
         }
         CommandGroup(after: .sidebar) {
@@ -121,62 +121,62 @@ struct AppCommands: Commands {
                     .keyboardShortcut(page.shortcut, modifiers: .command)
             }
             Divider()
-            Picker("更新速度", selection: $settings.updateSpeed) {
+            Picker(L("更新速度"), selection: $settings.updateSpeed) {
                 ForEach(UpdateSpeed.allCases) { Text($0.title).tag($0) }
             }
-            Button("立即刷新") { model.refreshNow() }
+            Button(L("立即刷新")) { model.refreshNow() }
                 .keyboardShortcut("r")
-            Picker("排列方式", selection: $model.processLayout) {
+            Picker(L("排列方式"), selection: $model.processLayout) {
                 ForEach(ProcessLayout.allCases) { Text($0.title).tag($0) }
             }
-            Toggle("窗口置顶", isOn: $settings.alwaysOnTop)
+            Toggle(L("窗口置顶"), isOn: $settings.alwaysOnTop)
                 .keyboardShortcut("t", modifiers: [.command, .option])
             Divider()
         }
-        CommandMenu("进程") {
-            Button("退出") { model.requestTermination(kind: .quit) }
+        CommandMenu(L("进程")) {
+            Button(L("退出")) { model.requestTermination(kind: .quit) }
                 .keyboardShortcut("e")
                 .disabled(!model.canTerminateSelection)
-            Button("强制退出…") { model.requestTermination(kind: .forceKill) }
+            Button(L("强制退出…")) { model.requestTermination(kind: .forceKill) }
                 .keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(!model.canTerminateSelection)
             Divider()
-            Button("在访达中显示") { model.revealInFinder(model.selectedRecords) }
+            Button(L("在访达中显示")) { model.revealInFinder(model.selectedRecords) }
                 .disabled(model.selectedRecords.isEmpty)
-            Menu("向进程发送信号") {
+            Menu(L("向进程发送信号")) {
                 ForEach(ProcessSignal.menuOrder) { s in
                     Button(s.title) { model.requestSignal(s) }
                 }
             }
             .disabled(model.selectedRecords.isEmpty)
-            Button(model.showInspector ? "隐藏检查器" : "显示检查器") {
+            Button(model.showInspector ? L("隐藏检查器") : L("显示检查器")) {
                 model.page = .processes
                 model.showInspector.toggle()
             }
             .keyboardShortcut("i")
             Divider()
-            Button("对所选进程运行 Spindump…") {
+            Button(L("对所选进程运行 Spindump…")) {
                 if let r = model.selectedRecords.first { model.diagnostics.spindump(target: r, model: model) }
             }
             .disabled(model.selectedRecords.count != 1 || model.diagnostics.isBusy)
-            Button("对所有进程运行 Spindump…") { model.diagnostics.spindump(target: nil, model: model) }
+            Button(L("对所有进程运行 Spindump…")) { model.diagnostics.spindump(target: nil, model: model) }
                 .disabled(model.diagnostics.isBusy)
-            Button("收集系统诊断…") { model.diagnostics.sysdiagnose(model: model) }
+            Button(L("收集系统诊断…")) { model.diagnostics.sysdiagnose(model: model) }
                 .disabled(model.diagnostics.isBusy)
             Divider()
-            Button("导出当前快照为 CSV…") { model.exportCSV() }
+            Button(L("导出当前快照为 CSV…")) { model.exportCSV() }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
         }
         CommandGroup(before: .windowList) {
-            Button("CPU 使用率") { openWindow(id: FloatingWindowID.cpuUsage) }
+            Button(L("CPU 使用率")) { openWindow(id: FloatingWindowID.cpuUsage) }
                 .keyboardShortcut("1", modifiers: [.command, .option])
-            Button("CPU 历史记录") { openWindow(id: FloatingWindowID.cpuHistory) }
+            Button(L("CPU 历史记录")) { openWindow(id: FloatingWindowID.cpuHistory) }
                 .keyboardShortcut("2", modifiers: [.command, .option])
-            Button("GPU 历史记录") { openWindow(id: FloatingWindowID.gpuHistory) }
+            Button(L("GPU 历史记录")) { openWindow(id: FloatingWindowID.gpuHistory) }
                 .keyboardShortcut("3", modifiers: [.command, .option])
-            Button("清除 CPU 历史记录") { model.performance.clearCPUHistory() }
+            Button(L("清除 CPU 历史记录")) { model.performance.clearCPUHistory() }
             Divider()
-            Picker("Dock 图标", selection: $settings.dockIconMode) {
+            Picker(L("Dock 图标"), selection: $settings.dockIconMode) {
                 ForEach(DockIconMode.allCases) { Text($0.title).tag($0) }
             }
             Divider()

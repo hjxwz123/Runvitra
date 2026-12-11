@@ -22,9 +22,9 @@ public struct LoginSession: Sendable, Equatable, Identifiable {
     public var isGraphical: Bool { terminal == "console" }
 
     public var kindLabel: String {
-        if isGraphical { return "图形界面" }
-        if let host, !host.isEmpty { return "远程（\(host)）" }
-        return "终端"
+        if isGraphical { return L("图形界面") }
+        if let host, !host.isEmpty { return L("远程（\(host)）") }
+        return L("终端")
     }
 }
 
@@ -40,10 +40,10 @@ public enum AccountKind: String, Sendable, Equatable {
 
     public var label: String {
         switch self {
-        case .consoleUser: return "已登录（当前控制台）"
-        case .loggedIn: return "已登录"
-        case .systemAccount: return "系统账号（仅后台进程）"
-        case .regularWithoutSession: return "未登录（仅后台进程）"
+        case .consoleUser: return L("已登录（当前控制台）")
+        case .loggedIn: return L("已登录")
+        case .systemAccount: return L("系统账号（仅后台进程）")
+        case .regularWithoutSession: return L("未登录（仅后台进程）")
         }
     }
 

@@ -46,10 +46,15 @@ sed -e "s/__VERSION__/$VERSION/g" \
 plutil -lint "$APP/Contents/Info.plist"
 
 # 界面支持的语言（系统菜单项据此选择语言；Runvitra 自己的文字在 RunvitraCore/Translations.swift）。
-for lang in en zh-Hans; do
-  mkdir -p "$APP/Contents/Resources/$lang.lproj"
-  printf '"CFBundleDisplayName" = "Runvitra";\n' > "$APP/Contents/Resources/$lang.lproj/InfoPlist.strings"
-done
+mkdir -p "$APP/Contents/Resources/en.lproj" "$APP/Contents/Resources/zh-Hans.lproj"
+cat > "$APP/Contents/Resources/en.lproj/InfoPlist.strings" <<'STRINGS'
+"CFBundleDisplayName" = "Runvitra";
+"NSAppleEventsUsageDescription" = "Runvitra reads the login items list from System Events only when you click “Read Login Items”. It never changes anything.";
+STRINGS
+cat > "$APP/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<'STRINGS'
+"CFBundleDisplayName" = "Runvitra";
+"NSAppleEventsUsageDescription" = "Runvitra 只在你点按「读取登录项」时，向「系统事件」读取登录项列表，不做任何修改。";
+STRINGS
 
 # 许可证全文（关于页和仓库页「阅读许可证」显示这份文件）。
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"

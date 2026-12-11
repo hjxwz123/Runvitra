@@ -260,11 +260,11 @@ final class HistoryController: ObservableObject {
 
         var title: String {
             switch self {
-            case .recording: return "正在记录"
-            case .pausedByUser: return "已暂停记录"
-            case .disabledInSettings: return "已在设置中关闭"
-            case .samplingPaused: return "更新已暂停，未在记录"
-            case .windowClosed: return "后台运行中，未记录资源用量"
+            case .recording: return L("正在记录")
+            case .pausedByUser: return L("已暂停记录")
+            case .disabledInSettings: return L("已在设置中关闭")
+            case .samplingPaused: return L("更新已暂停，未在记录")
+            case .windowClosed: return L("后台运行中，未记录资源用量")
             }
         }
 
@@ -412,7 +412,7 @@ struct AlertRecord: Identifiable, Equatable {
 @MainActor
 final class AlertController: ObservableObject {
     @Published private(set) var recent: [AlertRecord] = []
-    @Published private(set) var notificationStatus: String = "未请求"
+    @Published private(set) var notificationStatus: String = L("未请求")
 
     private var processCPU = SustainedThresholdDetector<String>(threshold: 80, duration: 60, cooldown: 900)
     private var processMemory = SustainedThresholdDetector<String>(threshold: 0, duration: 60, cooldown: 900)
@@ -435,12 +435,12 @@ final class AlertController: ObservableObject {
 
     func requestAuthorization() {
         guard canUseNotifications else {
-            notificationStatus = "未以 .app 运行，只在应用内显示提醒"
+            notificationStatus = L("未以 .app 运行，只在应用内显示提醒")
             return
         }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
             Task { @MainActor [weak self] in
-                self?.notificationStatus = granted ? "已允许系统通知" : "系统通知未获允许，只在应用内显示"
+                self?.notificationStatus = granted ? L("已允许系统通知") : L("系统通知未获允许，只在应用内显示")
             }
         }
     }
@@ -464,21 +464,21 @@ final class AlertController: ObservableObject {
                 if let m = item.memory.total.value { memoryValues[item.id] = Double(m) }
             }
         }
-        let unit = settings.cpuMode == .totalCapacity ? "（占全部核心）" : "（单核 = 100%）"
+        let unit = settings.cpuMode == .totalCapacity ? L("（占全部核心）") : L("（单核 = 100%）")
         for e in processCPU.update(cpuValues, at: now) {
-            notify(title: "CPU 使用率持续过高", body: "「\(names[e.key] ?? e.key)」的 CPU 已连续 \(Int(s.sustainSeconds)) 秒高于 \(Format.percent(s.processCPUPercent, digits: 0))\(unit)，当前 \(Format.percent(e.value))。")
+            notify(title: L("CPU 使用率持续过高"), body: L("「\(names[e.key] ?? e.key)」的 CPU 已连续 \(Int(s.sustainSeconds)) 秒高于 \(Format.percent(s.processCPUPercent, digits: 0))\(unit)，当前 \(Format.percent(e.value))。"))
         }
         for e in processMemory.update(memoryValues, at: now) {
-            notify(title: "内存占用持续过高", body: "「\(names[e.key] ?? e.key)」的内存已连续 \(Int(s.sustainSeconds)) 秒高于 \(Format.bytes(s.processMemoryBytes))，当前 \(Format.bytes(e.value))。")
+            notify(title: L("内存占用持续过高"), body: L("「\(names[e.key] ?? e.key)」的内存已连续 \(Int(s.sustainSeconds)) 秒高于 \(Format.bytes(s.processMemoryBytes))，当前 \(Format.bytes(e.value))。"))
         }
         if let cpu = system.cpu.value {
             for e in systemCPU.update(["system": cpu.busy * 100], at: now) {
-                notify(title: "整机 CPU 持续过高", body: "整机 CPU 已连续 \(Int(s.sustainSeconds)) 秒高于 \(Format.percent(s.systemCPUPercent, digits: 0))，当前 \(Format.percent(e.value))。")
+                notify(title: L("整机 CPU 持续过高"), body: L("整机 CPU 已连续 \(Int(s.sustainSeconds)) 秒高于 \(Format.percent(s.systemCPUPercent, digits: 0))，当前 \(Format.percent(e.value))。"))
             }
         }
         if let mem = system.memory.value {
             for e in systemMemory.update(["system": mem.usedFraction * 100], at: now) {
-                notify(title: "整机内存持续过高", body: "已用内存已连续 \(Int(s.sustainSeconds)) 秒高于 \(Format.percent(s.systemMemoryPercent, digits: 0))，当前 \(Format.percent(e.value))。")
+                notify(title: L("整机内存持续过高"), body: L("已用内存已连续 \(Int(s.sustainSeconds)) 秒高于 \(Format.percent(s.systemMemoryPercent, digits: 0))，当前 \(Format.percent(e.value))。"))
             }
         }
     }
@@ -488,7 +488,7 @@ final class AlertController: ObservableObject {
         if recent.count > 30 { recent.removeLast(recent.count - 30) }
         guard canUseNotifications else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Runvitra：" + title
+        content.title = L("Runvitra：") + title
         content.body = body
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
@@ -533,13 +533,13 @@ final class StartupStore: ObservableObject {
     func setThisApp(enabled: Bool) {
         do {
             try StartupItemsReader.setThisAppEnabled(enabled)
-            message = enabled ? "已将 Runvitra 加入登录项。" : "已将 Runvitra 移出登录项。"
+            message = enabled ? L("已将 Runvitra 加入登录项。") : L("已将 Runvitra 移出登录项。")
         } catch {
-            message = "无法更改登录项：\(error.localizedDescription)"
+            message = L("无法更改登录项：\(error.localizedDescription)")
         }
         thisApp = StartupItemsReader.thisAppItem()
         if thisApp?.status == .requiresApproval {
-            message = "需要在「系统设置 › 通用 › 登录项与扩展」中批准。"
+            message = L("需要在「系统设置 › 通用 › 登录项与扩展」中批准。")
         }
     }
 
@@ -547,9 +547,9 @@ final class StartupStore: ObservableObject {
         switch StartupItemsReader.loginItemsViaSystemEvents() {
         case .success(let list):
             loginItems = list
-            message = list.isEmpty ? "「登录时打开」列表为空。" : nil
+            message = list.isEmpty ? L("「登录时打开」列表为空。") : nil
         case .failure(let error):
-            message = "无法读取「登录时打开」列表：\(error.localizedDescription)"
+            message = L("无法读取「登录时打开」列表：\(error.localizedDescription)")
         }
     }
 

@@ -87,8 +87,8 @@ public struct ProcessPorts: Sendable, Hashable {
     /// 悬停提示里的完整说明，逐行列出地址。
     public var detail: String {
         var lines = listening.map(\.description)
-        if lines.isEmpty { lines.append("没有正在监听的端口") }
-        lines.append("已建立的 TCP 连接：\(establishedTCP)")
+        if lines.isEmpty { lines.append(L("没有正在监听的端口")) }
+        lines.append(L("已建立的 TCP 连接：\(establishedTCP)"))
         return lines.joined(separator: "\n")
     }
 

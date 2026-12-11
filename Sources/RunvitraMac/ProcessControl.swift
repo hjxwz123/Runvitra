@@ -47,20 +47,20 @@ public enum ProcessControl {
             switch kind {
             case .quit:
                 return app.terminate()
-                    ? .requested("已请求「\(name)」退出。如果它有未保存的内容，可能会先询问你。")
-                    : .failed("无法向「\(name)」发送退出请求。可以尝试「强制结束」。")
+                    ? .requested(L("已请求「\(name)」退出。如果它有未保存的内容，可能会先询问你。"))
+                    : .failed(L("无法向「\(name)」发送退出请求。可以尝试「强制结束」。"))
             case .forceKill:
                 return app.forceTerminate()
-                    ? .done("已强制结束「\(name)」。")
-                    : .failed("无法强制结束「\(name)」。")
+                    ? .done(L("已强制结束「\(name)」。"))
+                    : .failed(L("无法强制结束「\(name)」。"))
             }
         }
 
         let signal = kind == .quit ? SIGTERM : SIGKILL
         if kill(pid, signal) == 0 {
             return kind == .quit
-                ? .requested("已向「\(name)」（PID \(pid)）发送 SIGTERM。")
-                : .done("已强制结束「\(name)」（PID \(pid)）。")
+                ? .requested(L("已向「\(name)」（PID \(pid)）发送 SIGTERM。"))
+                : .done(L("已强制结束「\(name)」（PID \(pid)）。"))
         }
         return .failed(describe(errno: errno, pid: pid))
     }
@@ -75,7 +75,7 @@ public enum ProcessControl {
         )
         guard check == .proceed else { return .refused(check.message) }
         if kill(target.pid, darwinSignal(signal)) == 0 {
-            return .done("已向「\(name)」（PID \(target.pid)）发送 \(signal.name)。")
+            return .done(L("已向「\(name)」（PID \(target.pid)）发送 \(signal.name)。"))
         }
         return .failed(describe(errno: errno, pid: target.pid))
     }
@@ -100,14 +100,14 @@ public enum ProcessControl {
     public static func setPriority(_ target: ProcessIdentity, name: String, currentNice: Int32?, processUID: UInt32, level: PriorityLevel) -> Outcome {
         let decision = PriorityPolicy.decide(currentNice: currentNice, targetNice: level.nice, processUID: processUID, currentUID: getuid(), pid: target.pid, ownPID: ownPID)
         switch decision {
-        case .unchanged: return .done("优先级没有变化。")
+        case .unchanged: return .done(L("优先级没有变化。"))
         case .allowed: break
         default: return .refused(decision.message)
         }
         let check = TerminationGuard.check(target: target, name: name, current: ProcessSampler.lookupIdentity(pid: target.pid), ownPID: -1)
         guard check == .proceed else { return .refused(check.message) }
         if setpriority(PRIO_PROCESS, id_t(target.pid), level.nice) == 0 {
-            return .done("已将「\(name)」的优先级设为\(level.title)。")
+            return .done(L("已将「\(name)」的优先级设为\(level.title)。"))
         }
         return .failed(describe(errno: errno, pid: target.pid))
     }
@@ -139,23 +139,23 @@ public enum ProcessControl {
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             if p.terminationStatus == 0 && FileManager.default.fileExists(atPath: output.path) {
-                completion(.done("采样报告已保存到 \(output.path)"))
+                completion(.done(L("采样报告已保存到 \(output.path)")))
             } else {
-                completion(.failed(text.isEmpty ? "sample 退出码 \(p.terminationStatus)" : String(text.suffix(400))))
+                completion(.failed(text.isEmpty ? L("sample 退出码 \(p.terminationStatus)") : String(text.suffix(400))))
             }
         }
         do {
             try process.run()
         } catch {
-            completion(.failed("无法运行 /usr/bin/sample：\(error.localizedDescription)"))
+            completion(.failed(L("无法运行 /usr/bin/sample：\(error.localizedDescription)")))
         }
     }
 
     static func describe(errno code: Int32, pid: Int32) -> String {
         switch code {
-        case EPERM: return "权限不足：PID \(pid) 属于其他用户或受系统保护。Runvitra 不会提权执行。"
-        case ESRCH: return "PID \(pid) 已经不存在。"
-        case EACCES: return "权限不足（EACCES）。"
+        case EPERM: return L("权限不足：PID \(pid) 属于其他用户或受系统保护。Runvitra 不会提权执行。")
+        case ESRCH: return L("PID \(pid) 已经不存在。")
+        case EACCES: return L("权限不足（EACCES）。")
         default: return String(cString: strerror(code))
         }
     }
@@ -170,9 +170,9 @@ public enum TaskLauncher {
 
         public var errorDescription: String? {
             switch self {
-            case .notExecutable(let p): return "「\(p)」不是可执行文件，或当前用户没有执行权限。"
-            case .isDirectory(let p): return "「\(p)」是一个文件夹。若要打开应用，请选择「打开应用」。"
-            case .notAnApplication(let p): return "「\(p)」不是应用（.app）。"
+            case .notExecutable(let p): return L("「\(p)」不是可执行文件，或当前用户没有执行权限。")
+            case .isDirectory(let p): return L("「\(p)」是一个文件夹。若要打开应用，请选择「打开应用」。")
+            case .notAnApplication(let p): return L("「\(p)」不是应用（.app）。")
             }
         }
     }

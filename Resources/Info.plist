@@ -38,7 +38,7 @@
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Runvitra 只在你点击「读取『登录时打开』列表」时，向「系统事件」读取登录项列表，不做任何修改。</string>
+	<string>Runvitra reads the login items list from System Events only when you click “Read Login Items”. It never changes anything.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 hjxwz123. GNU AGPL v3.0.</string>
 </dict>

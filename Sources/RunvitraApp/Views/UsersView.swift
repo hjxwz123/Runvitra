@@ -42,7 +42,7 @@ struct UsersView: View {
 
         VStack(spacing: 0) {
             Table(sorted, selection: $selection, sortOrder: $sortOrder) {
-                TableColumn("用户", value: \UserTableRow.name) { row in
+                TableColumn(L("用户"), value: \UserTableRow.name) { row in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(row.name)
                         if let full = row.summary.fullName, full != row.name {
@@ -51,15 +51,15 @@ struct UsersView: View {
                     }
                 }
                 .width(min: 120, ideal: 180)
-                TableColumn("类型", value: \UserTableRow.kind) { row in
+                TableColumn(L("类型"), value: \UserTableRow.kind) { row in
                     Text(row.kind).foregroundStyle(row.summary.kind.isLoggedIn ? Color.primary : Color.secondary)
                 }
                 .width(min: 120, ideal: 170)
-                TableColumn("会话", value: \UserTableRow.sessionsCount) { row in
+                TableColumn(L("会话"), value: \UserTableRow.sessionsCount) { row in
                     Text(row.sessionsCount == 0 ? "—" : "\(row.sessionsCount)").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 40, ideal: 50)
-                TableColumn("进程", value: \UserTableRow.processCount) { row in
+                TableColumn(L("进程"), value: \UserTableRow.processCount) { row in
                     Text("\(row.processCount)").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 40, ideal: 56)
@@ -67,11 +67,11 @@ struct UsersView: View {
                     MetricCell(metric: row.cpu, heatEnabled: settings.heatColoring)
                 }
                 .width(min: 60, ideal: 80)
-                TableColumn("内存", value: \UserTableRow.memoryValue) { row in
+                TableColumn(L("内存"), value: \UserTableRow.memoryValue) { row in
                     MetricCell(metric: row.memory, heatEnabled: false)
                 }
                 .width(min: 70, ideal: 90)
-                TableColumn("磁盘", value: \UserTableRow.diskValue) { row in
+                TableColumn(L("磁盘"), value: \UserTableRow.diskValue) { row in
                     MetricCell(metric: row.disk, heatEnabled: false)
                 }
                 .width(min: 70, ideal: 90)
@@ -94,8 +94,8 @@ struct UsersView: View {
         return UserTableRow(
             summary: s,
             cpu: .make("CPU", s.cpuCorePercent.total, partialMissing: s.cpuCorePercent.isPartial ? missing : 0) { Format.percent(mode.convert(corePercent: $0, logicalCores: cores)) },
-            memory: .make("内存", s.memory) { Format.bytes($0) },
-            disk: .make("磁盘", diskSum.total, partialMissing: s.diskRead.isPartial ? s.diskRead.missingCount : 0) { Format.byteRate($0) }
+            memory: .make(L("内存"), s.memory) { Format.bytes($0) },
+            disk: .make(L("磁盘"), diskSum.total, partialMissing: s.diskRead.isPartial ? s.diskRead.missingCount : 0) { Format.byteRate($0) }
         )
     }
 }
@@ -106,9 +106,9 @@ private struct SessionsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let s = summary {
-                SectionLabel("\(s.name) · 登录会话")
+                SectionLabel(L("\(s.name) · 登录会话"))
                 if s.sessions.isEmpty {
-                    Text(s.kind == .systemAccount ? "系统账号，仅后台进程" : "无登录会话")
+                    Text(s.kind == .systemAccount ? L("系统账号，仅后台进程") : L("无登录会话"))
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 } else {
                     ForEach(s.sessions) { session in
@@ -122,11 +122,11 @@ private struct SessionsPanel: View {
                     }
                 }
                 if s.deniedProcessCount > 0 {
-                    Text("\(s.deniedProcessCount) 个进程无权限读取，标 * 的为部分合计")
+                    Text(L("\(s.deniedProcessCount) 个进程无权限读取，标 * 的为部分合计"))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             } else {
-                Text("选择一个用户").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(L("选择一个用户")).font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }

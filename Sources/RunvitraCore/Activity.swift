@@ -271,33 +271,33 @@ public enum ProcessViewFilter: String, Sendable, Codable, CaseIterable, Identifi
 
     public var title: String {
         switch self {
-        case .all: return "所有进程"
-        case .hierarchical: return "所有进程（分层）"
-        case .mine: return "我的进程"
-        case .system: return "系统进程"
-        case .otherUsers: return "其他用户的进程"
-        case .active: return "活跃进程"
-        case .inactive: return "不活跃进程"
-        case .windowed: return "有窗口的进程"
-        case .gpu: return "使用 GPU 的进程"
-        case .selected: return "所选进程"
-        case .recentApps: return "过去 12 小时内的应用"
+        case .all: return L("所有进程")
+        case .hierarchical: return L("所有进程（分层）")
+        case .mine: return L("我的进程")
+        case .system: return L("系统进程")
+        case .otherUsers: return L("其他用户的进程")
+        case .active: return L("活跃进程")
+        case .inactive: return L("不活跃进程")
+        case .windowed: return L("有窗口的进程")
+        case .gpu: return L("使用 GPU 的进程")
+        case .selected: return L("所选进程")
+        case .recentApps: return L("过去 12 小时内的应用")
         }
     }
 
     public var explanation: String {
         switch self {
-        case .all: return "全部进程，平铺显示。"
-        case .hierarchical: return "按父子关系分层显示全部进程。"
-        case .mine: return "当前用户拥有的进程。"
-        case .system: return "root 和系统账号（uid < 500、以 _ 开头）拥有的进程。"
-        case .otherUsers: return "其他普通用户拥有的进程。"
-        case .active: return "上一个采样间隔内使用了 CPU 的进程。读不到 CPU 的进程（权限不足）不计入。"
-        case .inactive: return "上一个采样间隔内没有使用 CPU 的进程。读不到 CPU 的进程不计入。"
-        case .windowed: return "在屏幕上有窗口的进程。"
-        case .gpu: return "GPU 驱动报告有 GPU 时间的进程。"
-        case .selected: return "选择此视图时选中的进程。"
-        case .recentApps: return "正在运行的应用，以及 Runvitra 在过去 12 小时内记录到、现已退出的应用。只包括 Runvitra 记录期间见到的应用。"
+        case .all: return L("全部进程，平铺显示。")
+        case .hierarchical: return L("按父子关系分层显示全部进程。")
+        case .mine: return L("当前用户拥有的进程。")
+        case .system: return L("root 和系统账号（uid < 500、以 _ 开头）拥有的进程。")
+        case .otherUsers: return L("其他普通用户拥有的进程。")
+        case .active: return L("上一个采样间隔内使用了 CPU 的进程。读不到 CPU 的进程（权限不足）不计入。")
+        case .inactive: return L("上一个采样间隔内没有使用 CPU 的进程。读不到 CPU 的进程不计入。")
+        case .windowed: return L("在屏幕上有窗口的进程。")
+        case .gpu: return L("GPU 驱动报告有 GPU 时间的进程。")
+        case .selected: return L("选择此视图时选中的进程。")
+        case .recentApps: return L("正在运行的应用，以及 Runvitra 在过去 12 小时内记录到、现已退出的应用。只包括 Runvitra 记录期间见到的应用。")
         }
     }
 
@@ -438,33 +438,33 @@ public enum ProcessSignal: String, Sendable, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .hangup: return "挂起（SIGHUP）"
-        case .interrupt: return "中断（SIGINT）"
-        case .quit: return "退出并转储（SIGQUIT）"
-        case .abort: return "中止（SIGABRT）"
-        case .kill: return "强制结束（SIGKILL）"
-        case .alarm: return "闹钟（SIGALRM）"
-        case .terminate: return "终止（SIGTERM）"
-        case .stop: return "暂停进程（SIGSTOP）"
-        case .resume: return "继续进程（SIGCONT）"
-        case .user1: return "用户自定义 1（SIGUSR1）"
-        case .user2: return "用户自定义 2（SIGUSR2）"
+        case .hangup: return L("挂起（SIGHUP）")
+        case .interrupt: return L("中断（SIGINT）")
+        case .quit: return L("退出并转储（SIGQUIT）")
+        case .abort: return L("中止（SIGABRT）")
+        case .kill: return L("强制结束（SIGKILL）")
+        case .alarm: return L("闹钟（SIGALRM）")
+        case .terminate: return L("终止（SIGTERM）")
+        case .stop: return L("暂停进程（SIGSTOP）")
+        case .resume: return L("继续进程（SIGCONT）")
+        case .user1: return L("用户自定义 1（SIGUSR1）")
+        case .user2: return L("用户自定义 2（SIGUSR2）")
         }
     }
 
     /// 信号的效果说明，显示在确认对话框里。
     public var effect: String {
         switch self {
-        case .hangup: return "很多守护进程收到后会重新读取配置；普通程序通常会退出。"
-        case .interrupt: return "相当于在终端按 Control-C，程序通常会退出。"
-        case .quit: return "程序通常会退出，并可能生成崩溃报告。"
-        case .abort: return "程序会异常终止并生成崩溃报告。"
-        case .kill: return "立即结束，进程无法拦截，未保存的数据会丢失。"
-        case .alarm: return "大多数程序收到后会退出。"
-        case .terminate: return "请求进程退出，进程可以先清理再退出。"
-        case .stop: return "进程会被冻结，直到收到「继续进程」。冻结的应用会显示为无响应。"
-        case .resume: return "让被暂停的进程继续运行。"
-        case .user1, .user2: return "含义由程序自行定义；没有处理该信号的程序会退出。"
+        case .hangup: return L("很多守护进程收到后会重新读取配置；普通程序通常会退出。")
+        case .interrupt: return L("相当于在终端按 Control-C，程序通常会退出。")
+        case .quit: return L("程序通常会退出，并可能生成崩溃报告。")
+        case .abort: return L("程序会异常终止并生成崩溃报告。")
+        case .kill: return L("立即结束，进程无法拦截，未保存的数据会丢失。")
+        case .alarm: return L("大多数程序收到后会退出。")
+        case .terminate: return L("请求进程退出，进程可以先清理再退出。")
+        case .stop: return L("进程会被冻结，直到收到「继续进程」。冻结的应用会显示为无响应。")
+        case .resume: return L("让被暂停的进程继续运行。")
+        case .user1, .user2: return L("含义由程序自行定义；没有处理该信号的程序会退出。")
         }
     }
 
@@ -597,15 +597,15 @@ public struct OpenFileEntry: Sendable, Identifiable, Equatable {
 
         public var title: String {
             switch self {
-            case .file: return "文件"
-            case .directory: return "目录"
+            case .file: return L("文件")
+            case .directory: return L("目录")
             case .socketTCP: return "TCP"
             case .socketUDP: return "UDP"
-            case .socketUnix: return "Unix 套接字"
-            case .socketOther: return "套接字"
-            case .pipe: return "管道"
+            case .socketUnix: return L("Unix 套接字")
+            case .socketOther: return L("套接字")
+            case .pipe: return L("管道")
             case .kqueue: return "kqueue"
-            case .other: return "其他"
+            case .other: return L("其他")
             }
         }
     }
@@ -647,9 +647,9 @@ public struct BatteryStatus: Sendable, Equatable {
 
         public var title: String {
             switch self {
-            case .ac: return "电源适配器"
-            case .battery: return "电池"
-            case .unknown: return "未知"
+            case .ac: return L("电源适配器")
+            case .battery: return L("电池")
+            case .unknown: return L("未知")
             }
         }
     }
@@ -696,7 +696,7 @@ public struct BatteryStatus: Sendable, Equatable {
             }
         }
         return BatteryStatus(
-            name: (d["Name"] as? String) ?? "电池",
+            name: (d["Name"] as? String) ?? L("电池"),
             chargePercent: Swift.min(100, Swift.max(0, percent)),
             isCharging: charging,
             isCharged: charged,
@@ -707,8 +707,8 @@ public struct BatteryStatus: Sendable, Equatable {
     }
 
     public var stateTitle: String {
-        if isCharged { return "已充满" }
-        if isCharging { return "正在充电" }
-        return powerSource == .ac ? "已接通电源，未充电" : "正在使用电池"
+        if isCharged { return L("已充满") }
+        if isCharging { return L("正在充电") }
+        return powerSource == .ac ? L("已接通电源，未充电") : L("正在使用电池")
     }
 }

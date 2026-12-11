@@ -150,7 +150,7 @@ public enum PrivilegedRunner {
             return .cancelled
         }
         if message.isEmpty {
-            return .failed(process.terminationStatus == 0 ? "命令已结束，但没有生成结果文件。" : "退出码 \(process.terminationStatus)")
+            return .failed(process.terminationStatus == 0 ? L("命令已结束，但没有生成结果文件。") : L("退出码 \(process.terminationStatus)"))
         }
         return .failed(message)
     }

@@ -11,10 +11,10 @@ struct ProcessInspector: View {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .overview: return "概览"
-            case .memory: return "内存"
-            case .statistics: return "统计"
-            case .files: return "文件和端口"
+            case .overview: return L("概览")
+            case .memory: return L("内存")
+            case .statistics: return L("统计")
+            case .files: return L("文件和端口")
             }
         }
     }
@@ -67,9 +67,9 @@ struct ProcessInspector: View {
                     }
                 }
             } else if let identity {
-                placeholder(title: "PID \(identity.pid) 已退出")
+                placeholder(title: L("PID \(identity.pid) 已退出"))
             } else {
-                placeholder(title: "选择一个进程")
+                placeholder(title: L("选择一个进程"))
             }
         }
     }
@@ -97,8 +97,8 @@ struct ProcessInspector: View {
                 Image(systemName: "xmark")
             }
             .buttonStyle(IconButtonStyle())
-            .help("关闭检查器")
-            .accessibilityLabel("关闭检查器")
+            .help(L("关闭检查器"))
+            .accessibilityLabel(L("关闭检查器"))
         }
         .padding(12)
     }
@@ -111,60 +111,60 @@ struct ProcessInspector: View {
         let cores = store.logicalCores
         let a = r.activity
         VStack(alignment: .leading, spacing: 14) {
-            Section2("基本信息") {
-                Row("父进程") {
-                    Button("\(store.parentName(of: r) ?? "—")（\(String(r.parentPID))）") {
+            Section2(L("基本信息")) {
+                Row(L("父进程")) {
+                    Button(L("\(store.parentName(of: r) ?? "—")（\(String(r.parentPID))）")) {
                         if let parent = store.recordsByPID[r.parentPID] { select(parent.identity) }
                     }
                     .buttonStyle(.link)
                     .disabled(store.recordsByPID[r.parentPID] == nil)
                 }
-                Row("进程组", a.processGroupID.map(String.init) ?? "—")
-                Row("用户", "\(r.userName)（uid \(r.uid)）")
-                Row("状态", r.runState.label)
-                Row("种类", r.architecture.label)
-                Row("启动时间", DateText.string(r.startDate))
-                Row("已运行", Format.duration(Date().timeIntervalSince(r.startDate)))
-                Row("发布者", signatureText)
-                Row("沙盒", Format.measured(a.sandboxed) { $0 ? "是（App Sandbox）" : "否" })
+                Row(L("进程组"), a.processGroupID.map(String.init) ?? "—")
+                Row(L("用户"), L("\(r.userName)（uid \(r.uid)）"))
+                Row(L("状态"), r.runState.label)
+                Row(L("种类"), r.architecture.label)
+                Row(L("启动时间"), DateText.string(r.startDate))
+                Row(L("已运行"), Format.duration(Date().timeIntervalSince(r.startDate)))
+                Row(L("发布者"), signatureText)
+                Row(L("沙盒"), Format.measured(a.sandboxed) { $0 ? L("是（App Sandbox）") : L("否") })
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("路径").foregroundStyle(.secondary)
-                    Text(r.executablePath ?? "无权限")
+                    Text(L("路径")).foregroundStyle(.secondary)
+                    Text(r.executablePath ?? L("无权限"))
                         .font(.system(size: 11).monospaced())
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            Section2("资源") {
+            Section2(L("资源")) {
                 Row("CPU", Format.measured(r.cpuCorePercent) { Format.percent(mode.convert(corePercent: $0, logicalCores: cores)) })
-                Row("CPU 时间", Format.measured(r.cpuTimeTotal) { Format.cpuTime($0) })
-                Row("内存", Format.measured(r.memoryFootprint) { Format.bytes($0) })
-                Row("线程", Format.measured(r.threadCount) { String($0) })
-                Row("磁盘读取 / 写入", Format.measured(r.diskReadRate) { Format.byteRate($0) } + " / " + Format.measured(r.diskWriteRate) { Format.byteRate($0) })
-                Row("网络接收 / 发送", Format.measured(a.networkReceiveRate) { Format.byteRate($0) } + " / " + Format.measured(a.networkSendRate) { Format.byteRate($0) })
+                Row(L("CPU 时间"), Format.measured(r.cpuTimeTotal) { Format.cpuTime($0) })
+                Row(L("内存"), Format.measured(r.memoryFootprint) { Format.bytes($0) })
+                Row(L("线程"), Format.measured(r.threadCount) { String($0) })
+                Row(L("磁盘读取 / 写入"), Format.measured(r.diskReadRate) { Format.byteRate($0) } + " / " + Format.measured(r.diskWriteRate) { Format.byteRate($0) })
+                Row(L("网络接收 / 发送"), Format.measured(a.networkReceiveRate) { Format.byteRate($0) } + " / " + Format.measured(a.networkSendRate) { Format.byteRate($0) })
                 Row("GPU", Format.measured(a.gpuPercent) { Format.percent($0) })
-                Row("监听端口", Format.measured(a.ports) { $0.isEmpty ? "无" : $0.listening.map(\.description).joined(separator: "\n") })
-                Row("已建立的 TCP 连接", Format.measured(a.ports) { String($0.establishedTCP) })
-                Row("CPU 功耗", Format.measured(a.cpuPowerMilliwatts) { Format.power(milliwatts: $0) })
-                Row("阻止睡眠", Format.measured(a.sleepAssertions) { $0.isEmpty ? "否" : $0.joined(separator: "\n") })
+                Row(L("监听端口"), Format.measured(a.ports) { $0.isEmpty ? L("无") : $0.listening.map(\.description).joined(separator: "\n") })
+                Row(L("已建立的 TCP 连接"), Format.measured(a.ports) { String($0.establishedTCP) })
+                Row(L("CPU 功耗"), Format.measured(a.cpuPowerMilliwatts) { Format.power(milliwatts: $0) })
+                Row(L("阻止睡眠"), Format.measured(a.sleepAssertions) { $0.isEmpty ? L("否") : $0.joined(separator: "\n") })
             }
 
-            Section2("操作") {
+            Section2(L("操作")) {
                 FlowButtons {
-                    Button("退出") { model.requestTermination(kind: .quit, rowIDs: [AppModel.rowID(for: r.identity)]) }
-                    Button("强制退出…") { model.requestTermination(kind: .forceKill, rowIDs: [AppModel.rowID(for: r.identity)]) }
-                    Button("在访达中显示") { model.revealInFinder([r]) }
+                    Button(L("退出")) { model.requestTermination(kind: .quit, rowIDs: [AppModel.rowID(for: r.identity)]) }
+                    Button(L("强制退出…")) { model.requestTermination(kind: .forceKill, rowIDs: [AppModel.rowID(for: r.identity)]) }
+                    Button(L("在访达中显示")) { model.revealInFinder([r]) }
                         .disabled(r.executablePath == nil)
                 }
                 FlowButtons {
-                    Button(sampling ? "正在取样…" : "取样…") { sample(r) }
+                    Button(sampling ? L("正在取样…") : L("取样…")) { sample(r) }
                         .disabled(sampling)
-                        .help("调用 /usr/bin/sample 记录 3 秒调用栈")
+                        .help(L("调用 /usr/bin/sample 记录 3 秒调用栈"))
                     Button("Spindump…") { model.diagnostics.spindump(target: r, model: model) }
                         .disabled(model.diagnostics.isBusy)
-                        .help("需要管理员密码")
-                    Menu("发送信号") {
+                        .help(L("需要管理员密码"))
+                    Menu(L("发送信号")) {
                         ForEach(ProcessSignal.menuOrder) { s in
                             Button(s.title) { model.requestSignal(s, identities: [r.identity]) }
                         }
@@ -173,18 +173,18 @@ struct ProcessInspector: View {
                     .fixedSize()
                 }
                 HStack(spacing: 8) {
-                    Text("优先级").foregroundStyle(.secondary)
+                    Text(L("优先级")).foregroundStyle(.secondary)
                     Spacer()
-                    Picker("优先级", selection: $priority) {
+                    Picker(L("优先级"), selection: $priority) {
                         ForEach(PriorityLevel.allCases, id: \.self) { level in
                             Text(level.title).tag(level)
                         }
                     }
                     .labelsHidden()
                     .fixedSize()
-                    Button("应用") { applyPriority(r) }
+                    Button(L("应用")) { applyPriority(r) }
                         .buttonStyle(SoftButtonStyle())
-                        .help("普通用户只能降低自己进程的优先级（nice）")
+                        .help(L("普通用户只能降低自己进程的优先级（nice）"))
                 }
             }
         }
@@ -196,29 +196,29 @@ struct ProcessInspector: View {
     private func memory(_ r: ProcessRecord) -> some View {
         let a = r.activity
         VStack(alignment: .leading, spacing: 14) {
-            Section2("内存") {
-                Row("内存", Format.measured(r.memoryFootprint) { Format.bytes($0) })
-                Row("实际内存", Format.measured(r.residentMemory) { Format.bytes($0) })
-                Row("峰值内存", Format.measured(a.peakFootprint) { Format.bytes($0) })
+            Section2(L("内存")) {
+                Row(L("内存"), Format.measured(r.memoryFootprint) { Format.bytes($0) })
+                Row(L("实际内存"), Format.measured(r.residentMemory) { Format.bytes($0) })
+                Row(L("峰值内存"), Format.measured(a.peakFootprint) { Format.bytes($0) })
             }
-            Section2("按内存区域统计") {
+            Section2(L("按内存区域统计")) {
                 switch breakdown {
                 case .none:
-                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在统计…").foregroundStyle(.secondary) }
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("正在统计…")).foregroundStyle(.secondary) }
                 case .success(let b):
-                    Row("私有内存", Format.bytes(b.privateBytes))
-                    Row("共享内存", Format.bytes(b.sharedBytes))
-                    Row("常驻合计", Format.bytes(b.residentBytes))
-                    Row("内存区域", Format.count(UInt64(b.regionCount)))
-                    Button("重新统计") { Task { await loadBreakdown(r.pid) } }
+                    Row(L("私有内存"), Format.bytes(b.privateBytes))
+                    Row(L("共享内存"), Format.bytes(b.sharedBytes))
+                    Row(L("常驻合计"), Format.bytes(b.residentBytes))
+                    Row(L("内存区域"), Format.count(UInt64(b.regionCount)))
+                    Button(L("重新统计")) { Task { await loadBreakdown(r.pid) } }
                         .buttonStyle(SoftButtonStyle())
                 case .failure(let e):
-                    Row("私有 / 共享内存", e.status.shortLabel)
+                    Row(L("私有 / 共享内存"), e.status.shortLabel)
                 }
             }
-            Section2("压缩与可清除") {
-                Row("被压缩内存", Format.measured(r.activity.compressedMemory) { Format.bytes($0) })
-                Row("可清除内存", Format.measured(r.activity.purgeableMemory) { Format.bytes($0) })
+            Section2(L("压缩与可清除")) {
+                Row(L("被压缩内存"), Format.measured(r.activity.compressedMemory) { Format.bytes($0) })
+                Row(L("可清除内存"), Format.measured(r.activity.purgeableMemory) { Format.bytes($0) })
             }
         }
     }
@@ -229,39 +229,39 @@ struct ProcessInspector: View {
     private func statistics(_ r: ProcessRecord) -> some View {
         let a = r.activity
         VStack(alignment: .leading, spacing: 14) {
-            Section2("线程与调度") {
-                Row("线程", Format.measured(r.threadCount) { String($0) })
-                Row("运行中线程", Format.measured(a.runningThreads) { String($0) })
-                Row("上下文切换", Format.measured(a.contextSwitches) { Format.count($0) })
-                Row("CPU 时间", Format.measured(r.cpuTimeTotal) { Format.cpuTime($0) })
+            Section2(L("线程与调度")) {
+                Row(L("线程"), Format.measured(r.threadCount) { String($0) })
+                Row(L("运行中线程"), Format.measured(a.runningThreads) { String($0) })
+                Row(L("上下文切换"), Format.measured(a.contextSwitches) { Format.count($0) })
+                Row(L("CPU 时间"), Format.measured(r.cpuTimeTotal) { Format.cpuTime($0) })
                 Row("nice", r.nice.map(String.init) ?? "—")
             }
-            Section2("唤醒") {
-                Row("空闲唤醒（每秒）", Format.measured(a.idleWakeupsRate) { Format.fixed($0, 1) })
-                Row("空闲唤醒（累计）", Format.measured(a.idleWakeupsTotal) { Format.count($0) })
-                Row("中断唤醒（累计）", Format.measured(a.interruptWakeupsTotal) { Format.count($0) })
+            Section2(L("唤醒")) {
+                Row(L("空闲唤醒（每秒）"), Format.measured(a.idleWakeupsRate) { Format.fixed($0, 1) })
+                Row(L("空闲唤醒（累计）"), Format.measured(a.idleWakeupsTotal) { Format.count($0) })
+                Row(L("中断唤醒（累计）"), Format.measured(a.interruptWakeupsTotal) { Format.count($0) })
             }
-            Section2("内存事件") {
-                Row("缺页", Format.measured(a.faults) { Format.count($0) })
-                Row("页面调入", Format.measured(a.pageins) { Format.count($0) })
+            Section2(L("内存事件")) {
+                Row(L("缺页"), Format.measured(a.faults) { Format.count($0) })
+                Row(L("页面调入"), Format.measured(a.pageins) { Format.count($0) })
             }
-            Section2("消息与系统调用") {
-                Row("已发送 Mach 消息", Format.measured(a.machMessagesSent) { Format.count($0) })
-                Row("已接收 Mach 消息", Format.measured(a.machMessagesReceived) { Format.count($0) })
-                Row("Mach 系统调用", Format.measured(a.machSyscalls) { Format.count($0) })
-                Row("Unix 系统调用", Format.measured(a.unixSyscalls) { Format.count($0) })
-                Row("Mach 端口", Format.measured(a.machPorts) { String($0) })
+            Section2(L("消息与系统调用")) {
+                Row(L("已发送 Mach 消息"), Format.measured(a.machMessagesSent) { Format.count($0) })
+                Row(L("已接收 Mach 消息"), Format.measured(a.machMessagesReceived) { Format.count($0) })
+                Row(L("Mach 系统调用"), Format.measured(a.machSyscalls) { Format.count($0) })
+                Row(L("Unix 系统调用"), Format.measured(a.unixSyscalls) { Format.count($0) })
+                Row(L("Mach 端口"), Format.measured(a.machPorts) { String($0) })
             }
-            Section2("磁盘与网络（累计）") {
-                Row("读取的字节", Format.measured(r.diskReadTotal) { Format.bytes($0) })
-                Row("写入的字节", Format.measured(r.diskWriteTotal) { Format.bytes($0) })
-                Row("接收的字节", Format.measured(a.networkReceivedTotal) { Format.bytes($0) })
-                Row("发送的字节", Format.measured(a.networkSentTotal) { Format.bytes($0) })
-                Row("接收的包", Format.measured(a.networkPacketsInTotal) { Format.count($0) })
-                Row("发送的包", Format.measured(a.networkPacketsOutTotal) { Format.count($0) })
-                Row("GPU 时间", Format.measured(a.gpuTimeTotal) { Format.cpuTime($0) })
-                Row("累计能耗", Format.measured(a.energyTotalJoules) { Format.energy(joules: $0) })
-                Row("能耗分数", Format.measured(a.powerScore) { Format.fixed($0, 1) })
+            Section2(L("磁盘与网络（累计）")) {
+                Row(L("读取的字节"), Format.measured(r.diskReadTotal) { Format.bytes($0) })
+                Row(L("写入的字节"), Format.measured(r.diskWriteTotal) { Format.bytes($0) })
+                Row(L("接收的字节"), Format.measured(a.networkReceivedTotal) { Format.bytes($0) })
+                Row(L("发送的字节"), Format.measured(a.networkSentTotal) { Format.bytes($0) })
+                Row(L("接收的包"), Format.measured(a.networkPacketsInTotal) { Format.count($0) })
+                Row(L("发送的包"), Format.measured(a.networkPacketsOutTotal) { Format.count($0) })
+                Row(L("GPU 时间"), Format.measured(a.gpuTimeTotal) { Format.cpuTime($0) })
+                Row(L("累计能耗"), Format.measured(a.energyTotalJoules) { Format.energy(joules: $0) })
+                Row(L("能耗分数"), Format.measured(a.powerScore) { Format.fixed($0, 1) })
             }
         }
     }
@@ -272,7 +272,7 @@ struct ProcessInspector: View {
     private func openFiles(_ r: ProcessRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionLabel(files.flatMap { try? $0.get() }.map { "\($0.count) 项" } ?? "打开的文件和端口")
+                SectionLabel(files.flatMap { try? $0.get() }.map { L("\($0.count) 项") } ?? L("打开的文件和端口"))
                 Spacer()
                 Button {
                     Task { await loadFiles(r.pid) }
@@ -280,13 +280,13 @@ struct ProcessInspector: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(IconButtonStyle())
-                .help("刷新")
-                .accessibilityLabel("刷新")
+                .help(L("刷新"))
+                .accessibilityLabel(L("刷新"))
                 .disabled(loadingFiles)
             }
             switch files {
             case .none:
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在读取…").foregroundStyle(.secondary) }
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("正在读取…")).foregroundStyle(.secondary) }
             case .failure(let e):
                 Text(e.status.shortLabel)
                     .foregroundStyle(.secondary)
@@ -320,8 +320,8 @@ struct ProcessInspector: View {
     }
 
     private var signatureText: String {
-        guard let signature else { return signaturePath == nil ? "—" : "正在读取…" }
-        if let team = signature.teamIdentifier { return "\(signature.publisher)（\(team)）" }
+        guard let signature else { return signaturePath == nil ? "—" : L("正在读取…") }
+        if let team = signature.teamIdentifier { return L("\(signature.publisher)（\(team)）") }
         return signature.publisher
     }
 
@@ -358,7 +358,7 @@ struct ProcessInspector: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(r.name)-\(r.pid)-sample.txt"
         panel.allowedContentTypes = [.plainText]
-        panel.message = "调用栈采样报告（文本）"
+        panel.message = L("调用栈采样报告（文本）")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         sampling = true
         ProcessControl.sampleCallStacks(r.identity, name: r.name, seconds: 3, output: url) { outcome in
