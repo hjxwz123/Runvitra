@@ -93,7 +93,7 @@ struct ProcessInspector: View {
             FileIcon(path: r.executablePath, size: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text(r.name).font(.headline).lineLimit(2)
-                Text("PID \(r.pid) · \(r.userName)").font(.caption).foregroundStyle(.secondary)
+                Text("PID \(String(r.pid)) · \(r.userName)").font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -111,7 +111,7 @@ struct ProcessInspector: View {
         VStack(alignment: .leading, spacing: 14) {
             Section2("基本信息") {
                 Row("父进程") {
-                    Button("\(store.parentName(of: r) ?? "—")（\(r.parentPID)）") {
+                    Button("\(store.parentName(of: r) ?? "—")（\(String(r.parentPID))）") {
                         if let parent = store.recordsByPID[r.parentPID] { select(parent.identity) }
                     }
                     .buttonStyle(.link)

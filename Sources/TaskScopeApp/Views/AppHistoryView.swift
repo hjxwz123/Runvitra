@@ -88,23 +88,23 @@ struct AppHistoryView: View {
                     }
                     .help(row.id)
                 }
-                .width(min: 180, ideal: 260)
+                .width(min: 180, ideal: 240)
                 TableColumn("CPU 时间", value: \HistoryTableRow.cpuSeconds) { row in
                     Text(Format.duration(row.cpuSeconds)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 72, ideal: 88)
                 TableColumn("磁盘读取", value: \HistoryTableRow.diskRead) { row in
                     Text(Format.bytes(row.diskRead)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 72, ideal: 88)
                 TableColumn("磁盘写入", value: \HistoryTableRow.diskWrite) { row in
                     Text(Format.bytes(row.diskWrite)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 72, ideal: 88)
                 TableColumn("内存峰值", value: \HistoryTableRow.peakMemory) { row in
                     Text(Format.bytes(row.peakMemory)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 72, ideal: 88)
                 TableColumn("网络", value: \HistoryTableRow.network) { row in
                     Text(row.hasNetwork ? Format.bytes(UInt64(row.network)) : "—")
                         .monospacedDigit()
@@ -112,7 +112,7 @@ struct AppHistoryView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .help(row.hasNetwork ? "接收与发送合计" : "这段时间没有可用的网络数据")
                 }
-                .width(min: 70, ideal: 90)
+                .width(min: 64, ideal: 80)
                 TableColumn("CPU 能耗", value: \HistoryTableRow.energy) { row in
                     Text(row.hasEnergy ? Format.energy(joules: row.energy) : "—")
                         .monospacedDigit()
@@ -120,11 +120,11 @@ struct AppHistoryView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .help(row.hasEnergy ? "内核统计的 CPU 能耗" : "没有能耗数据（仅 Apple 芯片提供，且只能读取自己的进程）")
                 }
-                .width(min: 70, ideal: 90)
+                .width(min: 64, ideal: 80)
                 TableColumn("观测到运行", value: \HistoryTableRow.observed) { row in
                     Text(Format.duration(row.observed)).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 72, ideal: 88)
             }
             .overlay {
                 if rows.isEmpty {

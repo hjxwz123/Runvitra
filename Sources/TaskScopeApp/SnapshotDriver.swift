@@ -85,6 +85,9 @@ final class SnapshotDriver {
                 model.showActivityInspector = false
                 model.inspectorTab = .overview
             }
+
+            // 菜单栏（托盘）图标：点按真实的状态栏按钮，截取弹出的概览面板。
+            await menuBarPanel(model, suffix: suffix)
         }
 
         // 运行新任务面板。
@@ -96,8 +99,8 @@ final class SnapshotDriver {
         await sleep(0.8)
 
         await floatingWindows(model)
-        renderMenuBar(model)
-        renderSettings(model)
+        await menuBarLabels(model)
+        await settingsWindow(model)
         await dockTiles(model)
         NSApp.appearance = nil
     }
@@ -349,30 +352,68 @@ final class SnapshotDriver {
         }
     }
 
-    private func renderMenuBar(_ model: AppModel) {
-        for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-            let view = MenuBarOverview()
-                .environmentObject(model)
-                .environmentObject(model.settings)
-            render(view, width: 320, maxHeight: 640, appearance: appearance, name: "menubar-\(suffix)")
-        }
-        let labels = HStack(spacing: 18) {
-            ForEach(MenuBarLabelStyle.allCases) { style in
-                VStack(spacing: 4) {
-                    MenuBarLabelPreview(model: model, style: style)
-                    Text(style.title).font(.caption2)
-                }
-            }
-        }
-        .padding(12)
-        render(labels, width: 520, maxHeight: 90, appearance: .darkAqua, name: "menubar-labels")
+    private var statusBarWindow: NSWindow? {
+        NSApp.windows.first { String(describing: type(of: $0)).contains("StatusBar") }
     }
 
-    private func renderSettings(_ model: AppModel) {
-        let view = SettingsView()
-            .environmentObject(model)
-            .environmentObject(model.settings)
-        render(view, width: 560, maxHeight: 640, appearance: .aqua, name: "settings-light")
+    private func findButton(in view: NSView?) -> NSButton? {
+        guard let view else { return nil }
+        if let button = view as? NSButton { return button }
+        for sub in view.subviews {
+            if let found = findButton(in: sub) { return found }
+        }
+        return nil
+    }
+
+    private var menuBarChecked = false
+
+    private func menuBarPanel(_ model: AppModel, suffix: String) async {
+        guard let statusWindow = statusBarWindow, let button = findButton(in: statusWindow.contentView) else {
+            if !menuBarChecked { check("菜单栏图标：找到状态栏按钮", false) }
+            menuBarChecked = true
+            return
+        }
+        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+        button.performClick(nil)
+        await sleep(1.5)
+        let panel = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible }
+            ?? NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("MenuBarExtra") }
+        if !menuBarChecked {
+            check("菜单栏图标：点按后弹出概览面板", panel != nil, panel.map { String(describing: type(of: $0)) } ?? "没有弹出")
+            menuBarChecked = true
+        }
+        if let panel {
+            shot(panel, "menubar-panel-\(suffix)")
+            panel.orderOut(nil)
+        }
+        await sleep(0.5)
+    }
+
+    private func menuBarLabels(_ model: AppModel) async {
+        let original = model.settings.menuBarLabel
+        var ok = 0
+        for style in MenuBarLabelStyle.allCases {
+            model.settings.menuBarLabel = style
+            await sleep(1.2)
+            if let window = statusBarWindow {
+                shot(window, "menubar-item-\(style.rawValue)")
+                ok += 1
+            }
+        }
+        check("菜单栏图标：\(MenuBarLabelStyle.allCases.count) 种显示样式", ok == MenuBarLabelStyle.allCases.count)
+        model.settings.menuBarLabel = original
+    }
+
+    private func settingsWindow(_ model: AppModel) async {
+        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        await sleep(1.5)
+        let window = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible }
+        check("设置窗口：可以打开", window != nil)
+        if let window {
+            shot(window, "settings")
+            window.close()
+        }
     }
 
     private func dockTiles(_ model: AppModel) async {
@@ -419,25 +460,13 @@ final class SnapshotDriver {
     }
 
     private func shot(_ window: NSWindow?, _ name: String) {
+        // 写一行日志，便于把系统日志里的 SwiftUI 警告对应到具体页面。
+        FileHandle.standardError.write(Data("[snapshot] \(Date()) \(name)\n".utf8))
         guard let window, let view = window.contentView?.superview ?? window.contentView else {
             shots.append("\(name).png: failed (no window)")
             return
         }
         shots.append("\(name).png: \(save(view: view, name: name) ? "ok" : "failed")")
-    }
-
-    private func render<V: View>(_ view: V, width: CGFloat, maxHeight: CGFloat, appearance: NSAppearance.Name, name: String) {
-        let host = NSHostingView(rootView: view.frame(width: width))
-        host.appearance = NSAppearance(named: appearance)
-        let fitting = host.fittingSize
-        let frame = NSRect(x: 0, y: 0, width: width, height: min(max(fitting.height, 40), maxHeight))
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: appearance)
-        window.backgroundColor = .windowBackgroundColor
-        window.contentView = host
-        host.frame = frame
-        host.layoutSubtreeIfNeeded()
-        shots.append("\(name).png: \(save(view: host, name: name) ? "ok" : "failed")")
     }
 
     @discardableResult
@@ -457,19 +486,5 @@ final class SnapshotDriver {
         let passed = results.filter { $0.hasPrefix("PASS") }.count
         let report = results.joined(separator: "\n") + "\n\n\(passed) 项通过，\(failures) 项失败\n"
         try? report.write(to: directory.appendingPathComponent("selftest.txt"), atomically: true, encoding: .utf8)
-    }
-}
-
-/// 菜单栏标签的预览（截图用）。
-private struct MenuBarLabelPreview: View {
-    @ObservedObject var model: AppModel
-    let style: MenuBarLabelStyle
-
-    var body: some View {
-        MenuBarLabel(model: model, settings: model.settings, performance: model.performance, styleOverride: style)
-            .padding(.horizontal, 8)
-            .frame(height: 22)
-            .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 5))
-            .foregroundStyle(.white)
     }
 }

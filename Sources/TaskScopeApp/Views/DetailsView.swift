@@ -87,7 +87,7 @@ struct DetailsView: View {
                     .width(min: 50, ideal: 76, max: 120)
                     .customizationID("arch")
                     TableColumn("父进程", sortUsing: ColumnSort<DetailRow>(.parentPID)) { row in
-                        Text("\(row.parentName) (\(row.ppid))").lineLimit(1).foregroundStyle(.secondary)
+                        Text("\(row.parentName) (\(String(row.ppid)))").lineLimit(1).foregroundStyle(.secondary)
                     }
                     .width(min: 80, ideal: 140, max: 220)
                     .customizationID("parent")

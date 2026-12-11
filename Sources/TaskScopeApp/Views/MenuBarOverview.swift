@@ -7,13 +7,11 @@ struct MenuBarLabel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
     @ObservedObject var performance: PerformanceStore
-    /// 只在截图时使用：忽略设置，按指定样式显示。
-    var styleOverride: MenuBarLabelStyle?
 
     var body: some View {
         let s = performance.system
         let cpu = s.cpu.value.map { Format.percent($0.busy * 100, digits: 0) } ?? "—"
-        switch styleOverride ?? settings.menuBarLabel {
+        switch settings.menuBarLabel {
         case .icon:
             Image(systemName: "gauge.with.dots.needle.33percent")
                 .accessibilityLabel("TaskScope")

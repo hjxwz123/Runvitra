@@ -18,8 +18,15 @@ struct ActivityRowContext {
 struct ActivityRow: Identifiable {
     let record: ProcessRecord
     let isContext: Bool
-    var children: [ActivityRow]?
     let ctx: ActivityRowContext
+    /// 分层显示时的层级信息；平铺时为 nil。
+    var tree: TreeInfo?
+
+    struct TreeInfo {
+        let depth: Int
+        let childCount: Int
+        let isExpanded: Bool
+    }
 
     var id: ProcessIdentity { record.identity }
 
@@ -68,24 +75,18 @@ struct ActivityRow: Identifiable {
     var recvTotal: MetricDisplay { metric("接收的字节", a.networkReceivedTotal) { Format.bytes($0) } }
     var sendRate: MetricDisplay { metric("发送速率", a.networkSendRate) { Format.byteRate($0) } }
     var recvRate: MetricDisplay { metric("接收速率", a.networkReceiveRate) { Format.byteRate($0) } }
-    var parentText: String { "\(ctx.parentNames[record.parentPID] ?? "—") (\(record.parentPID))" }
+    var parentText: String { "\(ctx.parentNames[record.parentPID] ?? "—") (\(String(record.parentPID)))" }
 }
 
 // MARK: - 列配置
 
 enum ActivityColumns {
-    static let all = [
-        "name", "cpu", "cpuTime", "threads", "wakeups", "kind", "gpu", "gpuTime", "pid", "user",
-        "memory", "realMemory", "virtualMemory", "peakMemory", "runningThreads",
-        "power", "energy", "sleep", "sandbox", "windowed",
-        "writeTotal", "readTotal", "writeRate", "readRate", "sentTotal", "recvTotal", "sendRate", "recvRate",
-        "ppid", "pgid", "nice", "status", "start", "path",
-    ]
+    static let all = ["name", "cpu", "cpuTime", "threads", "wakeups", "gpu", "gpuTime", "memory", "realMemory", "virtualMemory", "peakMemory", "runningThreads", "power", "energy", "sleep", "sandbox", "windowed", "writeTotal", "readTotal", "writeRate", "readRate", "sentTotal", "recvTotal", "sendRate", "recvRate", "kind", "pid", "user", "ppid", "pgid", "nice", "status", "start", "path"]
 
     static func defaults(for tab: ActivityTab) -> Set<String> {
         switch tab {
         case .cpu: return ["name", "cpu", "cpuTime", "threads", "wakeups", "kind", "gpu", "gpuTime", "pid", "user"]
-        case .memory: return ["name", "memory", "realMemory", "peakMemory", "virtualMemory", "threads", "pid", "user"]
+        case .memory: return ["name", "memory", "realMemory", "virtualMemory", "peakMemory", "pid", "user"]
         case .energy: return ["name", "power", "energy", "sleep", "sandbox", "kind", "pid", "user"]
         case .disk: return ["name", "writeTotal", "readTotal", "writeRate", "readRate", "kind", "pid", "user"]
         case .network: return ["name", "sentTotal", "recvTotal", "sendRate", "recvRate", "pid", "user"]
@@ -124,6 +125,8 @@ struct ActivityView: View {
     @State private var columns = ActivityColumns.customization(for: .cpu)
     @State private var loadedTab: ActivityTab?
     @State private var showStopDialog = false
+    /// 分层显示中被折叠的进程。
+    @State private var collapsed: Set<ProcessIdentity> = []
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -212,6 +215,13 @@ struct ActivityView: View {
                     Button("在检查器中采样进程…") { model.showActivityInspector = true }
                         .disabled(model.activitySelection.count != 1)
                     Divider()
+                    if model.activityFilter == .hierarchical {
+                        Button("全部展开") { collapsed.removeAll() }
+                        Button("全部折叠") {
+                            collapsed = Set((store.result?.processes ?? []).map(\.identity))
+                        }
+                        Divider()
+                    }
                     Button("清除 CPU 历史记录") { performance.clearCPUHistory() }
                     Divider()
                     Button("CPU 使用率窗口") { openWindow(id: FloatingWindowID.cpuUsage) }
@@ -240,20 +250,13 @@ struct ActivityView: View {
     private var table: some View {
         let rows = buildRows()
         let heat = settings.heatColoring
-        // 分层与平铺共用一个大纲表格：平铺时每行都没有子项。
-        Table(rows, children: \.children, selection: $model.activitySelection, sortOrder: $sortOrder, columnCustomization: $columns) {
+        // 分层与平铺共用一个平铺表格：分层时由名称列自己画缩进和展开箭头（默认全部展开，与活动监视器一致）。
+        Table(rows, selection: $model.activitySelection, sortOrder: $sortOrder, columnCustomization: $columns) {
             Group {
                 TableColumn("进程名称", sortUsing: ActivitySort(.name)) { row in
-                    HStack(spacing: 6) {
-                        FileIcon(path: row.record.executablePath)
-                        Text(row.name)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .foregroundStyle(row.isContext ? HierarchicalShapeStyle.secondary : HierarchicalShapeStyle.primary)
-                    }
-                    .help(row.isContext ? "不符合当前筛选，为显示层级关系而保留" : row.path)
+                    nameCell(row)
                 }
-                .width(min: 160, ideal: 230)
+                .width(min: 170, ideal: 240)
                 .customizationID("name")
                 .disabledCustomizationBehavior(.visibility)
                 TableColumn("% CPU", sortUsing: ActivitySort(.cpu)) { MetricCell(metric: $0.cpu, heatEnabled: heat) }
@@ -263,83 +266,71 @@ struct ActivityView: View {
                 TableColumn("线程", sortUsing: ActivitySort(.threads)) { MetricCell(metric: $0.threads, heatEnabled: false) }
                     .width(min: 40, ideal: 52, max: 80).customizationID("threads")
                 TableColumn("空闲唤醒", sortUsing: ActivitySort(.idleWakeups)) { MetricCell(metric: $0.wakeups, heatEnabled: false) }
-                    .width(min: 54, ideal: 66, max: 100).customizationID("wakeups")
-                TableColumn("种类", sortUsing: ActivitySort(.architecture)) { row in Text(row.kind).foregroundStyle(.secondary).lineLimit(1) }
-                    .width(min: 50, ideal: 76, max: 120).customizationID("kind")
+                    .width(min: 54, ideal: 70, max: 100).customizationID("wakeups")
                 TableColumn("% GPU", sortUsing: ActivitySort(.gpu)) { MetricCell(metric: $0.gpu, heatEnabled: false) }
                     .width(min: 50, ideal: 62, max: 100).customizationID("gpu")
                 TableColumn("GPU 时间", sortUsing: ActivitySort(.gpuTime)) { MetricCell(metric: $0.gpuTime, heatEnabled: false) }
                     .width(min: 60, ideal: 76, max: 120).customizationID("gpuTime")
-                TableColumn("PID", sortUsing: ActivitySort(.pid)) { row in
-                    Text(String(row.pid)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 44, ideal: 58, max: 90).customizationID("pid")
-                TableColumn("用户", sortUsing: ActivitySort(.user)) { row in Text(row.user).lineLimit(1) }
-                    .width(min: 60, ideal: 88, max: 160).customizationID("user")
-            }
-            Group {
                 TableColumn("内存", sortUsing: ActivitySort(.memory)) { MetricCell(metric: $0.memory, heatEnabled: heat) }
-                    .width(min: 64, ideal: 84, max: 130).customizationID("memory")
+                    .width(min: 64, ideal: 86, max: 130).customizationID("memory")
                 TableColumn("实际内存", sortUsing: ActivitySort(.realMemory)) { MetricCell(metric: $0.realMemory, heatEnabled: false) }
-                    .width(min: 64, ideal: 84, max: 130).customizationID("realMemory")
+                    .width(min: 64, ideal: 86, max: 130).customizationID("realMemory")
                 TableColumn("虚拟内存", sortUsing: ActivitySort(.virtualMemory)) { MetricCell(metric: $0.virtualMemory, heatEnabled: false) }
-                    .width(min: 64, ideal: 84, max: 130).customizationID("virtualMemory")
-                TableColumn("峰值内存", sortUsing: ActivitySort(.peakMemory)) { MetricCell(metric: $0.peakMemory, heatEnabled: false) }
-                    .width(min: 64, ideal: 84, max: 130).customizationID("peakMemory")
-                TableColumn("运行中线程", sortUsing: ActivitySort(.runningThreads)) { MetricCell(metric: $0.runningThreads, heatEnabled: false) }
-                    .width(min: 50, ideal: 70, max: 100).customizationID("runningThreads")
+                    .width(min: 64, ideal: 86, max: 130).customizationID("virtualMemory")
             }
             Group {
+                TableColumn("峰值内存", sortUsing: ActivitySort(.peakMemory)) { MetricCell(metric: $0.peakMemory, heatEnabled: false) }
+                    .width(min: 64, ideal: 86, max: 130).customizationID("peakMemory")
+                TableColumn("运行中线程", sortUsing: ActivitySort(.runningThreads)) { MetricCell(metric: $0.runningThreads, heatEnabled: false) }
+                    .width(min: 56, ideal: 76, max: 110).customizationID("runningThreads")
                 TableColumn("CPU 功耗", sortUsing: ActivitySort(.power)) { MetricCell(metric: $0.power, heatEnabled: false) }
-                    .width(min: 64, ideal: 80, max: 120).customizationID("power")
+                    .width(min: 64, ideal: 84, max: 120).customizationID("power")
                 TableColumn("累计能耗", sortUsing: ActivitySort(.energy)) { MetricCell(metric: $0.energy, heatEnabled: false) }
-                    .width(min: 64, ideal: 80, max: 120).customizationID("energy")
+                    .width(min: 64, ideal: 84, max: 120).customizationID("energy")
                 TableColumn("阻止睡眠", sortUsing: ActivitySort(.preventingSleep)) { MetricCell(metric: $0.sleep, heatEnabled: false) }
-                    .width(min: 54, ideal: 66, max: 90).customizationID("sleep")
+                    .width(min: 56, ideal: 70, max: 100).customizationID("sleep")
                 TableColumn("沙盒", sortUsing: ActivitySort(.sandbox)) { MetricCell(metric: $0.sandbox, heatEnabled: false) }
                     .width(min: 40, ideal: 52, max: 80).customizationID("sandbox")
                 TableColumn("窗口", sortUsing: ActivitySort(.windowed)) { MetricCell(metric: $0.windowed, heatEnabled: false) }
                     .width(min: 40, ideal: 52, max: 80).customizationID("windowed")
-            }
-            Group {
                 TableColumn("写入的字节", sortUsing: ActivitySort(.diskWriteTotal)) { MetricCell(metric: $0.writeTotal, heatEnabled: false) }
-                    .width(min: 70, ideal: 88, max: 130).customizationID("writeTotal")
+                    .width(min: 76, ideal: 100, max: 140).customizationID("writeTotal")
                 TableColumn("读取的字节", sortUsing: ActivitySort(.diskReadTotal)) { MetricCell(metric: $0.readTotal, heatEnabled: false) }
-                    .width(min: 70, ideal: 88, max: 130).customizationID("readTotal")
+                    .width(min: 76, ideal: 100, max: 140).customizationID("readTotal")
                 TableColumn("写入速率", sortUsing: ActivitySort(.diskWrite)) { MetricCell(metric: $0.writeRate, heatEnabled: false) }
-                    .width(min: 70, ideal: 88, max: 130).customizationID("writeRate")
-                TableColumn("读取速率", sortUsing: ActivitySort(.diskRead)) { MetricCell(metric: $0.readRate, heatEnabled: false) }
-                    .width(min: 70, ideal: 88, max: 130).customizationID("readRate")
-                TableColumn("发送的字节", sortUsing: ActivitySort(.networkSentTotal)) { MetricCell(metric: $0.sentTotal, heatEnabled: false) }
-                    .width(min: 70, ideal: 88, max: 130).customizationID("sentTotal")
-                TableColumn("接收的字节", sortUsing: ActivitySort(.networkReceivedTotal)) { MetricCell(metric: $0.recvTotal, heatEnabled: false) }
-                    .width(min: 70, ideal: 88, max: 130).customizationID("recvTotal")
-                TableColumn("发送速率", sortUsing: ActivitySort(.networkSend)) { MetricCell(metric: $0.sendRate, heatEnabled: false) }
-                    .width(min: 70, ideal: 88, max: 130).customizationID("sendRate")
-                TableColumn("接收速率", sortUsing: ActivitySort(.networkReceive)) { MetricCell(metric: $0.recvRate, heatEnabled: false) }
-                    .width(min: 70, ideal: 88, max: 130).customizationID("recvRate")
+                    .width(min: 70, ideal: 92, max: 130).customizationID("writeRate")
             }
             Group {
+                TableColumn("读取速率", sortUsing: ActivitySort(.diskRead)) { MetricCell(metric: $0.readRate, heatEnabled: false) }
+                    .width(min: 70, ideal: 92, max: 130).customizationID("readRate")
+                TableColumn("发送的字节", sortUsing: ActivitySort(.networkSentTotal)) { MetricCell(metric: $0.sentTotal, heatEnabled: false) }
+                    .width(min: 76, ideal: 100, max: 140).customizationID("sentTotal")
+                TableColumn("接收的字节", sortUsing: ActivitySort(.networkReceivedTotal)) { MetricCell(metric: $0.recvTotal, heatEnabled: false) }
+                    .width(min: 76, ideal: 100, max: 140).customizationID("recvTotal")
+                TableColumn("发送速率", sortUsing: ActivitySort(.networkSend)) { MetricCell(metric: $0.sendRate, heatEnabled: false) }
+                    .width(min: 70, ideal: 92, max: 130).customizationID("sendRate")
+                TableColumn("接收速率", sortUsing: ActivitySort(.networkReceive)) { MetricCell(metric: $0.recvRate, heatEnabled: false) }
+                    .width(min: 70, ideal: 92, max: 130).customizationID("recvRate")
+                TableColumn("种类", sortUsing: ActivitySort(.architecture)) { row in Text(row.kind).foregroundStyle(.secondary).lineLimit(1) }
+                    .width(min: 50, ideal: 76, max: 120).customizationID("kind")
+                TableColumn("PID", sortUsing: ActivitySort(.pid)) { row in Text(String(row.pid)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing) }
+                    .width(min: 44, ideal: 60, max: 90).customizationID("pid")
+                TableColumn("用户", sortUsing: ActivitySort(.user)) { row in Text(row.user).lineLimit(1) }
+                    .width(min: 60, ideal: 92, max: 160).customizationID("user")
                 TableColumn("父进程", sortUsing: ActivitySort(.parentPID)) { row in Text(row.parentText).foregroundStyle(.secondary).lineLimit(1) }
                     .width(min: 80, ideal: 140, max: 220).customizationID("ppid")
-                TableColumn("进程组", sortUsing: ActivitySort(.processGroup)) { row in
-                    Text(row.record.activity.processGroupID.map(String.init) ?? "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 44, ideal: 60, max: 90).customizationID("pgid")
-                TableColumn("nice", sortUsing: ActivitySort(.nice)) { row in
-                    Text(row.record.nice.map(String.init) ?? "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 36, ideal: 44, max: 70).customizationID("nice")
+                TableColumn("进程组", sortUsing: ActivitySort(.processGroup)) { row in Text(row.record.activity.processGroupID.map { String($0) } ?? "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing) }
+                    .width(min: 44, ideal: 60, max: 90).customizationID("pgid")
+            }
+            Group {
+                TableColumn("nice", sortUsing: ActivitySort(.nice)) { row in Text(row.record.nice.map { String($0) } ?? "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing) }
+                    .width(min: 36, ideal: 44, max: 70).customizationID("nice")
                 TableColumn("状态", sortUsing: ActivitySort(.status)) { row in Text(row.status).foregroundStyle(.secondary) }
                     .width(min: 50, ideal: 64, max: 100).customizationID("status")
-                TableColumn("启动时间", sortUsing: ActivitySort(.startTime)) { row in
-                    Text(DateText.string(row.record.startDate)).monospacedDigit().foregroundStyle(.secondary)
-                }
-                .width(min: 90, ideal: 140, max: 200).customizationID("start")
-                TableColumn("路径", sortUsing: ActivitySort(.path)) { row in
-                    Text(row.path.isEmpty ? "无权限读取" : row.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.path)
-                }
-                .width(min: 120, ideal: 260).customizationID("path")
+                TableColumn("启动时间", sortUsing: ActivitySort(.startTime)) { row in Text(DateText.string(row.record.startDate)).monospacedDigit().foregroundStyle(.secondary) }
+                    .width(min: 90, ideal: 140, max: 200).customizationID("start")
+                TableColumn("路径", sortUsing: ActivitySort(.path)) { row in Text(row.path.isEmpty ? "无权限读取" : row.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.path) }
+                    .width(min: 120, ideal: 260).customizationID("path")
             }
         }
         .contextMenu(forSelectionType: ProcessIdentity.self) { ids in
@@ -352,6 +343,37 @@ struct ActivityView: View {
         .overlay(alignment: .bottomLeading) {
             footerNote(count: rows.count)
         }
+    }
+
+    private func nameCell(_ row: ActivityRow) -> some View {
+        HStack(spacing: 5) {
+            if let tree = row.tree {
+                Color.clear.frame(width: CGFloat(tree.depth) * 14, height: 1)
+                if tree.childCount > 0 {
+                    Button {
+                        if tree.isExpanded { collapsed.insert(row.id) } else { collapsed.remove(row.id) }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .rotationEffect(.degrees(tree.isExpanded ? 90 : 0))
+                            .frame(width: 12, height: 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help(tree.isExpanded ? "折叠 \(tree.childCount) 个子进程" : "展开 \(tree.childCount) 个子进程")
+                    .accessibilityLabel(tree.isExpanded ? "折叠" : "展开")
+                } else {
+                    Color.clear.frame(width: 12, height: 1)
+                }
+            }
+            FileIcon(path: row.record.executablePath)
+            Text(row.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(row.isContext ? HierarchicalShapeStyle.secondary : HierarchicalShapeStyle.primary)
+        }
+        .help(row.isContext ? "不符合当前筛选，为显示层级关系而保留" : row.path)
     }
 
     @ViewBuilder
@@ -418,13 +440,20 @@ struct ActivityView: View {
             filter.includes(r, currentUID: uid, selected: selected) && search.matches(r)
         }
         if filter == .hierarchical {
-            func convert(_ n: ProcessTreeNode) -> ActivityRow {
-                ActivityRow(record: n.record, isContext: n.isContextOnly, children: n.children.isEmpty ? nil : n.children.map(convert), ctx: ctx)
+            var out: [ActivityRow] = []
+            func visit(_ n: ProcessTreeNode, depth: Int) {
+                let expanded = !collapsed.contains(n.record.identity)
+                out.append(ActivityRow(record: n.record, isContext: n.isContextOnly, ctx: ctx,
+                                       tree: .init(depth: depth, childCount: n.children.count, isExpanded: expanded)))
+                if expanded {
+                    for child in n.children { visit(child, depth: depth + 1) }
+                }
             }
-            return ProcessTree.build(records, sort: sort, include: include).map(convert)
+            for root in ProcessTree.build(records, sort: sort, include: include) { visit(root, depth: 0) }
+            return out
         }
         return records.filter(include).sorted(by: sort.areInIncreasingOrder).map {
-            ActivityRow(record: $0, isContext: false, children: nil, ctx: ctx)
+            ActivityRow(record: $0, isContext: false, ctx: ctx)
         }
     }
 
@@ -674,7 +703,6 @@ private struct SummaryColumn: View {
         }
         .font(.callout)
         .frame(minWidth: 170, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -694,6 +722,15 @@ private struct SummaryChart: View {
                 .frame(minWidth: 220, maxWidth: .infinity)
                 .padding(6)
                 .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    if series.allSatisfy({ $0.values.allSatisfy { $0 == nil } }) {
+                        Text("没有数据：本机不提供，或只能读取到无权限的进程")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(6)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                    }
+                }
         }
         .frame(maxWidth: .infinity)
     }
@@ -716,7 +753,7 @@ struct ContentCachePanel: View {
                     Text("内容缓存在本机保存 Apple 软件更新和 iCloud 数据的副本，供局域网内的其他设备使用。活动监视器只在开启内容缓存时显示此标签；TaskScope 通过系统的 AssetCacheManagerUtil 只读查询状态。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(3)
                 }
                 Spacer()
                 Button(loading ? "正在读取…" : "读取状态") { load() }
