@@ -75,13 +75,14 @@ struct ActivityRow: Identifiable {
     var recvTotal: MetricDisplay { metric("接收的字节", a.networkReceivedTotal) { Format.bytes($0) } }
     var sendRate: MetricDisplay { metric("发送速率", a.networkSendRate) { Format.byteRate($0) } }
     var recvRate: MetricDisplay { metric("接收速率", a.networkReceiveRate) { Format.byteRate($0) } }
+    var ports: PortsDisplay { PortsDisplay(a.ports) }
     var parentText: String { "\(ctx.parentNames[record.parentPID] ?? "—") (\(String(record.parentPID)))" }
 }
 
 // MARK: - 列配置
 
 enum ActivityColumns {
-    static let all = ["name", "cpu", "cpuTime", "threads", "wakeups", "gpu", "gpuTime", "memory", "realMemory", "virtualMemory", "peakMemory", "runningThreads", "power", "energy", "sleep", "sandbox", "windowed", "writeTotal", "readTotal", "writeRate", "readRate", "sentTotal", "recvTotal", "sendRate", "recvRate", "kind", "pid", "user", "ppid", "pgid", "nice", "status", "start", "path"]
+    static let all = ["name", "cpu", "cpuTime", "threads", "wakeups", "gpu", "gpuTime", "memory", "realMemory", "virtualMemory", "peakMemory", "runningThreads", "power", "energy", "sleep", "sandbox", "windowed", "writeTotal", "readTotal", "writeRate", "readRate", "sentTotal", "recvTotal", "sendRate", "recvRate", "ports", "kind", "pid", "user", "ppid", "pgid", "nice", "status", "start", "path"]
 
     static func defaults(for tab: ActivityTab) -> Set<String> {
         switch tab {
@@ -89,7 +90,7 @@ enum ActivityColumns {
         case .memory: return ["name", "memory", "realMemory", "virtualMemory", "peakMemory", "pid", "user"]
         case .energy: return ["name", "power", "energy", "sleep", "sandbox", "kind", "pid", "user"]
         case .disk: return ["name", "writeTotal", "readTotal", "writeRate", "readRate", "kind", "pid", "user"]
-        case .network: return ["name", "sentTotal", "recvTotal", "sendRate", "recvRate", "pid", "user"]
+        case .network: return ["name", "sentTotal", "recvTotal", "sendRate", "recvRate", "ports", "pid", "user"]
         case .gpu, .cache: return ["name", "gpu", "gpuTime", "kind", "pid", "user"]
         }
     }
@@ -311,18 +312,20 @@ struct ActivityView: View {
                     .width(min: 70, ideal: 92, max: 130).customizationID("sendRate")
                 TableColumn("接收速率", sortUsing: ActivitySort(.networkReceive)) { MetricCell(metric: $0.recvRate, heatEnabled: false) }
                     .width(min: 70, ideal: 92, max: 130).customizationID("recvRate")
+                TableColumn("端口", sortUsing: ActivitySort(.ports)) { PortsCell(display: $0.ports) }
+                    .width(min: 60, ideal: 120, max: 260).customizationID("ports")
                 TableColumn("种类", sortUsing: ActivitySort(.architecture)) { row in Text(row.kind).foregroundStyle(.secondary).lineLimit(1) }
                     .width(min: 50, ideal: 76, max: 120).customizationID("kind")
                 TableColumn("PID", sortUsing: ActivitySort(.pid)) { row in Text(String(row.pid)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing) }
                     .width(min: 44, ideal: 60, max: 90).customizationID("pid")
                 TableColumn("用户", sortUsing: ActivitySort(.user)) { row in Text(row.user).lineLimit(1) }
                     .width(min: 60, ideal: 92, max: 160).customizationID("user")
+            }
+            Group {
                 TableColumn("父进程", sortUsing: ActivitySort(.parentPID)) { row in Text(row.parentText).foregroundStyle(.secondary).lineLimit(1) }
                     .width(min: 80, ideal: 140, max: 220).customizationID("ppid")
                 TableColumn("进程组", sortUsing: ActivitySort(.processGroup)) { row in Text(row.record.activity.processGroupID.map { String($0) } ?? "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing) }
                     .width(min: 44, ideal: 60, max: 90).customizationID("pgid")
-            }
-            Group {
                 TableColumn("nice", sortUsing: ActivitySort(.nice)) { row in Text(row.record.nice.map { String($0) } ?? "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing) }
                     .width(min: 36, ideal: 44, max: 70).customizationID("nice")
                 TableColumn("状态", sortUsing: ActivitySort(.status)) { row in Text(row.status).foregroundStyle(.secondary) }

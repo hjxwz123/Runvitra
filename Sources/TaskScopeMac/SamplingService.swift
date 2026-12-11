@@ -34,6 +34,9 @@ public final class SamplingService: @unchecked Sendable {
     private let nettop = NettopMonitor()
     private let sandbox = SandboxCache()
     private let ownUID = getuid()
+    /// 端口缓存：每 2 秒重新扫描一次自己的进程；其他用户的进程读一次（无权限）后不再重复读。
+    private var portCache: [ProcessIdentity: Measured<ProcessPorts>] = [:]
+    private var lastPortScan: TimeInterval = -.infinity
     private var processEngine = ProcessMetricsEngine()
     private var systemEngine = SystemMetricsEngine()
     private var lastTimestamp: TimeInterval?
@@ -125,7 +128,7 @@ public final class SamplingService: @unchecked Sendable {
         Task { @MainActor in handler(result) }
     }
 
-    /// 补充来自其他数据源的逐进程指标：网络（nettop）、GPU 时间、阻止睡眠、窗口、沙盒。
+    /// 补充来自其他数据源的逐进程指标：网络（nettop）、GPU 时间、阻止睡眠、窗口、沙盒、端口。
     private func enrich(_ samples: inout [RawProcessSample]) {
         let uidByPID = Dictionary(samples.map { ($0.identity.pid, $0.uid) }, uniquingKeysWith: { a, _ in a })
         let net = nettop.snapshot()
@@ -134,6 +137,11 @@ public final class SamplingService: @unchecked Sendable {
         let assertions = PowerAssertions.byProcess()
         let windows = WindowOwners.pids()
         var sandboxBudget = 40
+        let now = ProcessInfo.processInfo.systemUptime
+        let rescanPorts = now - lastPortScan >= 1.9
+        if rescanPorts { lastPortScan = now }
+        var nextPorts: [ProcessIdentity: Measured<ProcessPorts>] = [:]
+        nextPorts.reserveCapacity(samples.count)
 
         for i in samples.indices {
             let pid = samples[i].identity.pid
@@ -165,8 +173,20 @@ public final class SamplingService: @unchecked Sendable {
                 x.hasWindows = .value(windows.contains(pid))
             }
             x.sandboxed = sandbox.lookup(samples[i].executablePath, budget: &sandboxBudget)
+
+            let identity = samples[i].identity
+            let cached = portCache[identity]
+            let ports: Measured<ProcessPorts>
+            if let cached, !rescanPorts || cached.status == .denied {
+                ports = cached
+            } else {
+                ports = PortScanner.scan(pid: pid)
+            }
+            nextPorts[identity] = ports
+            x.ports = ports
             samples[i].extras = x
         }
+        portCache = nextPorts
         nettop.retain(pids: Set(uidByPID.keys))
     }
 }

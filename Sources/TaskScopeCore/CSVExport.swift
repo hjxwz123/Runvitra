@@ -32,7 +32,7 @@ public enum CSVWriter {
 ///
 /// 数值列只写数字（字节、字节/秒、百分比数值），便于电子表格计算；读不到的值写成
 /// 状态词：`pending`（等待首次采样）、`denied`（权限不足）、`unsupported`（不支持）、
-/// `unavailable`（读取失败）。
+/// `unavailable`（读取失败）。`listening_ports` 写成 `tcp/*:3000;udp/*:5353`，没有监听端口时为空。
 public enum ProcessCSVExporter {
     public static let header = [
         "name", "pid", "ppid", "user", "uid", "category", "app_group",
@@ -42,6 +42,7 @@ public enum ProcessCSVExporter {
         "network_received_total_bytes", "network_sent_total_bytes", "gpu_percent", "gpu_time_seconds",
         "idle_wakeups_per_sec", "cpu_power_mw", "energy_total_joules", "preventing_sleep", "sandboxed",
         "peak_memory_bytes", "virtual_memory_bytes", "nice", "architecture", "start_time_utc", "path",
+        "listening_ports", "established_tcp_connections",
     ]
 
     public static func statusToken(_ status: MeasurementStatus) -> String {
@@ -104,6 +105,8 @@ public enum ProcessCSVExporter {
                         r.architecture.rawValue,
                         iso.string(from: r.startDate),
                         r.executablePath ?? "",
+                        cell(r.activity.ports) { $0.csvValue },
+                        cell(r.activity.ports) { String($0.establishedTCP) },
                     ])
                 }
             }

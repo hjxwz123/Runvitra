@@ -32,6 +32,73 @@ struct MetricDisplay: Equatable {
     }
 }
 
+/// 「端口」列的显示内容。没有监听端口时是空白（悬停提示写明「没有正在监听的端口」），
+/// 与「无权限」「等待采样」区分开。
+struct PortsDisplay: Equatable {
+    var ports: ProcessPorts?
+    var status: MeasurementStatus
+    /// 应用组里读不到端口的成员数。
+    var missing: Int
+
+    static let empty = PortsDisplay(ports: ProcessPorts.empty, status: .measured, missing: 0)
+
+    init(ports: ProcessPorts?, status: MeasurementStatus, missing: Int) {
+        self.ports = ports
+        self.status = status
+        self.missing = missing
+    }
+
+    init(_ m: Measured<ProcessPorts>, missing: Int = 0) {
+        self.init(ports: m.value, status: m.status, missing: missing)
+    }
+
+    var help: String {
+        guard let ports else { return "端口：\(status.explanation)" }
+        var text = "端口\n" + ports.detail
+        if missing > 0 { text += "\n另有 \(missing) 个成员进程属于其他用户，无法读取，未计入" }
+        return text
+    }
+
+    var accessibility: String {
+        guard let ports else { return "端口：\(status.shortLabel)" }
+        return ports.isEmpty ? "没有监听端口" : "监听端口 \(ports.summary)"
+    }
+
+    var copyText: String { ports?.summary ?? "" }
+}
+
+struct PortsCell: View {
+    let display: PortsDisplay
+
+    var body: some View {
+        content
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(display.help)
+            .accessibilityLabel(display.accessibility)
+    }
+
+    private var content: Text {
+        guard let ports = display.ports else {
+            return Text(display.status.shortLabel).font(.caption).foregroundStyle(.secondary)
+        }
+        var text = Text("")
+        var first = true
+        for transport in ListeningPort.Transport.allCases {
+            let list = ports.ports(transport)
+            guard !list.isEmpty else { continue }
+            if !first { text = text + Text("  ") }
+            first = false
+            text = text
+                + Text(transport.label + " ").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                + Text(list.map { String($0) }.joined(separator: ", ")).monospacedDigit()
+        }
+        if display.missing > 0 && !first { text = text + Text("*").foregroundStyle(.secondary) }
+        return text
+    }
+}
+
 struct MetricCell: View {
     let metric: MetricDisplay
     var heatEnabled = true

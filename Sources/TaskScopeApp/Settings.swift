@@ -49,13 +49,13 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
 
     var searchPrompt: String {
         switch self {
-        case .processes, .details: return "搜索名称、PID、用户或路径"
+        case .processes, .details: return "搜索名称、PID、端口、用户或路径"
         case .performance: return "搜索（性能页不使用）"
         case .appHistory: return "搜索应用"
         case .startup: return "搜索启动项"
         case .users: return "搜索用户"
         case .services: return "搜索服务标签或路径"
-        case .activity: return "搜索进程名称、PID 或用户"
+        case .activity: return "搜索名称、PID、端口或用户"
         }
     }
 }

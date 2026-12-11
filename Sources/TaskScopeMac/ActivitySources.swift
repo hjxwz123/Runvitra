@@ -273,6 +273,73 @@ public enum PowerSources {
     }
 }
 
+// MARK: - 逐进程端口（进程表的「端口」列）
+
+/// 读取进程监听的端口和已建立的 TCP 连接数。与不加 sudo 的 `lsof -i` 同源（libproc），
+/// 只能读当前用户自己的进程；其他用户的进程返回「无权限」。
+public enum PortScanner {
+    public static func scan(pid: Int32) -> Measured<ProcessPorts> {
+        errno = 0
+        let needed = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        if needed <= 0 {
+            if errno == 0 { return .value(.empty) }
+            return .withoutValue(ProcessSampler.status(forErrno: errno))
+        }
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(needed) / stride + 16)
+        let bytes = Int32(fds.count * stride)
+        errno = 0
+        let used = fds.withUnsafeMutableBytes { raw in
+            proc_pidinfo(pid, PROC_PIDLISTFDS, 0, raw.baseAddress, bytes)
+        }
+        if used <= 0 {
+            if errno == 0 { return .value(.empty) }
+            return .withoutValue(ProcessSampler.status(forErrno: errno))
+        }
+        var listening: [ListeningPort] = []
+        var established = 0
+        var info = socket_fdinfo()
+        let size = Int32(MemoryLayout<socket_fdinfo>.size)
+        for fd in fds.prefix(Int(used) / stride) where Int32(fd.proc_fdtype) == PROX_FDTYPE_SOCKET {
+            guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, &info, size) == size else { continue }
+            let psi = info.psi
+            guard psi.soi_family == AF_INET || psi.soi_family == AF_INET6 else { continue }
+            // soi_kind：1 = SOCKINFO_IN，2 = SOCKINFO_TCP（sys/proc_info.h）。
+            switch psi.soi_kind {
+            case 2:
+                let tcp = psi.soi_proto.pri_tcp
+                switch tcp.tcpsi_state {
+                case 1: // TSI_S_LISTEN
+                    let ini = tcp.tcpsi_ini
+                    listening.append(ListeningPort(
+                        transport: .tcp,
+                        port: ProcessInspection.port(ini.insi_lport),
+                        address: ListeningPort.displayAddress(ProcessInspection.address(ini, local: true))
+                    ))
+                case 4: // TSI_S_ESTABLISHED
+                    established += 1
+                default:
+                    break
+                }
+            case 1 where psi.soi_protocol == IPPROTO_UDP:
+                // 没有连接对端、绑定了本地端口的 UDP 套接字才算在监听。
+                let ini = psi.soi_proto.pri_in
+                let local = ProcessInspection.port(ini.insi_lport)
+                if local != 0 && ProcessInspection.port(ini.insi_fport) == 0 {
+                    listening.append(ListeningPort(
+                        transport: .udp,
+                        port: local,
+                        address: ListeningPort.displayAddress(ProcessInspection.address(ini, local: true))
+                    ))
+                }
+            default:
+                break
+            }
+        }
+        return .value(ProcessPorts(listening: listening, establishedTCP: established))
+    }
+}
+
 // MARK: - 打开的文件和端口、内存构成（检查器按需读取）
 
 public enum ProcessInspection {

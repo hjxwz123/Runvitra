@@ -70,6 +70,8 @@ public struct ProcessGroup: Sendable, Identifiable {
     public var network: MeasuredSum<Double> { MeasuredSum.sum(members.map(\.networkRate)) }
     public var gpu: MeasuredSum<Double> { MeasuredSum.sum(members.map(\.gpuPercent)) }
     public var power: MeasuredSum<Double> { MeasuredSum.sum(members.map(\.activity.cpuPowerMilliwatts)) }
+    /// 应用和全部辅助进程监听的端口并集；`missing` 是读不到端口的成员数。
+    public var ports: (ports: Measured<ProcessPorts>, missing: Int) { ProcessPorts.merge(members.map(\.activity.ports)) }
 }
 
 public enum ProcessItem: Sendable, Identifiable {
@@ -164,6 +166,14 @@ public enum ProcessItem: Sendable, Identifiable {
         switch self {
         case .group(let g): return g.power
         case .single(let r): return MeasuredSum(total: r.activity.cpuPowerMilliwatts, missingCount: 0)
+        }
+    }
+
+    /// 监听的端口；应用组为全部成员的并集。
+    public var ports: (ports: Measured<ProcessPorts>, missing: Int) {
+        switch self {
+        case .group(let g): return g.ports
+        case .single(let r): return (r.activity.ports, 0)
         }
     }
 }

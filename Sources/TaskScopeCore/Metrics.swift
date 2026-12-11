@@ -187,7 +187,8 @@ public struct ProcessMetricsEngine {
                 gpuTimeTotal: x.gpuTimeNanos.map { TimeInterval($0) / 1_000_000_000 },
                 sleepAssertions: x.sleepAssertions,
                 hasWindows: x.hasWindows,
-                sandboxed: x.sandboxed
+                sandboxed: x.sandboxed,
+                ports: x.ports
             )
 
             next[s.identity] = Previous(

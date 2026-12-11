@@ -17,6 +17,7 @@ struct ProcessRow: Identifiable {
     let subtitle: String?
     let iconPath: String?
     let pid: String
+    let ports: PortsDisplay
     let user: String
     let status: String
     let cpu: MetricDisplay
@@ -75,6 +76,7 @@ struct ProcessRowBuilder {
             subtitle: nil,
             iconPath: record.executablePath,
             pid: String(record.pid),
+            ports: PortsDisplay(record.activity.ports),
             user: record.userName,
             status: record.runState.label,
             cpu: .make("CPU", record.cpuCorePercent, heat: record.cpuCorePercent.value.map(cpuHeat) ?? 0, format: cpuText),
@@ -102,6 +104,7 @@ struct ProcessRowBuilder {
             subtitle: count > 1 ? "(\(count))" : nil,
             iconPath: group.app.bundlePath ?? group.app.executablePath,
             pid: String(group.app.pid),
+            ports: PortsDisplay(group.ports.ports, missing: group.ports.missing),
             user: first?.userName ?? "",
             status: first?.runState.label ?? "",
             cpu: .make("CPU", group.cpu, heat: group.cpu.total.value.map(cpuHeat) ?? 0, format: cpuText),
@@ -109,8 +112,8 @@ struct ProcessRowBuilder {
             diskRead: .make("磁盘读取", group.diskRead) { Format.byteRate($0) },
             diskWrite: .make("磁盘写入", group.diskWrite) { Format.byteRate($0) },
             threads: .make("线程", group.threads) { String($0) },
-            network: .make("网络", Measured<Double>.unsupported) { Format.bitRate($0) },
-            gpu: .make("GPU", Measured<Double>.unsupported) { Format.percent($0) },
+            network: .make("网络", group.network) { Format.bitRate($0) },
+            gpu: .make("GPU", group.gpu) { Format.percent($0) },
             architecture: first?.architecture.label ?? "",
             path: group.app.bundlePath ?? group.app.executablePath ?? "",
             cpuTime: "",
@@ -131,7 +134,7 @@ struct ProcessRowBuilder {
             kind: .section(category, count),
             children: nil,
             name: "\(category.title)（\(count)）",
-            subtitle: nil, iconPath: nil, pid: "", user: "", status: "",
+            subtitle: nil, iconPath: nil, pid: "", ports: .empty, user: "", status: "",
             cpu: .empty, memory: .empty, diskRead: .empty, diskWrite: .empty, threads: .empty, network: .empty, gpu: .empty,
             architecture: "", path: "", cpuTime: "", startTime: ""
         )
@@ -213,6 +216,12 @@ struct ProcessesView: View {
                 }
                 .width(min: 44, ideal: 60, max: 90)
                 .customizationID("pid")
+
+                TableColumn("端口", sortUsing: ColumnSort<ProcessRow>(.ports)) { row in
+                    PortsCell(display: row.ports)
+                }
+                .width(min: 60, ideal: 110, max: 260)
+                .customizationID("ports")
 
                 TableColumn("用户", sortUsing: ColumnSort<ProcessRow>(.user)) { row in
                     Text(row.user).lineLimit(1)
@@ -365,6 +374,10 @@ struct ProcessContextMenu: View {
             .disabled(!usable)
         Button("拷贝路径") { model.copyToPasteboard(records.compactMap(\.executablePath).joined(separator: "\n")) }
             .disabled(records.allSatisfy { $0.executablePath == nil })
+        Button("拷贝端口") {
+            model.copyToPasteboard(records.compactMap { r in r.activity.ports.value.flatMap { $0.isEmpty ? nil : "\(r.name) (\(r.pid))：\($0.summary)" } }.joined(separator: "\n"))
+        }
+        .disabled(records.allSatisfy { $0.activity.ports.value?.isEmpty ?? true })
     }
 }
 

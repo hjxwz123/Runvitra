@@ -142,6 +142,8 @@ struct ProcessInspector: View {
                 Row("磁盘读取 / 写入", Format.measured(r.diskReadRate) { Format.byteRate($0) } + " / " + Format.measured(r.diskWriteRate) { Format.byteRate($0) })
                 Row("网络接收 / 发送", Format.measured(a.networkReceiveRate) { Format.byteRate($0) } + " / " + Format.measured(a.networkSendRate) { Format.byteRate($0) })
                 Row("GPU", Format.measured(a.gpuPercent) { Format.percent($0) })
+                Row("监听端口", Format.measured(a.ports) { $0.isEmpty ? "无" : $0.listening.map(\.description).joined(separator: "\n") })
+                Row("已建立的 TCP 连接", Format.measured(a.ports) { String($0.establishedTCP) })
                 Row("CPU 功耗", Format.measured(a.cpuPowerMilliwatts) { Format.power(milliwatts: $0) })
                 Row("阻止睡眠", Format.measured(a.sleepAssertions) { $0.isEmpty ? "否" : $0.joined(separator: "\n") })
                 if r.hasDeniedMetrics {

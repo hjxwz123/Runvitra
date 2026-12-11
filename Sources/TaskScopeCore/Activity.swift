@@ -41,6 +41,8 @@ public struct RawProcessExtras: Sendable {
     public var hasWindows: Measured<Bool>
     /// 可执行文件是否带 App Sandbox 权利（来自代码签名）。
     public var sandboxed: Measured<Bool>
+    /// 正在监听的端口和已建立的 TCP 连接数（libproc，只能读自己的进程）。
+    public var ports: Measured<ProcessPorts>
 
     public init(
         processGroupID: Int32? = nil,
@@ -62,7 +64,8 @@ public struct RawProcessExtras: Sendable {
         gpuTimeNanos: Measured<UInt64> = .unsupported,
         sleepAssertions: Measured<[String]> = .unsupported,
         hasWindows: Measured<Bool> = .unsupported,
-        sandboxed: Measured<Bool> = .unsupported
+        sandboxed: Measured<Bool> = .unsupported,
+        ports: Measured<ProcessPorts> = .unsupported
     ) {
         self.processGroupID = processGroupID
         self.idleWakeups = idleWakeups
@@ -84,6 +87,7 @@ public struct RawProcessExtras: Sendable {
         self.sleepAssertions = sleepAssertions
         self.hasWindows = hasWindows
         self.sandboxed = sandboxed
+        self.ports = ports
     }
 
     /// 读取失败时，把所有「每进程计数器」统一标成同一个状态（例如权限不足）。
@@ -142,6 +146,8 @@ public struct ProcessActivity: Sendable {
     public var sleepAssertions: Measured<[String]>
     public var hasWindows: Measured<Bool>
     public var sandboxed: Measured<Bool>
+    /// 正在监听的端口和已建立的 TCP 连接数。
+    public var ports: Measured<ProcessPorts>
 
     public init(
         processGroupID: Int32? = nil,
@@ -168,7 +174,8 @@ public struct ProcessActivity: Sendable {
         gpuTimeTotal: Measured<TimeInterval> = .unsupported,
         sleepAssertions: Measured<[String]> = .unsupported,
         hasWindows: Measured<Bool> = .unsupported,
-        sandboxed: Measured<Bool> = .unsupported
+        sandboxed: Measured<Bool> = .unsupported,
+        ports: Measured<ProcessPorts> = .unsupported
     ) {
         self.processGroupID = processGroupID
         self.idleWakeupsRate = idleWakeupsRate
@@ -195,6 +202,7 @@ public struct ProcessActivity: Sendable {
         self.sleepAssertions = sleepAssertions
         self.hasWindows = hasWindows
         self.sandboxed = sandboxed
+        self.ports = ports
     }
 
     public static let unsupported = ProcessActivity()

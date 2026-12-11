@@ -18,6 +18,10 @@ final class SnapshotDriver {
     private var shots: [String] = []
     private var results: [String] = []
     private var failures = 0
+    /// 端口自检启动的 nc 监听进程，截图结束后结束它。
+    private var portListener: Process?
+    private var portListenerInput: Pipe?
+    private var listenerPort: UInt16?
 
     init(directory: URL) {
         self.directory = directory
@@ -36,6 +40,7 @@ final class SnapshotDriver {
             guard let model else { return }
             await self.run(model)
             self.writeReports(model)
+            self.portListener?.terminate()
             model.willTerminate()
             // 截图模式结束后直接退出（打开过面板时 NSApp.terminate 可能被推迟）。
             exit(0)
@@ -59,6 +64,17 @@ final class SnapshotDriver {
                 model.page = page
                 await sleep(2.5)
                 shot(model.window, "\(page.rawValue)-\(suffix)")
+            }
+            // 按端口搜索（端口列）。
+            if let port = listenerPort {
+                model.page = .processes
+                model.searchText = ":\(port)"
+                await sleep(1.5)
+                shot(model.window, "processes-port-search-\(suffix)")
+                model.page = .details
+                await sleep(1.5)
+                shot(model.window, "details-port-search-\(suffix)")
+                model.searchText = ""
             }
             // 活动监视器的每个标签。
             model.page = .activity
@@ -158,6 +174,9 @@ final class SnapshotDriver {
         check("搜索：按名称找到自身", byName.contains { $0.pid == getpid() })
         let byPID = ProcessSearch(String(getpid())).filter(model.store.sections).flatMap { $0.items.flatMap(\.records) }
         check("搜索：按 PID 找到自身", byPID.contains { $0.pid == getpid() })
+
+        // 4b. 端口
+        await portTests(model)
 
         // 5. 排序（每个键升 / 降序，检查结果有序）
         var badKeys: [String] = []
@@ -265,6 +284,92 @@ final class SnapshotDriver {
         case .failure(let e): check("检查器：其他用户进程显示无权限", e.status == .denied, e.status.shortLabel)
         case .success: check("检查器：其他用户进程显示无权限", false, "意外读到了 launchd 的文件")
         }
+    }
+
+    /// 监听端口：自身打开的 TCP / UDP 套接字能读到；nc 子进程的端口经过采样进入进程表，
+    /// 可以按端口搜索、排序和导出；其他用户的进程显示「无权限」而不是「没有端口」。
+    private func portTests(_ model: AppModel) async {
+        let tcp = Self.openSocket(type: SOCK_STREAM)
+        let udp = Self.openSocket(type: SOCK_DGRAM)
+        switch PortScanner.scan(pid: getpid()) {
+        case .value(let p):
+            check("端口：读到自身监听的 TCP 端口", tcp.map { t in p.listening.contains { $0.transport == .tcp && $0.port == t.port } } ?? false, p.summary)
+            check("端口：读到自身绑定的 UDP 端口", udp.map { u in p.listening.contains { $0.transport == .udp && $0.port == u.port } } ?? false, p.summary)
+        case let other:
+            check("端口：读到自身监听的端口", false, other.status.shortLabel)
+        }
+        if let tcp { close(tcp.fd) }
+        if let udp { close(udp.fd) }
+        let launchd = PortScanner.scan(pid: 1)
+        check("端口：其他用户的进程显示无权限，不显示为没有端口", launchd.status == .denied, launchd.status.shortLabel)
+
+        // nc 监听 127.0.0.1 上的端口；端口被占用时 nc 立即退出，换下一个。
+        var listener: Process?
+        var port: UInt16 = 0
+        for candidate in UInt16(3000)...UInt16(3009) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+            p.arguments = ["-l", "127.0.0.1", String(candidate)]
+            let input = Pipe()
+            p.standardInput = input
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            guard (try? p.run()) != nil else { break }
+            await sleep(0.6)
+            if p.isRunning {
+                listener = p
+                port = candidate
+                portListenerInput = input
+                break
+            }
+        }
+        guard let listener else {
+            check("端口：启动 nc 监听进程", false, "nc 无法监听 3000–3009")
+            return
+        }
+        portListener = listener
+        listenerPort = port
+        let pid = listener.processIdentifier
+        func record() -> ProcessRecord? { model.store.result?.processes.first { $0.pid == pid } }
+        model.refreshNow()
+        await waitUntil(10) { record()?.activity.ports.value?.contains(port: port) == true }
+        check("端口：进程表显示 nc 监听的端口", record()?.activity.ports.value?.contains(port: port) == true,
+              record().map { "\($0.name) (\($0.pid))：\(Format.measured($0.activity.ports) { $0.summary })" } ?? "没有找到 nc")
+        let found = ProcessSearch(":\(port)").filter(model.store.sections).flatMap { $0.items.flatMap(\.records) }
+        check("端口：搜索「:\(port)」只找到监听该端口的进程", found.contains { $0.pid == pid } && found.allSatisfy { $0.activity.ports.value?.contains(port: port) == true }, "\(found.count) 个结果")
+        let records = model.store.result?.processes ?? []
+        let sorted = records.sorted(by: ProcessSort(key: .ports, ascending: true).areInIncreasingOrder)
+        let listeners = records.filter { $0.activity.ports.value.map { !$0.isEmpty } ?? false }
+        check("端口：按端口排序时监听端口的进程排在最前", !listeners.isEmpty && sorted.prefix(listeners.count).allSatisfy { $0.activity.ports.value.map { !$0.isEmpty } ?? false },
+              listeners.prefix(6).map { "\($0.name) \($0.activity.ports.value?.summary ?? "")" }.joined(separator: "，"))
+        let readable = records.filter { $0.activity.ports.isMeasured }.count
+        let denied = records.filter { $0.activity.ports.status == .denied }.count
+        info("端口：可读取的进程", "\(readable) 个可读，\(denied) 个无权限，\(listeners.count) 个在监听")
+        let csv = ProcessCSVExporter.export(sections: model.store.sections, cpuMode: model.settings.cpuMode, logicalCores: model.store.logicalCores)
+        check("端口：CSV 写出监听地址", csv.contains("tcp/127.0.0.1:\(port)"))
+    }
+
+    /// 在 127.0.0.1 上打开一个由系统分配端口的套接字（TCP 会开始监听）。
+    private static func openSocket(type: Int32) -> (fd: Int32, port: UInt16)? {
+        let fd = socket(AF_INET, type, 0)
+        guard fd >= 0 else { return nil }
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafePointer(to: addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, length) }
+        }
+        guard bound == 0, type != SOCK_STREAM || listen(fd, 4) == 0 else { close(fd); return nil }
+        var out = sockaddr_in()
+        var outLength = length
+        let named = withUnsafeMutablePointer(to: &out) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &outLength) }
+        }
+        guard named == 0 else { close(fd); return nil }
+        return (fd, UInt16(bigEndian: out.sin_port))
     }
 
     private func processControlTests(_ model: AppModel) async {

@@ -2,8 +2,9 @@ import Foundation
 
 // MARK: - 搜索
 
-/// 进程搜索。按空白拆成多个词，每个词都要命中名称、应用名、Bundle ID、用户、路径或 PID 之一。
-/// 不区分大小写和变音符号；纯数字的词还会匹配 PID 前缀。
+/// 进程搜索。按空白拆成多个词，每个词都要命中名称、应用名、Bundle ID、用户、路径、PID 或端口之一。
+/// 不区分大小写和变音符号；纯数字的词还会匹配 PID 前缀和完全相同的监听端口；
+/// `:3000` 这样带冒号的词只匹配端口。
 public struct ProcessSearch: Sendable, Equatable {
     public let terms: [String]
 
@@ -19,7 +20,11 @@ public struct ProcessSearch: Sendable, Equatable {
     public func matches(_ record: ProcessRecord) -> Bool {
         guard !terms.isEmpty else { return true }
         return terms.allSatisfy { term in
-            Self.contains(record.name, term)
+            if let parsed = PortSearchTerm.parse(term) {
+                if record.activity.ports.value?.contains(port: parsed.port) == true { return true }
+                if parsed.portOnly { return false }
+            }
+            return Self.contains(record.name, term)
                 || Self.contains(record.userName, term)
                 || (record.executablePath.map { Self.contains($0, term) } ?? false)
                 || Self.matchesPID(record.pid, term)
@@ -28,16 +33,13 @@ public struct ProcessSearch: Sendable, Equatable {
 
     public func matches(_ app: AppDescriptor) -> Bool {
         guard !terms.isEmpty else { return true }
-        return terms.allSatisfy { term in
-            Self.contains(app.name, term)
-                || (app.bundleIdentifier.map { Self.contains($0, term) } ?? false)
-                || Self.matchesPID(app.pid, term)
-        }
+        return terms.allSatisfy { term in termMatchesApp(term, app) }
     }
 
     /// 一个词是否命中应用或其任一成员（用于判断组的应用名是否命中）。
     func termMatchesApp(_ term: String, _ app: AppDescriptor) -> Bool {
-        Self.contains(app.name, term)
+        if PortSearchTerm.parse(term)?.portOnly == true { return false }
+        return Self.contains(app.name, term)
             || (app.bundleIdentifier.map { Self.contains($0, term) } ?? false)
             || Self.matchesPID(app.pid, term)
     }
@@ -88,6 +90,7 @@ public enum ProcessSortKey: String, Sendable, Codable, CaseIterable {
     case gpu, gpuTime, idleWakeups, power, energy
     case realMemory, virtualMemory, peakMemory, diskReadTotal, diskWriteTotal
     case parentPID, processGroup, nice, preventingSleep, sandbox, windowed, runningThreads
+    case ports
 }
 
 public struct ProcessSort: Sendable, Equatable, Codable {
@@ -148,6 +151,7 @@ public struct ProcessSort: Sendable, Equatable, Codable {
         case .sandbox: return MeasuredOrdering.compare(a.activity.sandboxed.map { $0 ? 1 : 0 }, b.activity.sandboxed.map { $0 ? 1 : 0 }, ascending: ascending)
         case .windowed: return MeasuredOrdering.compare(a.activity.hasWindows.map { $0 ? 1 : 0 }, b.activity.hasWindows.map { $0 ? 1 : 0 }, ascending: ascending)
         case .runningThreads: return MeasuredOrdering.compare(a.activity.runningThreads, b.activity.runningThreads, ascending: ascending)
+        case .ports: return PortOrdering.compare(a.activity.ports, b.activity.ports, ascending: ascending)
         }
     }
 
@@ -174,6 +178,7 @@ public struct ProcessSort: Sendable, Equatable, Codable {
         case .network: return MeasuredOrdering.compare(a.network.total, b.network.total, ascending: ascending)
         case .gpu: return MeasuredOrdering.compare(a.gpu.total, b.gpu.total, ascending: ascending)
         case .power: return MeasuredOrdering.compare(a.power.total, b.power.total, ascending: ascending)
+        case .ports: return PortOrdering.compare(a.ports.ports, b.ports.ports, ascending: ascending)
         case .status, .startTime, .architecture, .path, .cpuTime,
              .networkReceive, .networkSend, .networkReceivedTotal, .networkSentTotal,
              .gpuTime, .idleWakeups, .energy, .realMemory, .virtualMemory, .peakMemory,

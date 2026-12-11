@@ -9,6 +9,7 @@ struct DetailRow: Identifiable {
     let cpu: MetricDisplay
     let memory: MetricDisplay
     let threads: MetricDisplay
+    let ports: PortsDisplay
     let parentName: String
 
     var id: ProcessIdentity { record.identity }
@@ -54,6 +55,11 @@ struct DetailsView: View {
                     }
                     .width(min: 44, ideal: 60, max: 90)
                     .customizationID("pid")
+                    TableColumn("端口", sortUsing: ColumnSort<DetailRow>(.ports)) { row in
+                        PortsCell(display: row.ports)
+                    }
+                    .width(min: 60, ideal: 110, max: 260)
+                    .customizationID("ports")
                     TableColumn("状态", sortUsing: ColumnSort<DetailRow>(.status)) { row in
                         Text(row.status).foregroundStyle(.secondary)
                     }
@@ -122,6 +128,10 @@ struct DetailsView: View {
                     .disabled(records.isEmpty)
                 Button("拷贝 PID") { model.copyToPasteboard(records.map { String($0.pid) }.joined(separator: "\n")) }
                     .disabled(records.isEmpty)
+                Button("拷贝端口") {
+                    model.copyToPasteboard(records.compactMap { r in r.activity.ports.value.flatMap { $0.isEmpty ? nil : "\(r.name) (\(r.pid))：\($0.summary)" } }.joined(separator: "\n"))
+                }
+                .disabled(records.allSatisfy { $0.activity.ports.value?.isEmpty ?? true })
             }
             .onDeleteCommand {
                 model.requestTermination(kind: .quit)
@@ -173,6 +183,7 @@ struct DetailsView: View {
                 cpu: .make("CPU", r.cpuCorePercent) { Format.percent(mode.convert(corePercent: $0, logicalCores: cores)) },
                 memory: .make("内存", r.memoryFootprint) { Format.bytes($0) },
                 threads: .make("线程", r.threadCount) { String($0) },
+                ports: PortsDisplay(r.activity.ports),
                 parentName: store.parentName(of: r) ?? "—"
             )
         }
