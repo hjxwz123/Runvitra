@@ -388,6 +388,7 @@ final class SnapshotDriver {
     @discardableResult
     private func measureCPU(_ model: AppModel, _ label: String, seconds: Double = 20) async -> Double {
         let renders = RenderCounter.counts
+        let timed = RenderCounter.seconds
         let processing = model.processingSeconds
         let a = cpuSnapshot()
         var durations: [Double] = []
@@ -413,8 +414,14 @@ final class SnapshotDriver {
             .sorted { $0.1 > $1.1 }
             .map { "\($0.0) \($0.1)" }
             .joined(separator: "、")
-        info("CPU 细分（\(label)）", String(format: "主线程 %.1f%%（其中处理采样结果 %.1f%%）· 其他线程 %.1f%% · 重绘：%@",
-                                         mainPercent, processingPercent, selfPercentOf(a, b, wall) - mainPercent, redraws.isEmpty ? "无" : redraws))
+        let timings = RenderCounter.seconds
+            .map { ($0.key, $0.value - (timed[$0.key] ?? 0)) }
+            .filter { $0.1 > 0 }
+            .map { String(format: "%@ %.1f%%", $0.0, $0.1 / wall * 100) }
+            .joined(separator: "、")
+        info("CPU 细分（\(label)）", String(format: "主线程 %.1f%%（其中处理采样结果 %.1f%%%@）· 其他线程 %.1f%% · 重绘：%@",
+                                         mainPercent, processingPercent, timings.isEmpty ? "" : "，" + timings,
+                                         selfPercentOf(a, b, wall) - mainPercent, redraws.isEmpty ? "无" : redraws))
         info("CPU 占用（\(label)）", String(format: "Runvitra %.1f%% · 子进程 %.1f%% · 唤醒 %.0f 次/秒 · 采样 %d 次、平均 %.0f ms%@",
                                            selfPercent, childPercent, Double(b.wakeups &- a.wakeups) / wall, durations.count, average * 1000,
                                            b.energyNJ > a.energyNJ ? String(format: " · 能耗 %.2f W", Double(b.energyNJ - a.energyNJ) / 1e9 / wall) : ""))
@@ -440,6 +447,17 @@ final class SnapshotDriver {
         await sleep(3)
         await measureCPU(model, "进程页 · 每 1 秒")
         model.settings.updateSpeed = speed
+        // 同一台机器上对比：不显示表格、平铺排列。
+        RenderCounter.hideProcessTable = true
+        await sleep(3)
+        await measureCPU(model, "进程页 · 不显示表格")
+        RenderCounter.hideProcessTable = false
+        model.processLayout = .flat
+        await sleep(3)
+        await measureCPU(model, "进程页 · 平铺")
+        model.processLayout = .grouped
+        await sleep(3)
+        await measureCPU(model, "进程页 · 再测一次")
         model.processLens = .network
         await sleep(3)
         await measureCPU(model, "进程页 · 网络透镜")

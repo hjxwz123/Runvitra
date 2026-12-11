@@ -106,6 +106,15 @@ struct MetricCell: View {
 
     var body: some View {
         let measured = metric.status == .measured
+        // 只有没有实测值的单元格才需要悬停说明：每个 .help 都会为单元格装一个提示，表格每次刷新都要重建。
+        if measured {
+            cell(measured: true)
+        } else {
+            cell(measured: false).help(metric.help)
+        }
+    }
+
+    private func cell(measured: Bool) -> some View {
         Text(metric.text)
             .font(measured ? Font.system(size: 12.5).monospacedDigit() : Font.system(size: 11))
             .foregroundStyle(measured ? Color.primary : Color.secondary)
@@ -121,7 +130,6 @@ struct MetricCell: View {
                         .padding(.vertical, 1)
                 }
             }
-            .help(measured ? "" : metric.help)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(metric.accessibility)
     }
@@ -445,8 +453,20 @@ enum RenderCounter {
     static var enabled = false
     private(set) static var counts: [String: Int] = [:]
 
+    private(set) static var seconds: [String: Double] = [:]
+    /// 自检时让进程页不显示表格，用来测量表格本身的开销。
+    static var hideProcessTable = false
+
     static func hit(_ name: String) {
         guard enabled else { return }
         counts[name, default: 0] += 1
+    }
+
+    /// 自检时累计一段代码的耗时。
+    static func measure<T>(_ name: String, _ body: () -> T) -> T {
+        guard enabled else { return body() }
+        let start = ProcessInfo.processInfo.systemUptime
+        defer { seconds[name, default: 0] += ProcessInfo.processInfo.systemUptime - start }
+        return body()
     }
 }

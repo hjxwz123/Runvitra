@@ -320,8 +320,10 @@ struct ProcessesView: View {
 
     @ViewBuilder
     private var tableArea: some View {
-        let rows = buildRows()
-        if store.result == nil {
+        let rows = RenderCounter.measure("buildRows") { buildRows() }
+        if RenderCounter.hideProcessTable {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if store.result == nil {
             VStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 Text(L("正在采样…")).font(.system(size: 12)).foregroundStyle(.secondary)
