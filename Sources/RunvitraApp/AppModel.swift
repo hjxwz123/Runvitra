@@ -186,6 +186,7 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in
                 self?.startup.reloadIfLoaded()
                 self?.services.reloadIfLoaded()
+                self?.retitleMenus()
             }
             .store(in: &cancellables)
         settings.$alerts
@@ -574,6 +575,21 @@ final class AppModel: ObservableObject {
         } else {
             handler(panel.runModal())
         }
+    }
+
+    /// SwiftUI 不会因为语言变化重建菜单栏：把 Runvitra 自己的菜单项换成新语言。
+    /// 系统提供的菜单项（隐藏其他、服务、编辑菜单等）在重新打开后切换。
+    func retitleMenus() {
+        let target = Localization.language
+        func walk(_ menu: NSMenu?) {
+            guard let menu else { return }
+            if let t = Localization.retitle(menu.title, to: target) { menu.title = t }
+            for item in menu.items {
+                if let t = Localization.retitle(item.title, to: target) { item.title = t }
+                walk(item.submenu)
+            }
+        }
+        walk(NSApp.mainMenu)
     }
 
     /// 重新打开 Runvitra（切换语言后让系统菜单项也随之切换）：等本进程退出（历史记录保存完）再打开。

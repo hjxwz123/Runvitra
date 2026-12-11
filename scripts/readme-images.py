@@ -4,7 +4,9 @@
     gh run download <run-id> -n ui-snapshots -D /tmp/shots
     python3 scripts/readme-images.py /tmp/shots
 
-Writes docs/images/hero-{light,dark}.png and the gallery cards. Screenshots are
+Writes docs/images/hero-{light,dark}.png and the gallery cards from the Chinese
+screenshots (README.zh-CN.md), and docs/images/en/ from the English ones in
+<shots>/en (README.md). A shot missing from en/ falls back to the Chinese one. Screenshots are
 used at their native size (never upscaled); only rounded corners, a hairline
 border and a shadow are added. Needs Pillow.
 """
@@ -62,8 +64,14 @@ def place(canvas, shot, xy, theme, radius=11, blur=28, offset=18):
     canvas.alpha_composite(rounded(shot, radius, theme), xy)
 
 
+FALLBACK = None
+
+
 def load(directory, name):
-    return Image.open(os.path.join(directory, name)).convert("RGBA")
+    path = os.path.join(directory, name)
+    if not os.path.exists(path) and FALLBACK:
+        path = os.path.join(FALLBACK, name)
+    return Image.open(path).convert("RGBA")
 
 
 def hero(directory, theme):
@@ -87,9 +95,19 @@ def card(shots, theme, size, name):
 
 
 def main():
+    global OUT, FALLBACK
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    d = sys.argv[1]
+    base = sys.argv[1]
+    root_out = OUT
+    sets = [(base, root_out, None)]
+    if os.path.isdir(os.path.join(base, "en")):
+        sets.append((os.path.join(base, "en"), os.path.join(root_out, "en"), base))
+    for d, OUT, FALLBACK in sets:
+        build(d)
+
+
+def build(d):
     os.makedirs(OUT, exist_ok=True)
     for theme in ("light", "dark"):
         hero(d, theme)
@@ -101,7 +119,7 @@ def main():
     card([load(d, "settings-appearance-light.png")], "light", (1280, 800), "settings.png")
     card([load(d, "repository-dark.png")], "dark", (1280, 800), "repository.png")
     # 风扇截图只用真机数据；CI 虚拟机上的预览数据不放进 README。
-    if os.path.exists(os.path.join(d, "performance-fans-dark.png")):
+    if os.path.exists(os.path.join(d, "performance-fans-dark.png")) and FALLBACK is None:
         card([load(d, "performance-fans-dark.png")], "dark", (1280, 800), "fans.png")
     panels = [load(d, "menubar-panel-light.png")]
     if os.path.exists(os.path.join(d, "menubar-panel-dark.png")):

@@ -62,7 +62,10 @@ final class SnapshotDriver {
         // 语言：默认跟随系统（CI 虚拟机的系统语言是英文）。功能检查用简体中文进行，最后再用英文走一遍界面。
         info("语言：默认", "\(model.settings.language.rawValue) → \(model.settings.language.resolved.rawValue)；系统首选 \(AppLanguage.systemLanguages().prefix(3).joined(separator: ", "))")
         check("语言：默认跟随系统", model.settings.language == .system)
+        check("语言：启动时菜单使用当前语言", settingsMenuTitle() == L("设置…"), settingsMenuTitle() ?? "没有 ⌘, 菜单项")
         model.settings.language = .zhHans
+        await sleep(0.8)
+        check("语言：切换后 Runvitra 自己的菜单项随之切换", settingsMenuTitle() == "设置…", settingsMenuTitle() ?? "没有 ⌘, 菜单项")
 
         await featureTests(model)
         writeReports(model)
@@ -935,10 +938,11 @@ final class SnapshotDriver {
         for size in [NSSize(width: 960, height: 600), NSSize(width: 1000, height: 650)] {
             model.window?.setContentSize(size)
             await sleep(1.0)
-            let actual = model.window?.contentLayoutRect.size ?? .zero
+            // 窗口整体大小（隐藏了标题栏，内容延伸到红绿灯下方；最小尺寸约束的是标题栏以下的区域，最多相差一个标题栏高度）。
+            let actual = model.window?.frame.size ?? .zero
             check("窗口：可以缩到 \(Int(size.width))×\(Int(size.height))",
-                  abs(actual.width - size.width) < 2 && abs(actual.height - size.height) < 2,
-                  "\(Int(actual.width))×\(Int(actual.height))")
+                  abs(actual.width - size.width) < 2 && actual.height >= size.height - 2 && actual.height <= size.height + 30,
+                  "窗口 \(Int(actual.width))×\(Int(actual.height))")
             let tag = "\(Int(size.width))x\(Int(size.height))"
             for page in Page.allCases {
                 model.page = page
@@ -976,6 +980,10 @@ final class SnapshotDriver {
         model.window?.setContentSize(NSSize(width: 1180, height: 760))
         model.page = .processes
         await sleep(0.8)
+    }
+
+    private func settingsMenuTitle() -> String? {
+        NSApp.mainMenu?.items.first?.submenu?.items.first { $0.keyEquivalent == "," }?.title
     }
 
     /// 设置页：⌘, 菜单项打开主窗口里的设置页。

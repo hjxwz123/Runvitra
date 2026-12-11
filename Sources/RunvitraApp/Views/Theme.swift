@@ -96,6 +96,31 @@ struct CardToolbar<Content: View>: View {
     }
 }
 
+/// 有紧凑版本的工具条：先用完整版，放不下换紧凑版，还放不下再横向滚动。
+struct AdaptiveCardToolbar<Full: View, Compact: View>: View {
+    @ViewBuilder let full: Full
+    @ViewBuilder let compact: Compact
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                row(full)
+                row(compact)
+                FadingHScroll { row(compact) }
+            }
+            .frame(height: 40)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+        }
+    }
+
+    private func row<V: View>(_ content: V) -> some View {
+        HStack(spacing: 10) { content }
+            .font(.system(size: 12))
+            .controlSize(.small)
+            .padding(.horizontal, 12)
+    }
+}
+
 /// 横向滚动的一行：内容超出时在被截断的一侧渐隐，提示还可以滚动（而不是像被裁掉）。
 struct FadingHScroll<Content: View>: View {
     @ViewBuilder let content: Content

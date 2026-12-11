@@ -74,6 +74,30 @@ public enum Localization {
         return stripContext(key)
     }
 
+    /// 已经显示出来的文字换成另一种语言（用于切换语言后更新已经建好的菜单项）。
+    /// 不是 Runvitra 自己的文字（例如系统提供的菜单项）返回 nil。
+    public static func retitle(_ title: String, to target: AppLanguage) -> String? {
+        switch target.resolved {
+        case .en:
+            if let t = Translations.en[title] { return t }
+            if Translations.en.values.contains(title) { return title }
+            return nil
+        default:
+            if let key = englishToKey[title] { return stripContext(key) }
+            if Translations.en[title] != nil { return title }
+            return nil
+        }
+    }
+
+    private static let englishToKey: [String: String] = {
+        var map: [String: String] = [:]
+        // 同一英文对应多个键时优先没有 @@ 说明的键。
+        for (key, value) in Translations.en.sorted(by: { $0.key.contains("@@") && !$1.key.contains("@@") }) {
+            map[value] = key
+        }
+        return map
+    }()
+
     static func stripContext(_ key: String) -> String {
         guard let r = key.range(of: "@@") else { return key }
         return String(key[..<r.lowerBound])

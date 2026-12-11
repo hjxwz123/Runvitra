@@ -35,6 +35,15 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L("用户"), "User")
     }
 
+    func testRetitle() {
+        XCTAssertEqual(Localization.retitle("设置…", to: .en), "Settings…")
+        XCTAssertEqual(Localization.retitle("Settings…", to: .zhHans), "设置…")
+        XCTAssertEqual(Localization.retitle("Settings…", to: .en), "Settings…")
+        XCTAssertEqual(Localization.retitle("用户", to: .en), "User")
+        XCTAssertEqual(Localization.retitle("Users", to: .zhHans), "用户")
+        XCTAssertNil(Localization.retitle("Hide Others", to: .zhHans))
+    }
+
     func testEnglishLookup() {
         Localization.language = .en
         XCTAssertEqual(L("进程"), "Processes")

@@ -54,29 +54,11 @@ struct AppHistoryView: View {
         let covered = history.database.coveredSeconds(range: range, now: Date())
 
         VStack(spacing: 0) {
-            CardToolbar {
-                // 窗口窄时：时间范围改为菜单，记录状态只留圆点和文字。
-                ViewThatFits(in: .horizontal) {
-                    toolbarLeading(compact: false, covered: covered)
-                    toolbarLeading(compact: true, covered: covered)
-                }
-                Button {
-                    history.pausedByUser.toggle()
-                    history.updateState(settings: settings, samplingPaused: settings.updateSpeed == .paused, windowVisible: model.windowVisible)
-                } label: {
-                    Image(systemName: history.pausedByUser ? "play.fill" : "pause.fill")
-                }
-                .buttonStyle(IconButtonStyle())
-                .help(history.pausedByUser ? L("继续记录") : L("暂停记录"))
-                .accessibilityLabel(history.pausedByUser ? L("继续记录") : L("暂停记录"))
-                Button {
-                    confirmClear = true
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(IconButtonStyle())
-                .help(L("清空历史…"))
-                .accessibilityLabel(L("清空历史"))
+            // 窗口窄时：时间范围改为菜单，记录状态只留圆点和文字。
+            AdaptiveCardToolbar {
+                toolbarItems(compact: false, covered: covered)
+            } compact: {
+                toolbarItems(compact: true, covered: covered)
             }
             if let error = history.lastError {
                 Text(L("保存失败：\(error)")).font(.system(size: 11.5)).foregroundStyle(.red)
@@ -147,22 +129,37 @@ struct AppHistoryView: View {
 
     /// 记录状态：圆点 + 「记录中 / 已暂停」+ 这个范围内实际采集的时长。悬停显示完整说明。
     @ViewBuilder
-    private func toolbarLeading(compact: Bool, covered: TimeInterval) -> some View {
-        HStack(spacing: 10) {
-            if compact {
-                Picker(L("时间范围"), selection: $range) {
-                    ForEach(HistoryRange.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
-            } else {
-                SegmentedPills(options: HistoryRange.allCases, selection: $range, title: { $0.title })
+    private func toolbarItems(compact: Bool, covered: TimeInterval) -> some View {
+        if compact {
+            Picker(L("时间范围"), selection: $range) {
+                ForEach(HistoryRange.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            SegmentedPills(options: [true, false], selection: $appsOnly, title: { $0 ? L("应用") : L("全部进程") })
-            Spacer(minLength: 8)
-            statusBadge(covered: covered, compact: compact)
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+        } else {
+            SegmentedPills(options: HistoryRange.allCases, selection: $range, title: { $0.title })
         }
+        SegmentedPills(options: [true, false], selection: $appsOnly, title: { $0 ? L("应用") : L("全部进程") })
+        Spacer(minLength: 8)
+        statusBadge(covered: covered, compact: compact)
+        Button {
+            history.pausedByUser.toggle()
+            history.updateState(settings: settings, samplingPaused: settings.updateSpeed == .paused, windowVisible: model.windowVisible)
+        } label: {
+            Image(systemName: history.pausedByUser ? "play.fill" : "pause.fill")
+        }
+        .buttonStyle(IconButtonStyle())
+        .help(history.pausedByUser ? L("继续记录") : L("暂停记录"))
+        .accessibilityLabel(history.pausedByUser ? L("继续记录") : L("暂停记录"))
+        Button {
+            confirmClear = true
+        } label: {
+            Image(systemName: "trash")
+        }
+        .buttonStyle(IconButtonStyle())
+        .help(L("清空历史…"))
+        .accessibilityLabel(L("清空历史"))
     }
 
     private func statusBadge(covered: TimeInterval, compact: Bool = false) -> some View {

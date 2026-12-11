@@ -19,8 +19,8 @@
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" alt="Runvitra showing the Processes page and the Performance page">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/hero-dark.png">
+  <img src="docs/images/en/hero-light.png" alt="Runvitra showing the Processes page and the Performance page">
 </picture>
 
 ## Why Runvitra
@@ -74,20 +74,20 @@ How each feature is implemented on macOS, its limits and its verification status
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/performance.png" alt="Performance page"><br><sub><b>Performance</b>: device tiles with live sparklines, then charts and details</sub></td>
-    <td width="50%"><img src="docs/images/memory.png" alt="Memory lens on the Processes page"><br><sub><b>Memory lens</b>: compressed memory and Mach ports per process, memory pressure below</sub></td>
+    <td width="50%"><img src="docs/images/en/performance.png" alt="Performance page"><br><sub><b>Performance</b>: device tiles with live sparklines, then charts and details</sub></td>
+    <td width="50%"><img src="docs/images/en/memory.png" alt="Memory lens on the Processes page"><br><sub><b>Memory lens</b>: compressed memory and Mach ports per process, memory pressure below</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/recent-apps.png" alt="Applications in last 12 hours"><br><sub><b>Last 12 hours</b>: running apps, plus apps that quit while Runvitra was recording</sub></td>
-    <td width="50%"><img src="docs/images/inspector.png" alt="Process inspector"><br><sub><b>Inspector</b>: on the right of the Processes page, with Overview, Memory, Statistics, and Files & Ports</sub></td>
+    <td width="50%"><img src="docs/images/en/recent-apps.png" alt="Applications in last 12 hours"><br><sub><b>Last 12 hours</b>: running apps, plus apps that quit while Runvitra was recording</sub></td>
+    <td width="50%"><img src="docs/images/en/inspector.png" alt="Process inspector"><br><sub><b>Inspector</b>: on the right of the Processes page, with Overview, Memory, Statistics, and Files & Ports</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/ports.png" alt="Searching by port"><br><sub><b>Ports</b>: type <code>:3000</code> to find the process listening on it</sub></td>
-    <td width="50%"><img src="docs/images/menubar.png" alt="Menu bar panel"><br><sub><b>Menu bar</b>: a live overview and the top processes</sub></td>
+    <td width="50%"><img src="docs/images/en/ports.png" alt="Searching by port"><br><sub><b>Ports</b>: type <code>:3000</code> to find the process listening on it</sub></td>
+    <td width="50%"><img src="docs/images/en/menubar.png" alt="Menu bar panel"><br><sub><b>Menu bar</b>: a live overview and the top processes</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/settings.png" alt="Appearance settings"><br><sub><b>Settings</b>: follow the system or fix light / dark, and pick an accent colour</sub></td>
-    <td width="50%"><img src="docs/images/repository.png" alt="Repository page"><br><sub><b>Repository</b>: links to the source, releases and issues, plus licence and version</sub></td>
+    <td width="50%"><img src="docs/images/en/settings.png" alt="Appearance settings"><br><sub><b>Settings</b>: follow the system or fix light / dark, and pick an accent colour</sub></td>
+    <td width="50%"><img src="docs/images/en/repository.png" alt="Repository page"><br><sub><b>Repository</b>: links to the source, releases and issues, plus licence and version</sub></td>
   </tr>
 </table>
 
