@@ -1,10 +1,11 @@
+import AppKit
 import Combine
 import Foundation
 import SwiftUI
 import RunvitraCore
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case processes, performance, appHistory, startup, services, users
+    case processes, performance, appHistory, startup, services, users, settings, repository, about
 
     var id: String { rawValue }
 
@@ -16,6 +17,9 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .startup: return "启动项"
         case .services: return "服务"
         case .users: return "用户"
+        case .settings: return "设置"
+        case .repository: return "仓库"
+        case .about: return "关于"
         }
     }
 
@@ -27,6 +31,9 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .startup: return "power"
         case .services: return "gearshape.2"
         case .users: return "person.2"
+        case .settings: return "slider.horizontal.3"
+        case .repository: return "shippingbox"
+        case .about: return "info.circle"
         }
     }
 
@@ -38,23 +45,28 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .startup: return Theme.startup
         case .services: return Theme.services
         case .users: return Theme.users
+        case .settings: return Theme.accent
+        case .repository: return Theme.diskRead
+        case .about: return Theme.memory
         }
     }
 
     /// 侧栏分组。
     enum SidebarGroup: String, CaseIterable, Identifiable {
-        case monitor, system
+        case monitor, system, app
         var id: String { rawValue }
         var title: String {
             switch self {
             case .monitor: return "监视"
             case .system: return "系统"
+            case .app: return "Runvitra"
             }
         }
         var pages: [Page] {
             switch self {
             case .monitor: return [.processes, .performance, .appHistory]
             case .system: return [.startup, .services, .users]
+            case .app: return [.settings, .repository, .about]
             }
         }
     }
@@ -67,6 +79,9 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .startup: return "4"
         case .services: return "5"
         case .users: return "6"
+        case .settings: return ","
+        case .repository: return "7"
+        case .about: return "8"
         }
     }
 
@@ -78,6 +93,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .startup: return "搜索启动项"
         case .services: return "搜索服务"
         case .users: return "搜索用户"
+        case .settings, .repository, .about: return nil
         }
     }
 }
@@ -109,6 +125,76 @@ enum UpdateSpeed: String, CaseIterable, Identifiable {
         case .paused: return nil
         }
     }
+}
+
+/// 外观：跟随系统，或固定为浅色 / 深色。
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+
+    /// nil 表示跟随系统。
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+/// 强调色。
+enum AccentChoice: String, CaseIterable, Identifiable {
+    case indigo, system, blue, purple, pink, orange, green, teal, graphite
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .indigo: return "靛蓝"
+        case .system: return "跟随系统"
+        case .blue: return "蓝色"
+        case .purple: return "紫色"
+        case .pink: return "粉色"
+        case .orange: return "橙色"
+        case .green: return "绿色"
+        case .teal: return "青色"
+        case .graphite: return "石墨"
+        }
+    }
+
+    /// 当前选择（Theme.accent 绘制时读取）。
+    static var current: AccentChoice {
+        AccentChoice(rawValue: UserDefaults.standard.string(forKey: SettingsKeys.accent) ?? "") ?? .indigo
+    }
+
+    func nsColor(dark: Bool) -> NSColor {
+        func rgb(_ l: (Double, Double, Double), _ d: (Double, Double, Double)) -> NSColor {
+            let c = dark ? d : l
+            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
+        }
+        switch self {
+        case .indigo: return rgb((0.33, 0.34, 0.93), (0.50, 0.52, 1.00))
+        case .system: return .controlAccentColor
+        case .blue: return rgb((0.00, 0.48, 1.00), (0.04, 0.52, 1.00))
+        case .purple: return rgb((0.58, 0.32, 0.86), (0.70, 0.45, 0.98))
+        case .pink: return rgb((0.91, 0.26, 0.53), (1.00, 0.38, 0.62))
+        case .orange: return rgb((0.95, 0.47, 0.10), (1.00, 0.58, 0.20))
+        case .green: return rgb((0.16, 0.66, 0.36), (0.25, 0.78, 0.45))
+        case .teal: return rgb((0.05, 0.60, 0.65), (0.20, 0.74, 0.78))
+        case .graphite: return rgb((0.42, 0.44, 0.48), (0.62, 0.64, 0.68))
+        }
+    }
+
+    var color: Color { Color(nsColor: NSColor(name: nil) { a in nsColor(dark: a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua) }) }
 }
 
 /// 菜单栏（托盘）图标显示的内容。
@@ -165,6 +251,10 @@ enum SettingsKeys {
     static let showSummary = "showLensSummary"
     static let alerts = "alertSettings"
     static let launchHiddenAtLogin = "launchHiddenAtLogin"
+    static let appearance = "appearance"
+    static let accent = "accentColor"
+    static let autoCheckUpdates = "autoCheckUpdates"
+    static let lastUpdateCheck = "lastUpdateCheck"
 }
 
 /// 用户设置。所有数据只保存在本机的 UserDefaults 中。
@@ -210,6 +300,17 @@ final class AppSettings: ObservableObject {
     @Published var launchHiddenAtLogin: Bool {
         didSet { defaults.set(launchHiddenAtLogin, forKey: SettingsKeys.launchHiddenAtLogin) }
     }
+    /// 外观：默认跟随系统。
+    @Published var appearance: AppAppearance {
+        didSet { defaults.set(appearance.rawValue, forKey: SettingsKeys.appearance) }
+    }
+    @Published var accent: AccentChoice {
+        didSet { defaults.set(accent.rawValue, forKey: SettingsKeys.accent) }
+    }
+    /// 启动时自动检查更新（每天最多一次）。默认关闭：检查更新需要访问 GitHub。
+    @Published var autoCheckUpdates: Bool {
+        didSet { defaults.set(autoCheckUpdates, forKey: SettingsKeys.autoCheckUpdates) }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -229,6 +330,9 @@ final class AppSettings: ObservableObject {
         menuBarLabel = MenuBarLabelStyle(rawValue: defaults.string(forKey: SettingsKeys.menuBarLabel) ?? "") ?? .cpu
         dockIconMode = DockIconMode(rawValue: defaults.string(forKey: SettingsKeys.dockIconMode) ?? "") ?? .appIcon
         launchHiddenAtLogin = defaults.bool(forKey: SettingsKeys.launchHiddenAtLogin)
+        appearance = AppAppearance(rawValue: defaults.string(forKey: SettingsKeys.appearance) ?? "") ?? .system
+        accent = AccentChoice(rawValue: defaults.string(forKey: SettingsKeys.accent) ?? "") ?? .indigo
+        autoCheckUpdates = defaults.bool(forKey: SettingsKeys.autoCheckUpdates)
     }
 
     /// 菜单栏图标默认显示；关闭主窗口后默认继续在后台（菜单栏）运行，从菜单栏图标退出。

@@ -46,12 +46,6 @@ struct RunvitraApp: App {
         }
         .defaultSize(width: 340, height: 220)
 
-        Settings {
-            SettingsView()
-                .environmentObject(model)
-                .environmentObject(model.settings)
-        }
-
         MenuBarExtra(isInserted: $showMenuBarExtra) {
             MenuBarOverview()
                 .environmentObject(model)
@@ -69,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         launchedAsLoginItem = Self.currentEventIsLoginLaunch()
+        AppModel.shared.applyAppearance()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -104,12 +99,24 @@ struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("关于 Runvitra") { model.page = .about; model.showMainWindow() }
+            Button("检查更新…") {
+                model.page = .about
+                model.showMainWindow()
+                Task { await model.updates.check() }
+            }
+        }
+        CommandGroup(replacing: .appSettings) {
+            Button("设置…") { model.openSettingsPage() }
+                .keyboardShortcut(",")
+        }
         CommandGroup(replacing: .newItem) {
             Button("运行新任务…") { model.showRunTask = true }
                 .keyboardShortcut("n")
         }
         CommandGroup(after: .sidebar) {
-            ForEach(Page.allCases) { page in
+            ForEach(Page.allCases.filter { $0 != .settings }) { page in
                 Button(page.title) { model.page = page }
                     .keyboardShortcut(page.shortcut, modifiers: .command)
             }

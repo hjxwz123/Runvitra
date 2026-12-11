@@ -21,8 +21,10 @@ enum Theme {
     static let startup = Color(red: 0.96, green: 0.58, blue: 0.16)
     static let services = Color(red: 0.62, green: 0.48, blue: 0.36)
     static let users = Color(red: 0.50, green: 0.55, blue: 0.62)
-    /// 品牌色（选中、主要按钮）。
-    static let accent = dynamic(light: (0.33, 0.34, 0.93), dark: (0.50, 0.52, 1.00))
+    /// 强调色（选中、主要按钮），在设置 › 外观里选择；每次绘制时读取当前选择。
+    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
+        AccentChoice.current.nsColor(dark: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+    })
 
     // MARK: 表面
     static let canvas = dynamic(light: (0.957, 0.961, 0.973), dark: (0.067, 0.071, 0.082))

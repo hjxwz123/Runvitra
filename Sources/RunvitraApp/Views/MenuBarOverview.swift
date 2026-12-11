@@ -8,14 +8,12 @@ struct MenuBarLabel: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var performance: PerformanceStore
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         label
             .onAppear {
                 // 菜单栏图标一直存在：主窗口关闭后，也能从这里重新打开主窗口和设置。
                 model.backgroundOpenWindow = { id in openWindow(id: id) }
-                model.backgroundOpenSettings = { openSettings() }
             }
     }
 
@@ -214,8 +212,7 @@ private struct MenuBarContent: View {
                     .keyboardShortcut(.defaultAction)
                 Spacer()
                 Button {
-                    model.openSettingsHandler?()
-                    NSApp.activate(ignoringOtherApps: true)
+                    model.openSettingsPage()
                 } label: {
                     Image(systemName: "gearshape")
                 }

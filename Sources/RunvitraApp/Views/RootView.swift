@@ -7,12 +7,13 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         HStack(spacing: 0) {
+            // 换强调色时重建侧栏和页面，让自绘控件重新取色（窗口本身不重建）。
             Sidebar(performance: model.performance, diagnostics: model.diagnostics, thermal: model.thermal)
                 .frame(width: 212)
+                .id(settings.accent)
             Rectangle().fill(Theme.hairline).frame(width: 1)
             VStack(spacing: 0) {
                 PageHeader()
@@ -20,6 +21,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Theme.canvas)
+            .id(settings.accent)
         }
         .ignoresSafeArea(.container, edges: .top)
         .background(Theme.canvas)
@@ -54,7 +56,6 @@ struct RootView: View {
         .onAppear {
             model.windowDidAppear()
             model.openWindowHandler = { id in openWindow(id: id) }
-            model.openSettingsHandler = { openSettings() }
         }
         .onDisappear { model.windowDidDisappear() }
         .frame(minWidth: 960, minHeight: 600)
@@ -117,27 +118,49 @@ private struct Sidebar: View {
                     .buttonStyle(.plain)
                 }
                 PulseCard(performance: performance)
-                HStack(spacing: 7) {
-                    BrandMark(size: 16)
-                    Text("Runvitra")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        model.openSettingsHandler?()
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .buttonStyle(IconButtonStyle())
-                    .help("设置（⌘,）")
-                    .accessibilityLabel("设置")
-                }
-                .padding(.leading, 4)
+                VersionTag(updates: model.updates) { model.page = .about }
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
         }
         .background(Theme.sidebar)
+    }
+}
+
+/// 侧栏底部：品牌 + 版本号；有新版本时显示一个小圆点。点按打开「关于」。
+private struct VersionTag: View {
+    @ObservedObject var updates: UpdateChecker
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                BrandMark(size: 16)
+                Text("Runvitra")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if case .available? = updates.verdict {
+                    Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                        .accessibilityLabel("有新版本")
+                }
+                Text(UpdateChecker.currentVersion)
+                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Theme.groupFill, in: Capsule())
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+        }
+        .buttonStyle(.plain)
+        .help("关于 Runvitra")
+        .accessibilityLabel("关于 Runvitra，版本 \(UpdateChecker.currentVersion)")
     }
 }
 
@@ -411,6 +434,12 @@ private struct PageContainer: View {
             UsersView(store: model.store).pageCard()
         case .services:
             ServicesView(store: model.services).pageCard()
+        case .settings:
+            SettingsPage().pageCard()
+        case .repository:
+            RepositoryPage()
+        case .about:
+            AboutPage()
         }
     }
 }

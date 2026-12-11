@@ -116,17 +116,11 @@ final class AppModel: ObservableObject {
     /// 递增时进程页把当前透镜的列恢复为默认。
     @Published private(set) var columnsResetToken = 0
     @Published var inspectorTab: ProcessInspector.Tab = .overview
+    @Published var settingsCategory: SettingsCategory = .general
     /// 由主窗口提供的 openWindow 动作（菜单命令之外打开浮动窗口用，也供 CI 自检使用）。
     var openWindowHandler: ((String) -> Void)?
-    /// 由主窗口提供的 openSettings 动作（macOS 14 起不能再用 showSettingsWindow: 选择器）。
-    var openSettingsHandler: (() -> Void)? {
-        get { mainOpenSettings ?? backgroundOpenSettings }
-        set { mainOpenSettings = newValue }
-    }
-    private var mainOpenSettings: (() -> Void)?
-    /// 菜单栏图标提供的同类动作：主窗口关闭后用它重新打开窗口。
+    /// 菜单栏图标提供的 openWindow 动作：主窗口关闭后用它重新打开窗口。
     var backgroundOpenWindow: ((String) -> Void)?
-    var backgroundOpenSettings: (() -> Void)?
     @Published var signalRequest: SignalRequest?
     @Published var showRunTask = false
     @Published var terminationRequest: TerminationRequest?
@@ -144,6 +138,7 @@ final class AppModel: ObservableObject {
     let services = ServicesStore()
     let diagnostics = DiagnosticsController()
     let thermal = ThermalStore()
+    let updates = UpdateChecker()
     /// 作为登录项启动且设置了「登录时只在菜单栏运行」：不显示主窗口，关闭窗口也不退出。
     private(set) var launchedHiddenAtLogin = false
 
@@ -177,6 +172,10 @@ final class AppModel: ObservableObject {
         settings.$alwaysOnTop
             .sink { [weak self] onTop in self?.mainWindow?.level = onTop ? .floating : .normal }
             .store(in: &cancellables)
+        settings.$appearance
+            .removeDuplicates()
+            .sink { appearance in NSApp?.appearance = appearance.nsAppearance }
+            .store(in: &cancellables)
         settings.$alerts
             .map(\.enabled)
             .removeDuplicates()
@@ -185,7 +184,20 @@ final class AppModel: ObservableObject {
 
         refreshSessions()
         thermal.start()
+        if snapshot == nil { updates.checkAutomaticallyIfDue(settings: settings) }
         snapshot?.start(model: self)
+    }
+
+    /// 按设置应用外观（跟随系统 / 浅色 / 深色）。
+    func applyAppearance() {
+        NSApp.appearance = settings.appearance.nsAppearance
+    }
+
+    /// 打开主窗口里的设置页（⌘,、菜单栏面板的齿轮）。
+    func openSettingsPage(_ category: SettingsCategory? = nil) {
+        if let category { settingsCategory = category }
+        page = .settings
+        showMainWindow()
     }
 
     // MARK: 采样
@@ -488,6 +500,8 @@ final class AppModel: ObservableObject {
         case .processes: return "\(processFilter.title) · \(processLayout.title)"
         case .performance: return performance.cpuInfo.brand
         case .appHistory: return "仅含 Runvitra 运行期间采集的数据"
+        case .repository: return "源代码、发布版本与问题反馈"
+        case .about: return "版本 \(UpdateChecker.currentVersion)"
         default: return nil
         }
     }

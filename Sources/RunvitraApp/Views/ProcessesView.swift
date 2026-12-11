@@ -330,7 +330,7 @@ struct ProcessesView: View {
         return Table(rows, selection: $model.processSelection, sortOrder: $sortOrder, columnCustomization: $columns) {
             Group {
                 TableColumn("名称", sortUsing: ProcSort(.name)) { row in nameCell(row) }
-                    .width(min: 160, ideal: 210)
+                    .width(min: 150, ideal: 190)
                     .customizationID("name")
                     .disabledCustomizationBehavior(.visibility)
                 TableColumn("趋势", sortUsing: ProcSort(.cpu, order: .reverse, column: "trend")) { row in TrendCell(values: row.trend) }

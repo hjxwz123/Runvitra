@@ -73,6 +73,15 @@ final class SnapshotDriver {
                 shot(model.window, "\(page.rawValue)-\(suffix)")
             }
 
+            // 设置页的每个分类。
+            model.page = .settings
+            for category in SettingsCategory.allCases {
+                model.settingsCategory = category
+                await sleep(1.0)
+                shot(model.window, "settings-\(category.rawValue)-\(suffix)")
+            }
+            model.settingsCategory = .general
+
             // 进程页：每个透镜、三种排列、最近应用、检查器的每个标签。
             model.page = .processes
             for lens in ProcessLens.allCases where lens != .overview {
@@ -165,7 +174,7 @@ final class SnapshotDriver {
         await menuBarLabels(model)
         await settingsWindow(model)
         await dockTiles(model)
-        NSApp.appearance = nil
+        model.applyAppearance()
         await backgroundModeTest(model)
     }
 
@@ -454,6 +463,9 @@ final class SnapshotDriver {
 
         // 11f. 页眉按钮能点（隐藏的标题栏不吞掉点按）
         await headerClickTest(model)
+
+        // 11g. 外观与检查更新
+        await appearanceAndUpdateTests(model)
 
         // 12. 菜单栏图标
         let statusWindows = NSApp.windows.filter { String(describing: type(of: $0)).contains("StatusBar") }
@@ -842,17 +854,51 @@ final class SnapshotDriver {
         model.settings.menuBarLabel = original
     }
 
+    /// 设置页：⌘, 菜单项打开主窗口里的设置页。
     private func settingsWindow(_ model: AppModel) async {
-        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
-        NSApp.activate()
-        model.openSettingsHandler?()
-        await sleep(1.5)
-        let window = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible }
-        check("设置窗口：可以打开", window != nil)
-        if let window {
-            shot(window, "settings")
-            window.close()
+        model.page = .processes
+        await sleep(0.5)
+        if let appMenu = NSApp.mainMenu?.items.first?.submenu,
+           let index = appMenu.items.firstIndex(where: { $0.title == "设置…" }) {
+            check("设置：「设置…」菜单项（⌘,）", appMenu.items[index].keyEquivalent == ",")
+            appMenu.performActionForItem(at: index)
+            await sleep(1.0)
+            check("设置：菜单项打开主窗口里的设置页", model.page == .settings)
+        } else {
+            check("设置：「设置…」菜单项（⌘,）", false, "没有找到菜单项")
         }
+        model.page = .processes
+    }
+
+    /// 外观跟随系统 / 浅色 / 深色，强调色可选；检查更新能完成。
+    private func appearanceAndUpdateTests(_ model: AppModel) async {
+        check("外观：默认跟随系统", model.settings.appearance == .system && NSApp.appearance == nil)
+        model.settings.appearance = .dark
+        await sleep(0.6)
+        check("外观：选择深色", NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+        model.settings.appearance = .light
+        await sleep(0.6)
+        check("外观：选择浅色", NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua)
+        model.settings.appearance = .system
+        await sleep(0.6)
+        check("外观：恢复跟随系统", NSApp.appearance == nil)
+        let original = model.settings.accent
+        model.settings.accent = .green
+        await sleep(0.4)
+        check("外观：强调色", AccentChoice.current == .green)
+        model.settings.accent = original
+
+        let started = Date()
+        await model.updates.check()
+        let detail: String
+        switch model.updates.verdict {
+        case .upToDate(let latest)?: detail = "已是最新（GitHub 最新 \(latest)）"
+        case .available(let r)?: detail = "有新版本 \(r.tagName)"
+        case .noReleases?: detail = "仓库还没有发布版本"
+        case .failed(let m)?: detail = "失败：\(m)"
+        case nil: detail = "没有结果"
+        }
+        check("检查更新：请求完成", model.updates.verdict != nil, "\(detail)，用时 \(Format.fixed(Date().timeIntervalSince(started), 1)) 秒")
     }
 
     private func dockTiles(_ model: AppModel) async {
