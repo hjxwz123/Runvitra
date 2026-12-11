@@ -468,13 +468,13 @@ private struct ThermalDetail: View {
                         )
                         .frame(height: 190)
                     }
+                    FanHelperCard(thermal: thermal)
                     ForEach(snap.fans) { fan in
                         FanControlCard(fan: fan, color: color(fan.index), busy: thermal.busy,
                                        passwordless: thermal.helperState == .ready) { command in
                             thermal.apply(command, model: model)
                         }
                     }
-                    FanHelperCard(thermal: thermal)
                     if snap.anyManual {
                         Button(L("全部恢复自动")) { thermal.apply(.automatic(fan: nil), model: model) }
                             .buttonStyle(SoftButtonStyle())
