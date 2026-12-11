@@ -145,7 +145,7 @@ private struct GPUHistoryList: View {
             if gpus.isEmpty {
                 Text("没有检测到 GPU。").foregroundStyle(.secondary)
             }
-            ForEach(gpus) { gpu in
+            ForEach(gpus, id: \.id) { gpu in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(gpu.name).font(.callout.weight(.medium))

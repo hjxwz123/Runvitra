@@ -108,7 +108,7 @@ struct AppHistoryView: View {
                 TableColumn("网络", value: \HistoryTableRow.network) { row in
                     Text(row.hasNetwork ? Format.bytes(UInt64(row.network)) : "—")
                         .monospacedDigit()
-                        .foregroundStyle(row.hasNetwork ? .primary : .tertiary)
+                        .foregroundStyle(row.hasNetwork ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .help(row.hasNetwork ? "接收与发送合计" : "这段时间没有可用的网络数据")
                 }
@@ -116,7 +116,7 @@ struct AppHistoryView: View {
                 TableColumn("CPU 能耗", value: \HistoryTableRow.energy) { row in
                     Text(row.hasEnergy ? Format.energy(joules: row.energy) : "—")
                         .monospacedDigit()
-                        .foregroundStyle(row.hasEnergy ? .primary : .tertiary)
+                        .foregroundStyle(row.hasEnergy ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .help(row.hasEnergy ? "内核统计的 CPU 能耗" : "没有能耗数据（仅 Apple 芯片提供，且只能读取自己的进程）")
                 }
