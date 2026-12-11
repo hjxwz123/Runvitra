@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import RunvitraCore
 
 /// 代码签名信息，用作「发布者」。
 public struct CodeSignatureInfo: Sendable, Equatable {

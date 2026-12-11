@@ -19,10 +19,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - name: Translations cover every UI string
-        run: python3 scripts/l10n.py check
       - name: swift test (RunvitraCore)
         run: swift test
+
+  translations:
+    name: Translations (every UI string has English)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/l10n.py check
 
   macos:
     name: Build & test (macOS)
