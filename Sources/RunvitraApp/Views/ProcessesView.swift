@@ -241,8 +241,11 @@ struct ProcessesView: View {
         }
         .padding(.horizontal, Theme.pagePadding)
         .padding(.bottom, Theme.pagePadding)
-        .background(GeometryReader { geo in Color.clear.preference(key: PageSizeKey.self, value: geo.size) })
-        .onPreferenceChange(PageSizeKey.self) { pageSize = $0 }
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { pageSize = geo.size }
+                .onChange(of: geo.size) { _, size in pageSize = size }
+        })
         .confirmationDialog(stopTitle, isPresented: $model.showStopDialog, titleVisibility: .visible) {
             Button(L("退出")) { model.requestTermination(kind: .quit, confirmed: true) }
             Button(L("强制退出"), role: .destructive) { model.requestTermination(kind: .forceKill, confirmed: true) }
@@ -700,12 +703,6 @@ struct LensBar: View {
                     g.flatMap { performance.gpuUtilization[$0.id]?.values } ?? [], 100)
         }
     }
-}
-
-/// 页面可用大小（自适应布局用）。
-struct PageSizeKey: PreferenceKey {
-    static let defaultValue: CGSize = .zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }
 
 /// 实时磁贴：标题、当前值、迷你曲线。透镜条和性能页的设备列表共用。
