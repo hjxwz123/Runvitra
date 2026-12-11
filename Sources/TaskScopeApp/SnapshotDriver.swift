@@ -1,11 +1,23 @@
 import AppKit
 import Foundation
+import SwiftUI
+import TaskScopeCore
+import TaskScopeMac
 
-/// 仅用于 CI：`TaskScope --ui-snapshot <目录>` 依次打开每个页面，用浅色和深色外观各截一张
-/// 窗口图（只截 TaskScope 自己的窗口，不需要屏幕录制权限），然后退出。
+/// 仅用于 CI：`TaskScope --ui-snapshot <目录>`。
+///
+/// 1. 实际操作各项功能（搜索、排序、筛选、导出、发送信号、调整优先级、正常退出与强制结束、
+///    运行任务、启动项 / 服务 / 用户 / 历史记录、菜单栏图标），结果写进 selftest.txt（PASS / FAIL / INFO）；
+/// 2. 依次打开每个页面（含活动监视器的每个标签和检查器的每个标签），用浅色和深色外观各截一张
+///    窗口图（只截 TaskScope 自己的窗口，不需要屏幕录制权限）；
+/// 3. 打开浮动窗口，渲染菜单栏面板、Dock 图标和设置窗口；
+/// 然后退出。进程操作只针对自检自己启动的 /bin/sleep。
 @MainActor
 final class SnapshotDriver {
     let directory: URL
+    private var shots: [String] = []
+    private var results: [String] = []
+    private var failures = 0
 
     init(directory: URL) {
         self.directory = directory
@@ -22,41 +34,442 @@ final class SnapshotDriver {
             try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard let model else { return }
-            var log: [String] = []
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                NSApp.appearance = NSAppearance(named: appearance)
-                for page in Page.allCases {
-                    model.page = page
-                    try? await Task.sleep(nanoseconds: 2_500_000_000)
-                    let name = "\(page.rawValue)-\(appearance == .aqua ? "light" : "dark").png"
-                    let ok = self.capture(window: model.window, to: self.directory.appendingPathComponent(name))
-                    log.append("\(name): \(ok ? "ok" : "failed")")
-                }
-            }
-            // 运行新任务面板。
-            model.page = .processes
-            model.showRunTask = true
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            let sheetOK = self.capture(window: model.window?.attachedSheet ?? model.window, to: self.directory.appendingPathComponent("run-task-dark.png"))
-            log.append("run-task-dark.png: \(sheetOK ? "ok" : "failed")")
-            model.showRunTask = false
-
-            let summary = log.joined(separator: "\n") + "\nprocesses=\(model.store.processCount) denied=\(model.store.deniedCount)\n"
-            try? summary.write(to: self.directory.appendingPathComponent("summary.txt"), atomically: true, encoding: .utf8)
+            await self.run(model)
+            self.writeReports(model)
             model.willTerminate()
             // 截图模式结束后直接退出（打开过面板时 NSApp.terminate 可能被推迟）。
             exit(0)
         }
     }
 
-    private func capture(window: NSWindow?, to url: URL) -> Bool {
-        guard let window, let view = window.contentView?.superview ?? window.contentView else { return false }
+    // MARK: 流程
+
+    private func run(_ model: AppModel) async {
+        model.window?.setContentSize(NSSize(width: 1180, height: 760))
+        model.window?.center()
+
+        await featureTests(model)
+        writeReports(model)
+
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            NSApp.appearance = NSAppearance(named: appearance)
+            let suffix = appearance == .aqua ? "light" : "dark"
+            model.searchText = ""
+            for page in Page.allCases {
+                model.page = page
+                await sleep(2.5)
+                shot(model.window, "\(page.rawValue)-\(suffix)")
+            }
+            // 活动监视器的每个标签。
+            model.page = .activity
+            for tab in ActivityTab.allCases {
+                model.activityTab = tab
+                await sleep(1.6)
+                shot(model.window, "activity-\(tab.rawValue)-\(suffix)")
+            }
+            model.activityTab = .cpu
+            model.activityFilter = .hierarchical
+            await sleep(1.6)
+            shot(model.window, "activity-hierarchy-\(suffix)")
+            model.activityFilter = .all
+
+            // 检查器的每个标签（选中 TaskScope 自己）。
+            if let own = ownRecord(model) {
+                model.activitySelection = [own.identity]
+                model.showActivityInspector = true
+                for tab in ProcessInspector.Tab.allCases {
+                    model.inspectorTab = tab
+                    await sleep(1.8)
+                    shot(model.window, "inspector-\(tab.rawValue)-\(suffix)")
+                }
+                model.showActivityInspector = false
+                model.inspectorTab = .overview
+            }
+        }
+
+        // 运行新任务面板。
+        model.page = .processes
+        model.showRunTask = true
+        await sleep(1.5)
+        shot(model.window?.attachedSheet ?? model.window, "run-task-dark")
+        model.showRunTask = false
+        await sleep(0.8)
+
+        await floatingWindows(model)
+        renderMenuBar(model)
+        renderSettings(model)
+        await dockTiles(model)
+        NSApp.appearance = nil
+    }
+
+    // MARK: 功能自检
+
+    private func featureTests(_ model: AppModel) async {
+        // 1. 采样
+        await waitUntil(8) { model.store.processCount > 20 && model.performance.system.cpu.value != nil }
+        check("采样：进程数 > 20", model.store.processCount > 20, "\(model.store.processCount) 个进程，\(model.store.deniedCount) 个无权限")
+        let own = ownRecord(model)
+        check("采样：能找到 TaskScope 自身", own != nil)
+        if let own {
+            check("采样：自身 CPU 是实测值", own.cpuCorePercent.value != nil, own.cpuCorePercent.status.shortLabel)
+            check("采样：自身内存是实测值", own.memoryFootprint.value != nil)
+            check("采样：自身线程数", (own.threadCount.value ?? 0) > 1, "\(own.threadCount.value ?? -1)")
+            check("活动监视器：自身空闲唤醒有值", own.activity.idleWakeupsRate.value != nil, own.activity.idleWakeupsRate.status.shortLabel)
+            check("活动监视器：自身虚拟内存有值", own.activity.virtualSize.value != nil)
+            check("活动监视器：自身峰值内存有值", own.activity.peakFootprint.value != nil)
+            check("活动监视器：自身上下文切换有值", own.activity.contextSwitches.value != nil)
+            info("活动监视器：自身 CPU 功耗", Format.measured(own.activity.cpuPowerMilliwatts) { Format.power(milliwatts: $0) } + "（\(own.activity.cpuPowerMilliwatts.status.shortLabel)）")
+            info("活动监视器：自身沙盒", Format.measured(own.activity.sandboxed) { $0 ? "是" : "否" })
+            info("活动监视器：自身有窗口", Format.measured(own.activity.hasWindows) { $0 ? "是" : "否" })
+        }
+        let denied = model.store.result?.processes.first { $0.uid == 0 && $0.cpuCorePercent.status == .denied }
+        check("「无权限」与 0 区分：root 进程显示无权限而非 0", denied != nil || model.store.deniedCount == 0, denied.map { "\($0.name) → \($0.cpuCorePercent.status.shortLabel)" } ?? "没有无权限进程")
+
+        // 2. 系统指标
+        let s = model.performance.system
+        check("性能：CPU 利用率", s.cpu.value != nil)
+        check("性能：内存统计", s.memory.value != nil, s.memory.value.map { Format.bytes($0.totalBytes) } ?? "")
+        check("性能：磁盘设备", !s.disks.isEmpty, "\(s.disks.count) 个")
+        check("性能：网络接口", !s.interfaces.isEmpty, "\(s.interfaces.count) 个")
+        info("性能：GPU", s.gpus.map { "\($0.name)：\($0.utilization.status.shortLabel)" }.joined(separator: "；"))
+        info("能耗：电池", s.battery.value.map { "\(Format.percent($0.chargePercent, digits: 0))，\($0.stateTitle)" } ?? s.battery.status.shortLabel)
+        check("活动监视器：线程合计", model.performance.threadTotal.total.value != nil)
+
+        // 3. 逐进程网络与 GPU（等待 nettop 首次结果）
+        await waitUntil(10) {
+            (model.store.result?.processes ?? []).contains { $0.activity.networkReceivedTotal.value != nil }
+        }
+        let records = model.store.result?.processes ?? []
+        let netCount = records.filter { $0.activity.networkReceivedTotal.value != nil }.count
+        let netPending = records.filter { $0.activity.networkReceivedTotal.status == .pending }.count
+        check("逐进程网络（nettop）：有实测值", netCount > 0, "\(netCount) 个进程有值，\(netPending) 个等待采样")
+        let gpuCount = records.filter { $0.activity.gpuTimeTotal.value != nil }.count
+        info("逐进程 GPU 时间", gpuCount > 0 ? "\(gpuCount) 个进程有值" : "不支持（本机驱动没有报告逐客户端 GPU 时间）")
+        let sleepers = records.filter { $0.activity.preventsSleep.value == true }.map(\.name)
+        info("阻止睡眠的进程", sleepers.isEmpty ? "无" : sleepers.prefix(5).joined(separator: "、"))
+        let windowed = records.filter { $0.activity.hasWindows.value == true }.count
+        check("窗口归属（CGWindowList）", windowed > 0, "\(windowed) 个进程有窗口")
+
+        // 4. 搜索
+        let byName = ProcessSearch("TaskScope").filter(model.store.sections).flatMap { $0.items.flatMap(\.records) }
+        check("搜索：按名称找到自身", byName.contains { $0.pid == getpid() })
+        let byPID = ProcessSearch(String(getpid())).filter(model.store.sections).flatMap { $0.items.flatMap(\.records) }
+        check("搜索：按 PID 找到自身", byPID.contains { $0.pid == getpid() })
+
+        // 5. 排序（每个键升 / 降序，检查结果有序）
+        var badKeys: [String] = []
+        let sample = Array(records.prefix(160))
+        for key in ProcessSortKey.allCases {
+            for ascending in [true, false] {
+                let sort = ProcessSort(key: key, ascending: ascending)
+                let sorted = sample.sorted(by: sort.areInIncreasingOrder)
+                let ok = sorted.count == sample.count && zip(sorted, sorted.dropFirst()).allSatisfy { !sort.areInIncreasingOrder($1, $0) }
+                if !ok { badKeys.append("\(key.rawValue)\(ascending ? "↑" : "↓")") }
+            }
+        }
+        check("排序：\(ProcessSortKey.allCases.count) 个键双向", badKeys.isEmpty, badKeys.joined(separator: " "))
+
+        // 6. 「显示」筛选与分层
+        let uid = getuid()
+        var counts: [String] = []
+        for f in ProcessViewFilter.allCases where f != .selected {
+            counts.append("\(f.title) \(records.filter { f.includes($0, currentUID: uid, selected: []) }.count)")
+        }
+        let mine = records.filter { ProcessViewFilter.mine.includes($0, currentUID: uid, selected: []) }.count
+        let all = records.filter { ProcessViewFilter.all.includes($0, currentUID: uid, selected: []) }.count
+        check("筛选：全部 = 进程总数，我的 ≤ 全部", all == records.count && mine <= all && mine > 0, counts.joined(separator: "，"))
+        let tree = ProcessTree.build(records, sort: .default) { _ in true }
+        let flat = ProcessTree.flatten(tree)
+        check("分层显示：树中进程数 = 进程总数", flat.count == records.count, "根 \(tree.count) 个，共 \(flat.count) 个")
+        if let own {
+            let selectedOnly = records.filter { ProcessViewFilter.selected.includes($0, currentUID: uid, selected: [own.identity]) }
+            check("筛选：所选进程", selectedOnly.count == 1)
+        }
+
+        // 7. CSV 导出
+        let csv = ProcessCSVExporter.export(sections: model.store.sections, cpuMode: model.settings.cpuMode, logicalCores: model.store.logicalCores)
+        let csvURL = directory.appendingPathComponent("snapshot.csv")
+        let wrote = (try? csv.write(to: csvURL, atomically: true, encoding: .utf8)) != nil
+        let lines = csv.components(separatedBy: "\r\n").filter { !$0.isEmpty }
+        let csvCount = model.store.sections.reduce(0) { $0 + $1.items.reduce(0) { $0 + $1.records.count } }
+        check("导出 CSV：行数 = 进程数 + 表头", wrote && lines.count == csvCount + 1, "\(lines.count - 1) 行，\(ProcessCSVExporter.header.count) 列")
+
+        // 8. 进程操作（只对自己启动的 /bin/sleep）
+        await processControlTests(model)
+
+        // 9. 运行新任务（结构化参数，不经过 shell）
+        let marker = directory.appendingPathComponent("run-task-marker.txt")
+        do {
+            let pid = try TaskLauncher.runExecutable(at: URL(fileURLWithPath: "/usr/bin/touch"), arguments: [marker.path], workingDirectory: nil)
+            await waitUntil(3) { FileManager.default.fileExists(atPath: marker.path) }
+            check("运行新任务：运行可执行文件（参数原样传递）", FileManager.default.fileExists(atPath: marker.path), "PID \(pid)")
+        } catch {
+            check("运行新任务：运行可执行文件", false, error.localizedDescription)
+        }
+        let semicolon = directory.appendingPathComponent("a;b.txt")
+        if (try? TaskLauncher.runExecutable(at: URL(fileURLWithPath: "/usr/bin/touch"), arguments: [semicolon.path], workingDirectory: nil)) != nil {
+            await waitUntil(3) { FileManager.default.fileExists(atPath: semicolon.path) }
+        }
+        check("运行新任务：分号不被 shell 解释", FileManager.default.fileExists(atPath: semicolon.path))
+        check("运行新任务：按名称找到应用", TaskLauncher.findApplication(named: "Safari") != nil || TaskLauncher.findApplication(named: "TextEdit") != nil)
+
+        // 10. 启动项、服务、用户
+        model.startup.refresh()
+        await waitUntil(15) { !model.startup.isLoading && !model.startup.items.isEmpty }
+        check("启动应用：读取 launchd 启动项", !model.startup.items.isEmpty, "\(model.startup.items.count) 项")
+        model.services.refresh()
+        await waitUntil(15) { !model.services.isLoading && !model.services.services.isEmpty }
+        let userServices = model.services.services.count
+        check("服务：当前用户范围", userServices > 0, "\(userServices) 项，运行中 \(model.services.services.filter { $0.status.pid != nil }.count)")
+        model.services.domain = .system
+        await sleep(0.5)
+        await waitUntil(15) { !model.services.isLoading }
+        check("服务：系统范围", !model.services.services.isEmpty, "\(model.services.services.count) 项")
+        model.services.domain = .user
+        model.refreshSessions()
+        await sleep(0.5)
+        let summaries = UserAggregator.summarize(
+            records: records,
+            sessions: model.sessions,
+            consoleUID: model.consoleUID,
+            uidForName: { UserDirectory.shared.uid(for: $0) },
+            fullName: { UserDirectory.shared.fullName(for: $0) }
+        )
+        check("用户：当前用户有登录会话", !model.sessions.isEmpty, "\(model.sessions.count) 个会话")
+        check("用户：区分已登录用户与系统账号", Set(summaries.map(\.kind.label)).count > 1, "\(summaries.count) 个账号")
+
+        // 11. 应用历史记录
+        await waitUntil(12) { !model.history.rows(range: .lastHour, appsOnly: false).isEmpty }
+        let historyRows = model.history.rows(range: .lastHour, appsOnly: false)
+        check("应用历史记录：正在记录", model.history.state.isRecording, model.history.state.title)
+        check("应用历史记录：有数据", !historyRows.isEmpty, "\(historyRows.count) 项")
+        info("应用历史记录：网络 / 能耗列", "\(historyRows.filter { $0.usage.networkBytes != nil }.count) 项有网络，\(historyRows.filter { $0.usage.energyNanojoules != nil }.count) 项有能耗")
+
+        // 12. 菜单栏图标
+        let statusWindows = NSApp.windows.filter { String(describing: type(of: $0)).contains("StatusBar") }
+        check("菜单栏图标：已显示", !statusWindows.isEmpty, statusWindows.map { String(describing: type(of: $0)) }.joined(separator: ","))
+
+        // 13. 内存细分与打开的文件（检查器，自身进程）
+        switch ProcessInspection.memoryBreakdown(pid: getpid()) {
+        case .success(let b): check("检查器：内存区域统计", b.residentBytes > 0, "私有 \(Format.bytes(b.privateBytes))，共享 \(Format.bytes(b.sharedBytes))")
+        case .failure(let e): check("检查器：内存区域统计", false, e.status.shortLabel)
+        }
+        switch ProcessInspection.openFiles(pid: getpid()) {
+        case .success(let files): check("检查器：打开的文件和端口", !files.isEmpty, "\(files.count) 项")
+        case .failure(let e): check("检查器：打开的文件和端口", false, e.status.shortLabel)
+        }
+        switch ProcessInspection.openFiles(pid: 1) {
+        case .failure(let e): check("检查器：其他用户进程显示无权限", e.status == .denied, e.status.shortLabel)
+        case .success: check("检查器：其他用户进程显示无权限", false, "意外读到了 launchd 的文件")
+        }
+    }
+
+    private func processControlTests(_ model: AppModel) async {
+        func spawnSleep() -> Process? {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            p.arguments = ["300"]
+            return (try? p.run()) != nil ? p : nil
+        }
+        func record(_ pid: Int32) -> ProcessRecord? { model.store.result?.processes.first { $0.pid == pid } }
+        func waitForRecord(_ pid: Int32) async -> ProcessRecord? {
+            model.refreshNow()
+            await waitUntil(5) { record(pid) != nil }
+            return record(pid)
+        }
+
+        if let p = spawnSleep(), let r = await waitForRecord(p.processIdentifier) {
+            // 暂停 / 继续（SIGSTOP 需确认，SIGCONT 不需要）
+            model.requestSignal(.stop, identities: [r.identity])
+            check("发送信号：SIGSTOP 先弹出确认", model.signalRequest != nil)
+            if let request = model.signalRequest { model.perform(request) }
+            model.refreshNow()
+            await waitUntil(4) { record(p.processIdentifier)?.runState == .stopped }
+            check("发送信号：SIGSTOP 暂停进程", record(p.processIdentifier)?.runState == .stopped, record(p.processIdentifier)?.runState.label ?? "—")
+            model.requestSignal(.resume, identities: [r.identity])
+            check("发送信号：SIGCONT 不需要确认", model.signalRequest == nil)
+            model.refreshNow()
+            await waitUntil(4) { record(p.processIdentifier).map { $0.runState != .stopped } ?? false }
+            check("发送信号：SIGCONT 继续运行", record(p.processIdentifier).map { $0.runState != .stopped } ?? false, record(p.processIdentifier)?.runState.label ?? "—")
+
+            // 降低优先级
+            let outcome = ProcessControl.setPriority(r.identity, name: r.name, currentNice: ProcessControl.currentNice(pid: r.pid), processUID: r.uid, level: .low)
+            check("设置优先级：降低为「低」", outcome.isSuccess && ProcessControl.currentNice(pid: r.pid) == 20, outcome.message)
+
+            // 结束前核对启动时间：PID 相同但启动时间不同必须被拒绝
+            let stale = ProcessIdentity(pid: r.pid, startMicroseconds: r.identity.startMicroseconds &+ 1_000_000)
+            let refused = ProcessControl.terminate(stale, name: r.name, kind: .forceKill)
+            check("结束进程：PID 相同但启动时间不同 → 拒绝", !refused.isSuccess && p.isRunning, refused.message)
+
+            // 正常退出（已在对话框中确认）
+            model.requestTermination(kind: .quit, rowIDs: [AppModel.rowID(for: r.identity)], confirmed: true)
+            await waitUntil(4) { !p.isRunning }
+            check("结束进程：正常退出（SIGTERM）", !p.isRunning)
+        } else {
+            check("进程操作：启动测试进程", false)
+        }
+
+        // 强制结束：未确认时必须先弹确认框
+        if let p = spawnSleep(), let r = await waitForRecord(p.processIdentifier) {
+            model.page = .details
+            model.requestTermination(kind: .forceKill, rowIDs: [AppModel.rowID(for: r.identity)])
+            check("强制结束：未确认时先弹出确认框", model.terminationRequest != nil && p.isRunning)
+            await sleep(1.2)
+            shot(model.window?.attachedSheet ?? model.window, "confirm-force-kill-light")
+            if let request = model.terminationRequest { model.perform(request) }
+            await waitUntil(4) { !p.isRunning }
+            check("强制结束：确认后进程结束（SIGKILL）", !p.isRunning)
+        }
+
+        // 受保护的进程
+        if let launchd = model.store.result?.processes.first(where: { $0.pid == 1 }) {
+            model.requestTermination(kind: .forceKill, rowIDs: [AppModel.rowID(for: launchd.identity)])
+            check("保护：拒绝结束 launchd", model.terminationRequest == nil)
+        }
+        model.page = .processes
+    }
+
+    // MARK: 浮动窗口、菜单栏、设置、Dock
+
+    private func floatingWindows(_ model: AppModel) async {
+        guard let open = model.openWindowHandler else {
+            check("浮动窗口：openWindow 可用", false)
+            return
+        }
+        for id in [FloatingWindowID.cpuUsage, FloatingWindowID.cpuHistory, FloatingWindowID.gpuHistory] {
+            let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+            open(id)
+            await sleep(2.5)
+            let window = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible && $0 !== model.window }
+            check("浮动窗口：\(id)", window != nil, window.map { "「\($0.title)」\($0.level == .floating ? "，置顶" : "")" } ?? "没有打开")
+            if let window {
+                shot(window, "window-\(id)")
+                window.close()
+            }
+        }
+    }
+
+    private func renderMenuBar(_ model: AppModel) {
+        for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            let view = MenuBarOverview()
+                .environmentObject(model)
+                .environmentObject(model.settings)
+            render(view, width: 320, maxHeight: 640, appearance: appearance, name: "menubar-\(suffix)")
+        }
+        let labels = HStack(spacing: 18) {
+            ForEach(MenuBarLabelStyle.allCases) { style in
+                VStack(spacing: 4) {
+                    MenuBarLabelPreview(model: model, style: style)
+                    Text(style.title).font(.caption2)
+                }
+            }
+        }
+        .padding(12)
+        render(labels, width: 520, maxHeight: 90, appearance: .darkAqua, name: "menubar-labels")
+    }
+
+    private func renderSettings(_ model: AppModel) {
+        let view = SettingsView()
+            .environmentObject(model)
+            .environmentObject(model.settings)
+        render(view, width: 560, maxHeight: 640, appearance: .aqua, name: "settings-light")
+    }
+
+    private func dockTiles(_ model: AppModel) async {
+        let original = model.settings.dockIconMode
+        var produced: [String] = []
+        for mode in DockIconMode.allCases where mode != .appIcon {
+            model.settings.dockIconMode = mode
+            model.dockTile.update(model: model)
+            await sleep(0.3)
+            if let view = NSApp.dockTile.contentView {
+                view.frame = NSRect(x: 0, y: 0, width: 128, height: 128)
+                if save(view: view, name: "dock-\(mode.rawValue)") { produced.append(mode.rawValue) }
+            }
+        }
+        check("Dock 图标：\(DockIconMode.allCases.count - 1) 种实时图标", produced.count == DockIconMode.allCases.count - 1, produced.joined(separator: ","))
+        model.settings.dockIconMode = original
+        model.dockTile.update(model: model)
+    }
+
+    // MARK: 工具
+
+    private func ownRecord(_ model: AppModel) -> ProcessRecord? {
+        model.store.result?.processes.first { $0.pid == getpid() }
+    }
+
+    private func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+        if !ok { failures += 1 }
+        results.append("\(ok ? "PASS" : "FAIL")  \(name)\(detail.isEmpty ? "" : "  — \(detail)")")
+    }
+
+    private func info(_ name: String, _ detail: String) {
+        results.append("INFO  \(name)  — \(detail)")
+    }
+
+    private func sleep(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    private func waitUntil(_ seconds: Double, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition() && Date() < deadline {
+            await sleep(0.25)
+        }
+    }
+
+    private func shot(_ window: NSWindow?, _ name: String) {
+        guard let window, let view = window.contentView?.superview ?? window.contentView else {
+            shots.append("\(name).png: failed (no window)")
+            return
+        }
+        shots.append("\(name).png: \(save(view: view, name: name) ? "ok" : "failed")")
+    }
+
+    private func render<V: View>(_ view: V, width: CGFloat, maxHeight: CGFloat, appearance: NSAppearance.Name, name: String) {
+        let host = NSHostingView(rootView: view.frame(width: width))
+        host.appearance = NSAppearance(named: appearance)
+        let fitting = host.fittingSize
+        let frame = NSRect(x: 0, y: 0, width: width, height: min(max(fitting.height, 40), maxHeight))
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: appearance)
+        window.backgroundColor = .windowBackgroundColor
+        window.contentView = host
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        shots.append("\(name).png: \(save(view: host, name: name) ? "ok" : "failed")")
+    }
+
+    @discardableResult
+    private func save(view: NSView, name: String) -> Bool {
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         let rect = view.bounds
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return false }
+        guard rect.width > 0, rect.height > 0, let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return false }
         view.cacheDisplay(in: rect, to: rep)
         guard let data = rep.representation(using: .png, properties: [:]) else { return false }
-        return (try? data.write(to: url)) != nil
+        return (try? data.write(to: directory.appendingPathComponent(name + ".png"))) != nil
+    }
+
+    private func writeReports(_ model: AppModel) {
+        let summary = shots.joined(separator: "\n") + "\nprocesses=\(model.store.processCount) denied=\(model.store.deniedCount)\n"
+        try? summary.write(to: directory.appendingPathComponent("summary.txt"), atomically: true, encoding: .utf8)
+        let passed = results.filter { $0.hasPrefix("PASS") }.count
+        let report = results.joined(separator: "\n") + "\n\n\(passed) 项通过，\(failures) 项失败\n"
+        try? report.write(to: directory.appendingPathComponent("selftest.txt"), atomically: true, encoding: .utf8)
+    }
+}
+
+/// 菜单栏标签的预览（截图用）。
+private struct MenuBarLabelPreview: View {
+    @ObservedObject var model: AppModel
+    let style: MenuBarLabelStyle
+
+    var body: some View {
+        MenuBarLabel(model: model, settings: model.settings, performance: model.performance, styleOverride: style)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 5))
+            .foregroundStyle(.white)
     }
 }

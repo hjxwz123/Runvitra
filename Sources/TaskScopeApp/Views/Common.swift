@@ -387,3 +387,31 @@ enum DateText {
 
     static func string(_ date: Date) -> String { dateTime.string(from: date) }
 }
+
+// MARK: - 表格排序
+
+/// 表格列的排序标识：只记录「按哪个键、什么方向」，真正的排序由 TaskScopeCore 完成。
+///
+/// 不能用「返回常量的计算属性」的 key path 当列标识：release 优化会把函数体相同的 getter
+/// 合并成一个，不同列的 key path 因而相等（曾导致字典字面量出现重复键而在启动时崩溃）。
+struct ColumnSort<Row>: SortComparator, Hashable {
+    var key: ProcessSortKey
+    var order: SortOrder
+
+    init(_ key: ProcessSortKey, order: SortOrder = .forward) {
+        self.key = key
+        self.order = order
+    }
+
+    func compare(_ lhs: Row, _ rhs: Row) -> ComparisonResult { .orderedSame }
+
+    var processSort: ProcessSort { ProcessSort(key: key, ascending: order == .forward) }
+
+    static func == (a: ColumnSort, b: ColumnSort) -> Bool { a.key == b.key && a.order == b.order }
+    func hash(into h: inout Hasher) {
+        h.combine(key)
+        h.combine(order == .forward)
+    }
+}
+
+extension ColumnSort: @unchecked Sendable {}

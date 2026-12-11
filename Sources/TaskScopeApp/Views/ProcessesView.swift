@@ -36,44 +36,8 @@ struct ProcessRow: Identifiable {
         return false
     }
 
-    // 以下属性只用来标识「按哪一列排序」，实际排序由 TaskScopeCore 完成。
-    var sortName: String { name }
-    var sortPID: Int { 0 }
-    var sortUser: String { user }
-    var sortStatus: String { status }
-    var sortCPU: Double { 0 }
-    var sortMemory: Double { 0 }
-    var sortDiskRead: Double { 0 }
-    var sortDiskWrite: Double { 0 }
-    var sortThreads: Double { 0 }
-    var sortNetwork: Double { 0 }
-    var sortGPU: Double { 0 }
-    var sortArchitecture: String { architecture }
-    var sortPath: String { path }
-    var sortCPUTime: Double { 0 }
-    var sortStart: Double { 0 }
-
-    static let sortKeys: [PartialKeyPath<ProcessRow>: ProcessSortKey] = [
-        \ProcessRow.sortName: .name,
-        \ProcessRow.sortPID: .pid,
-        \ProcessRow.sortUser: .user,
-        \ProcessRow.sortStatus: .status,
-        \ProcessRow.sortCPU: .cpu,
-        \ProcessRow.sortMemory: .memory,
-        \ProcessRow.sortDiskRead: .diskRead,
-        \ProcessRow.sortDiskWrite: .diskWrite,
-        \ProcessRow.sortThreads: .threads,
-        \ProcessRow.sortNetwork: .cpu,
-        \ProcessRow.sortGPU: .cpu,
-        \ProcessRow.sortArchitecture: .architecture,
-        \ProcessRow.sortPath: .path,
-        \ProcessRow.sortCPUTime: .cpuTime,
-        \ProcessRow.sortStart: .startTime,
-    ]
-
-    static func sort(from order: [KeyPathComparator<ProcessRow>]) -> ProcessSort {
-        guard let first = order.first, let key = sortKeys[first.keyPath] else { return .default }
-        return ProcessSort(key: key, ascending: first.order == .forward)
+    static func sort(from order: [ColumnSort<ProcessRow>]) -> ProcessSort {
+        order.first?.processSort ?? .default
     }
 }
 
@@ -193,7 +157,7 @@ struct ProcessesView: View {
     @ObservedObject var store: ProcessStore
     @ObservedObject var performance: PerformanceStore
 
-    @State private var sortOrder: [KeyPathComparator<ProcessRow>] = [KeyPathComparator(\ProcessRow.sortCPU, order: .reverse)]
+    @State private var sortOrder: [ColumnSort<ProcessRow>] = [ColumnSort(.cpu, order: .reverse)]
     @State private var columnCustomization = TableColumnCustomization<ProcessRow>()
     @State private var didLoadColumns = false
 
@@ -237,100 +201,100 @@ struct ProcessesView: View {
     private func table(rows: [ProcessRow], heat: Bool) -> some View {
         Table(rows, children: \.children, selection: $model.processSelection, sortOrder: $sortOrder, columnCustomization: $columnCustomization) {
             Group {
-                TableColumn("名称", value: \ProcessRow.sortName) { row in
+                TableColumn("名称", sortUsing: ColumnSort<ProcessRow>(.name)) { row in
                     NameCell(row: row)
                 }
                 .width(min: 180, ideal: 280)
                 .customizationID("name")
                 .disabledCustomizationBehavior(.visibility)
 
-                TableColumn("PID", value: \ProcessRow.sortPID) { row in
+                TableColumn("PID", sortUsing: ColumnSort<ProcessRow>(.pid)) { row in
                     Text(row.pid).monospacedDigit().foregroundStyle(.secondary)
                 }
                 .width(min: 44, ideal: 60, max: 90)
                 .customizationID("pid")
 
-                TableColumn("用户", value: \ProcessRow.sortUser) { row in
+                TableColumn("用户", sortUsing: ColumnSort<ProcessRow>(.user)) { row in
                     Text(row.user).lineLimit(1)
                 }
                 .width(min: 60, ideal: 90, max: 160)
                 .customizationID("user")
 
-                TableColumn("状态", value: \ProcessRow.sortStatus) { row in
+                TableColumn("状态", sortUsing: ColumnSort<ProcessRow>(.status)) { row in
                     Text(row.status).foregroundStyle(.secondary)
                 }
                 .width(min: 50, ideal: 70, max: 110)
                 .customizationID("status")
                 .defaultVisibility(.hidden)
 
-                TableColumn("CPU", value: \ProcessRow.sortCPU) { row in
+                TableColumn("CPU", sortUsing: ColumnSort<ProcessRow>(.cpu)) { row in
                     MetricCell(metric: row.cpu, heatEnabled: heat)
                 }
                 .width(min: 56, ideal: 72, max: 110)
                 .customizationID("cpu")
 
-                TableColumn("内存", value: \ProcessRow.sortMemory) { row in
+                TableColumn("内存", sortUsing: ColumnSort<ProcessRow>(.memory)) { row in
                     MetricCell(metric: row.memory, heatEnabled: heat)
                 }
                 .width(min: 64, ideal: 86, max: 130)
                 .customizationID("memory")
 
-                TableColumn("磁盘读取", value: \ProcessRow.sortDiskRead) { row in
+                TableColumn("磁盘读取", sortUsing: ColumnSort<ProcessRow>(.diskRead)) { row in
                     MetricCell(metric: row.diskRead, heatEnabled: false)
                 }
                 .width(min: 64, ideal: 86, max: 130)
                 .customizationID("diskRead")
 
-                TableColumn("磁盘写入", value: \ProcessRow.sortDiskWrite) { row in
+                TableColumn("磁盘写入", sortUsing: ColumnSort<ProcessRow>(.diskWrite)) { row in
                     MetricCell(metric: row.diskWrite, heatEnabled: false)
                 }
                 .width(min: 64, ideal: 86, max: 130)
                 .customizationID("diskWrite")
             }
             Group {
-                TableColumn("线程", value: \ProcessRow.sortThreads) { row in
+                TableColumn("线程", sortUsing: ColumnSort<ProcessRow>(.threads)) { row in
                     MetricCell(metric: row.threads, heatEnabled: false)
                 }
                 .width(min: 44, ideal: 56, max: 90)
                 .customizationID("threads")
                 .defaultVisibility(.hidden)
 
-                TableColumn("网络", value: \ProcessRow.sortNetwork) { row in
+                TableColumn("网络", sortUsing: ColumnSort<ProcessRow>(.network)) { row in
                     MetricCell(metric: row.network, heatEnabled: false)
                 }
                 .width(min: 50, ideal: 64, max: 100)
                 .customizationID("network")
                 .defaultVisibility(.hidden)
 
-                TableColumn("GPU", value: \ProcessRow.sortGPU) { row in
+                TableColumn("GPU", sortUsing: ColumnSort<ProcessRow>(.gpu)) { row in
                     MetricCell(metric: row.gpu, heatEnabled: false)
                 }
                 .width(min: 50, ideal: 64, max: 100)
                 .customizationID("gpu")
                 .defaultVisibility(.hidden)
 
-                TableColumn("架构", value: \ProcessRow.sortArchitecture) { row in
+                TableColumn("架构", sortUsing: ColumnSort<ProcessRow>(.architecture)) { row in
                     Text(row.architecture).foregroundStyle(.secondary)
                 }
                 .width(min: 50, ideal: 80, max: 130)
                 .customizationID("arch")
                 .defaultVisibility(.hidden)
 
-                TableColumn("CPU 时间", value: \ProcessRow.sortCPUTime) { row in
+                TableColumn("CPU 时间", sortUsing: ColumnSort<ProcessRow>(.cpuTime)) { row in
                     Text(row.cpuTime).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 60, ideal: 80, max: 120)
                 .customizationID("cpuTime")
                 .defaultVisibility(.hidden)
 
-                TableColumn("启动时间", value: \ProcessRow.sortStart) { row in
+                TableColumn("启动时间", sortUsing: ColumnSort<ProcessRow>(.startTime)) { row in
                     Text(row.startTime).monospacedDigit().foregroundStyle(.secondary)
                 }
                 .width(min: 90, ideal: 140, max: 200)
                 .customizationID("start")
                 .defaultVisibility(.hidden)
 
-                TableColumn("路径", value: \ProcessRow.sortPath) { row in
+                TableColumn("路径", sortUsing: ColumnSort<ProcessRow>(.path)) { row in
                     Text(row.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.path)
                 }
                 .width(min: 120, ideal: 260)

@@ -52,6 +52,50 @@ struct TerminationRequest: Identifiable, Equatable {
     }
 }
 
+/// 发送信号前的确认。
+struct SignalRequest: Identifiable, Equatable {
+    let id = UUID()
+    let signal: ProcessSignal
+    let targets: [TerminationTarget]
+    let blocked: [String]
+
+    var title: String {
+        if targets.count == 1 { return "向「\(targets[0].name)」发送 \(signal.name)？" }
+        return "向 \(targets.count) 个进程发送 \(signal.name)？"
+    }
+
+    var message: String {
+        var lines = [signal.title + "：" + signal.effect]
+        lines += targets.prefix(6).map { "· \($0.name)（PID \($0.identity.pid)）" }
+        if targets.count > 6 { lines.append("· 以及另外 \(targets.count - 6) 个进程") }
+        for t in targets {
+            if case .critical(let warning) = t.protection { lines.append("⚠️ " + warning) }
+        }
+        if !blocked.isEmpty { lines.append("以下目标不会被处理：" + blocked.joined(separator: "；")) }
+        lines.append("执行前会再次核对 PID 与启动时间。")
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// 活动监视器页的标签。
+enum ActivityTab: String, CaseIterable, Identifiable {
+    case cpu, memory, energy, disk, network, gpu, cache
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .cpu: return "CPU"
+        case .memory: return "内存"
+        case .energy: return "能耗"
+        case .disk: return "磁盘"
+        case .network: return "网络"
+        case .gpu: return "GPU"
+        case .cache: return "缓存"
+        }
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     static let shared = AppModel()
@@ -60,6 +104,23 @@ final class AppModel: ObservableObject {
     @Published var searchText = ""
     @Published var processSelection: Set<String> = []
     @Published var detailsSelection: Set<ProcessIdentity> = []
+    @Published var activitySelection: Set<ProcessIdentity> = []
+    @Published var activityTab: ActivityTab = ActivityTab(rawValue: UserDefaults.standard.string(forKey: SettingsKeys.activityTab) ?? "") ?? .cpu {
+        didSet { UserDefaults.standard.set(activityTab.rawValue, forKey: SettingsKeys.activityTab) }
+    }
+    @Published var activityFilter: ProcessViewFilter = ProcessViewFilter(rawValue: UserDefaults.standard.string(forKey: SettingsKeys.activityFilter) ?? "") ?? .all {
+        didSet {
+            UserDefaults.standard.set(activityFilter.rawValue, forKey: SettingsKeys.activityFilter)
+            if activityFilter == .selected { frozenSelection = activitySelection }
+        }
+    }
+    /// 选择「所选进程」视图时冻结的选中集合。
+    @Published var frozenSelection: Set<ProcessIdentity> = []
+    @Published var showActivityInspector = false
+    @Published var inspectorTab: ProcessInspector.Tab = .overview
+    /// 由主窗口提供的 openWindow 动作（菜单命令之外打开浮动窗口用，也供 CI 自检使用）。
+    var openWindowHandler: ((String) -> Void)?
+    @Published var signalRequest: SignalRequest?
     @Published var showRunTask = false
     @Published var terminationRequest: TerminationRequest?
     @Published var toast: ToastMessage?
@@ -81,6 +142,7 @@ final class AppModel: ObservableObject {
     private var lastSessionRefresh = Date.distantPast
     private var toastTask: Task<Void, Never>?
     let snapshot: SnapshotDriver?
+    let dockTile = DockTileController()
 
     init() {
         settings = AppSettings()
@@ -129,6 +191,8 @@ final class AppModel: ObservableObject {
     private func handle(_ result: SamplingResult) {
         store.update(result)
         performance.append(result.system, interval: result.interval, processCount: result.processes.count)
+        performance.appendProcessTotals(result.processes)
+        dockTile.update(model: self)
         updateHistoryState(samplingPaused: settings.updateSpeed == .paused)
         history.ingest(
             sections: store.sections,
@@ -197,6 +261,8 @@ final class AppModel: ObservableObject {
         switch page {
         case .details:
             return detailsSelection.compactMap { store.recordsByIdentity[$0] }
+        case .activity:
+            return activitySelection.compactMap { store.recordsByIdentity[$0] }
         case .processes:
             return records(forRowIDs: processSelection)
         default:
@@ -216,7 +282,7 @@ final class AppModel: ObservableObject {
     }
 
     var canTerminateSelection: Bool {
-        (page == .processes || page == .details) && !selectedRecords.isEmpty
+        (page == .processes || page == .details || page == .activity) && !selectedRecords.isEmpty
     }
 
     nonisolated static func rowID(for identity: ProcessIdentity) -> String {
@@ -232,7 +298,8 @@ final class AppModel: ObservableObject {
     // MARK: 结束进程
 
     /// 收集要结束的目标。应用组：正常退出只请求应用主进程；强制结束包含全部成员。
-    func requestTermination(kind: TerminationKind, rowIDs: Set<String>? = nil) {
+    /// - Parameter confirmed: 用户已经在活动监视器风格的「退出 / 强制退出」对话框中确认过。
+    func requestTermination(kind: TerminationKind, rowIDs: Set<String>? = nil, confirmed: Bool = false) {
         var targets: [TerminationTarget] = []
         var seen = Set<ProcessIdentity>()
         var blocked: [String] = []
@@ -255,6 +322,8 @@ final class AppModel: ObservableObject {
             ids = rowIDs
         } else if page == .details {
             ids = Set(detailsSelection.map(Self.rowID(for:)))
+        } else if page == .activity {
+            ids = Set(activitySelection.map(Self.rowID(for:)))
         } else {
             ids = processSelection
         }
@@ -273,7 +342,8 @@ final class AppModel: ObservableObject {
             return
         }
         // 正常退出普通应用（不在保护名单）不需要确认，与 Windows「结束任务」一致。
-        if kind == .quit && blocked.isEmpty && targets.allSatisfy({ $0.isApp && $0.protection == .normal }) {
+        let alreadyConfirmed = confirmed && blocked.isEmpty && targets.allSatisfy { $0.protection == .normal }
+        if alreadyConfirmed || (kind == .quit && blocked.isEmpty && targets.allSatisfy({ $0.isApp && $0.protection == .normal })) {
             perform(TerminationRequest(kind: kind, targets: targets, blocked: []))
         } else {
             terminationRequest = TerminationRequest(kind: kind, targets: targets, blocked: blocked)
@@ -300,6 +370,61 @@ final class AppModel: ObservableObject {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
             self?.refreshNow()
+        }
+    }
+
+    // MARK: 发送信号
+
+    func requestSignal(_ signal: ProcessSignal, identities: Set<ProcessIdentity>? = nil) {
+        let ids = identities ?? Set(selectedRecords.map(\.identity))
+        var targets: [TerminationTarget] = []
+        var blocked: [String] = []
+        let own = ProcessControl.ownPID
+        for id in ids.sorted(by: { $0.pid < $1.pid }) {
+            guard let r = store.recordsByIdentity[id] else { continue }
+            let protection = TerminationGuard.protection(pid: r.pid, name: r.name, ownPID: signal == .resume ? -1 : own)
+            if case .blocked(let reason) = protection {
+                blocked.append("\(r.name)：\(reason)")
+                continue
+            }
+            targets.append(TerminationTarget(identity: r.identity, name: r.name, protection: protection, isApp: store.appPIDs.contains(r.pid)))
+        }
+        guard !targets.isEmpty else {
+            show(blocked.isEmpty ? "没有选中进程。" : blocked.joined(separator: "\n"), isError: true)
+            return
+        }
+        let request = SignalRequest(signal: signal, targets: targets, blocked: blocked)
+        if signal.isDestructive {
+            signalRequest = request
+        } else {
+            perform(request)
+        }
+    }
+
+    func perform(_ request: SignalRequest) {
+        signalRequest = nil
+        var failures = 0
+        var messages: [String] = []
+        for t in request.targets {
+            let outcome = ProcessControl.send(request.signal, to: t.identity, name: t.name)
+            if !outcome.isSuccess { failures += 1 }
+            messages.append(outcome.message)
+        }
+        show(messages.count == 1 ? messages[0] : "已向 \(messages.count) 个进程发送 \(request.signal.name)" + (failures > 0 ? "，\(failures) 个失败。" : "。"), isError: failures > 0)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            self?.refreshNow()
+        }
+    }
+
+    /// 在检查器中查看进程（活动监视器的「检查」）。
+    func inspect(_ identity: ProcessIdentity) {
+        if page == .activity {
+            activitySelection = [identity]
+            showActivityInspector = true
+        } else {
+            detailsSelection = [identity]
+            page = .details
         }
     }
 

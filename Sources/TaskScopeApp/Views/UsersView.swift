@@ -128,7 +128,7 @@ private struct SessionsPanel: View {
                 Text("选择一个用户以查看登录会话。").foregroundStyle(.secondary)
                 Text("会话来自系统的登录记录（utmpx）：图形登录显示为 console，终端窗口和 SSH 显示为 ttys。快速用户切换后在后台的图形会话也会列出。")
                     .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(3)
             }
             Spacer(minLength: 0)
         }

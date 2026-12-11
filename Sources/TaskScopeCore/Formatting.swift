@@ -73,6 +73,46 @@ public enum Format {
         return ms < 10 ? fixed(ms, 2) + " ms" : fixed(ms, 1) + " ms"
     }
 
+    /// 活动监视器风格的 CPU 时间：「1:02:03.45」「2:03.45」「3.45」。
+    public static func cpuTime(_ seconds: TimeInterval) -> String {
+        let s = max(0, seconds)
+        let hundredths = Int((s * 100).rounded(.down)) % 100
+        let total = Int(s.rounded(.down))
+        let h = total / 3600, m = (total % 3600) / 60, sec = total % 60
+        let frac = (hundredths < 10 ? "0" : "") + String(hundredths)
+        if h > 0 { return "\(h):" + two(m) + ":" + two(sec) + "." + frac }
+        if m > 0 { return "\(m):" + two(sec) + "." + frac }
+        return "\(sec)." + frac
+    }
+
+    private static func two(_ v: Int) -> String { v < 10 ? "0\(v)" : "\(v)" }
+
+    /// 功率：毫瓦 → 「850 mW」「1.25 W」。
+    public static func power(milliwatts: Double) -> String {
+        let mw = max(0, milliwatts)
+        if mw < 1000 { return fixed(mw, mw < 10 ? 1 : 0) + " mW" }
+        return fixed(mw / 1000, 2) + " W"
+    }
+
+    /// 能量：焦耳 → 「12.3 J」「4.56 kJ」「1.20 Wh」。
+    public static func energy(joules: Double) -> String {
+        let j = max(0, joules)
+        if j < 1000 { return fixed(j, j < 10 ? 2 : 1) + " J" }
+        if j < 36_000 { return fixed(j / 1000, 2) + " kJ" }
+        return fixed(j / 3600, 2) + " Wh"
+    }
+
+    /// 带千位分隔的整数。
+    public static func count(_ value: UInt64) -> String {
+        let digits = String(value)
+        var out = ""
+        for (i, ch) in digits.enumerated() {
+            if i > 0 && (digits.count - i) % 3 == 0 { out.append(",") }
+            out.append(ch)
+        }
+        return out
+    }
+
     public static func fixed(_ value: Double, _ digits: Int) -> String {
         String(format: "%.\(digits)f", value)
     }

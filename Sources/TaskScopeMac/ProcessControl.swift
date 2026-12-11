@@ -65,6 +65,37 @@ public enum ProcessControl {
         return .failed(describe(errno: errno, pid: pid))
     }
 
+    /// 发送信号（活动监视器「向进程发送信号」）。执行前同样核对 PID 与启动时间。
+    public static func send(_ signal: ProcessSignal, to target: ProcessIdentity, name: String) -> Outcome {
+        let check = TerminationGuard.check(
+            target: target,
+            name: name,
+            current: ProcessSampler.lookupIdentity(pid: target.pid),
+            ownPID: signal == .resume ? -1 : ownPID
+        )
+        guard check == .proceed else { return .refused(check.message) }
+        if kill(target.pid, darwinSignal(signal)) == 0 {
+            return .done("已向「\(name)」（PID \(target.pid)）发送 \(signal.name)。")
+        }
+        return .failed(describe(errno: errno, pid: target.pid))
+    }
+
+    public static func darwinSignal(_ signal: ProcessSignal) -> Int32 {
+        switch signal {
+        case .hangup: return SIGHUP
+        case .interrupt: return SIGINT
+        case .quit: return SIGQUIT
+        case .abort: return SIGABRT
+        case .kill: return SIGKILL
+        case .alarm: return SIGALRM
+        case .terminate: return SIGTERM
+        case .stop: return SIGSTOP
+        case .resume: return SIGCONT
+        case .user1: return SIGUSR1
+        case .user2: return SIGUSR2
+        }
+    }
+
     /// 调整 nice 值。普通用户只能降低自己进程的优先级。
     public static func setPriority(_ target: ProcessIdentity, name: String, currentNice: Int32?, processUID: UInt32, level: PriorityLevel) -> Outcome {
         let decision = PriorityPolicy.decide(currentNice: currentNice, targetNice: level.nice, processUID: processUID, currentUID: getuid(), pid: target.pid, ownPID: ownPID)

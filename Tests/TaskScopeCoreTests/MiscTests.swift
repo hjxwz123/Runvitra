@@ -56,7 +56,11 @@ final class CSVTests: XCTestCase {
         XCTAssertTrue(lines[0].hasPrefix("name,pid,ppid,user"))
         XCTAssertTrue(lines[1].hasPrefix("\"evil,=name\",7,"))
         XCTAssertTrue(lines[1].contains(",25.00,totalCapacity,"))
-        XCTAssertTrue(lines[1].contains(",unsupported,unsupported,"))
+        XCTAssertTrue(lines[1].contains(",unsupported,unsupported,unsupported,unsupported,unsupported,"))
+        let header = lines[0].components(separatedBy: ",")
+        XCTAssertEqual(header.count, ProcessCSVExporter.header.count)
+        XCTAssertEqual(lines[1].components(separatedBy: ",").count, header.count + 1) // 名称里有一个逗号
+        XCTAssertTrue(header.contains("network_sent_total_bytes"))
         XCTAssertTrue(lines[2].contains(",denied,totalCapacity,"))
         XCTAssertTrue(ProcessCSVExporter.export(sections: sections, cpuMode: .perCore, logicalCores: 8).hasPrefix("\u{FEFF}"))
     }

@@ -91,6 +91,23 @@ final class PerformanceStore: ObservableObject {
     private(set) var netReceive: [String: TimeSeries<Double?>] = [:]
     private(set) var netSend: [String: TimeSeries<Double?>] = [:]
     private(set) var gpuUtilization: [String: TimeSeries<Double?>] = [:]
+    // 活动监视器底部面板使用的整机合计曲线。
+    private(set) var cpuUser = TimeSeries<Double?>(capacity: capacity)
+    private(set) var memoryPressure = TimeSeries<Double?>(capacity: capacity)
+    private(set) var memoryPressureLevel = TimeSeries<MemoryPressure?>(capacity: capacity)
+    private(set) var diskReadTotal = TimeSeries<Double?>(capacity: capacity)
+    private(set) var diskWriteTotal = TimeSeries<Double?>(capacity: capacity)
+    private(set) var diskReadOps = TimeSeries<Double?>(capacity: capacity)
+    private(set) var diskWriteOps = TimeSeries<Double?>(capacity: capacity)
+    private(set) var netReceiveTotal = TimeSeries<Double?>(capacity: capacity)
+    private(set) var netSendTotal = TimeSeries<Double?>(capacity: capacity)
+    private(set) var netPacketsIn = TimeSeries<Double?>(capacity: capacity)
+    private(set) var netPacketsOut = TimeSeries<Double?>(capacity: capacity)
+    private(set) var processPower = TimeSeries<Double?>(capacity: capacity)
+    private(set) var batteryCharge = TimeSeries<Double?>(capacity: capacity)
+    /// 可读进程的线程合计与读不到的进程数。
+    @Published private(set) var threadTotal: MeasuredSum<Int> = MeasuredSum(total: .pending, missingCount: 0)
+    @Published private(set) var powerTotal: MeasuredSum<Double> = MeasuredSum(total: .pending, missingCount: 0)
     private(set) var interval: TimeInterval = 1
     private var lastVolumeRefresh: Date?
 
@@ -122,6 +139,18 @@ final class PerformanceStore: ObservableObject {
         for g in m.gpus {
             gpuUtilization[g.id, default: TimeSeries(capacity: Self.capacity)].append(g.utilization.value)
         }
+        cpuUser.append(m.cpu.value.map { ($0.user + $0.nice) * 100 })
+        memoryPressure.append(m.memory.value.map { $0.usedFraction * 100 })
+        memoryPressureLevel.append(m.memory.value?.pressure.value)
+        diskReadTotal.append(m.totalDiskReadRate.value)
+        diskWriteTotal.append(m.totalDiskWriteRate.value)
+        diskReadOps.append(m.totalDiskReadOpsRate.value)
+        diskWriteOps.append(m.totalDiskWriteOpsRate.value)
+        netReceiveTotal.append(m.totalReceiveRate.value)
+        netSendTotal.append(m.totalSendRate.value)
+        netPacketsIn.append(m.totalReceivePacketRate.value)
+        netPacketsOut.append(m.totalSendPacketRate.value)
+        batteryCharge.append(m.battery.value?.chargePercent)
         self.processCount = processCount
         system = m
         if lastVolumeRefresh == nil || Date().timeIntervalSince(lastVolumeRefresh!) > 30 {
@@ -153,10 +182,29 @@ final class PerformanceStore: ObservableObject {
         return list
     }
 
+    /// 由进程列表得到的合计（线程、CPU 功耗）。只包含能读取的进程，读不到的单独计数。
+    func appendProcessTotals(_ records: [ProcessRecord]) {
+        threadTotal = MeasuredSum.sum(records.map(\.threadCount))
+        let power = MeasuredSum.sum(records.map(\.activity.cpuPowerMilliwatts))
+        powerTotal = power
+        processPower.append(power.total.value)
+    }
+
     func reset() {
         cpu.removeAll(); cpuSystem.removeAll(); memory.removeAll()
         perCore = []
         diskRead = [:]; diskWrite = [:]; netReceive = [:]; netSend = [:]; gpuUtilization = [:]
+        cpuUser.removeAll(); memoryPressure.removeAll(); memoryPressureLevel.removeAll()
+        diskReadTotal.removeAll(); diskWriteTotal.removeAll(); diskReadOps.removeAll(); diskWriteOps.removeAll()
+        netReceiveTotal.removeAll(); netSendTotal.removeAll(); netPacketsIn.removeAll(); netPacketsOut.removeAll()
+        processPower.removeAll(); batteryCharge.removeAll()
+    }
+
+    /// 只清空 CPU 曲线（活动监视器「清除 CPU 历史记录」）。
+    func clearCPUHistory() {
+        cpu.removeAll(); cpuSystem.removeAll(); cpuUser.removeAll()
+        for i in perCore.indices { perCore[i].removeAll() }
+        objectWillChange.send()
     }
 }
 

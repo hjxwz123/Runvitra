@@ -48,39 +48,22 @@ jobs:
           fi
           ./scripts/build-app.sh
 
-      - name: Release launch under lldb (backtrace on crash)
+      - name: Self-test and UI snapshots (release build under lldb)
         continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          mkdir -p snapshots-lldb
-          sudo DevToolsSecurity -enable || true
-          lldb --batch \
-            -o "process launch -- --ui-snapshot $PWD/snapshots-lldb" \
-            -k "thread backtrace all" -k "quit 1" \
-            ./build/TaskScope.app/Contents/MacOS/TaskScope > snapshots-lldb/lldb.log 2>&1 || true
-          grep -n -A60 -E "stop reason|Fatal error|BUG IN" snapshots-lldb/lldb.log | head -300 || true
-          tail -40 snapshots-lldb/lldb.log
-          cat snapshots-lldb/summary.txt || true
-
-      - name: UI snapshots
-        continue-on-error: true
+        timeout-minutes: 10
         run: |
           mkdir -p snapshots
-          ./build/TaskScope.app/Contents/MacOS/TaskScope --ui-snapshot "$PWD/snapshots" > snapshots/app.log 2>&1 &
-          APP_PID=$!
-          sleep 12
-          screencapture -x snapshots/screen-12s.png || true
-          for i in $(seq 1 120); do
-            kill -0 "$APP_PID" 2>/dev/null || break
-            sleep 1
-          done
-          kill "$APP_PID" 2>/dev/null || true
-          sleep 5
-          cp ~/Library/Logs/DiagnosticReports/TaskScope*.ips /Library/Logs/DiagnosticReports/TaskScope*.ips snapshots/ 2>/dev/null || true
-          ls -la snapshots
-          cat snapshots/summary.txt || true
-          tail -50 snapshots/app.log || true
-          python3 scripts/print-crash.py snapshots/*.ips 2>/dev/null || true
+          sudo DevToolsSecurity -enable || true
+          (sleep 25; screencapture -x snapshots/screen-25s.png) &
+          # 在 lldb 下运行：崩溃时打印全部线程的调用栈。
+          lldb --batch \
+            -o "process launch -- --ui-snapshot $PWD/snapshots" \
+            -k "thread backtrace all" -k "quit 1" \
+            ./build/TaskScope.app/Contents/MacOS/TaskScope > snapshots/lldb.log 2>&1 || true
+          grep -n -A60 -E "stop reason|Fatal error|BUG IN" snapshots/lldb.log | head -300 || true
+          tail -20 snapshots/lldb.log
+          echo "---- summary ----"; cat snapshots/summary.txt || true
+          echo "---- self-test ----"; cat snapshots/selftest.txt || true
 
       - name: Package
         run: ditto -c -k --keepParent build/TaskScope.app build/TaskScope.zip
@@ -94,10 +77,14 @@ jobs:
         if: always()
         with:
           name: ui-snapshots
-          path: |
-            snapshots/
-            snapshots-lldb/
+          path: snapshots/
           if-no-files-found: ignore
+
+      - name: Check self-test result
+        run: |
+          test -f snapshots/selftest.txt || { echo "自检没有完成（应用可能崩溃或超时）"; exit 1; }
+          if grep -q "^FAIL" snapshots/selftest.txt; then grep "^FAIL" snapshots/selftest.txt; exit 1; fi
+          grep -c "^PASS" snapshots/selftest.txt
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')

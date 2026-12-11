@@ -2,14 +2,76 @@ import AppKit
 import SwiftUI
 import TaskScopeCore
 
-/// 菜单栏概览（默认关闭，在设置中开启）。
+/// 菜单栏（托盘）图标。内容由设置决定：图标、CPU 百分比、CPU + 内存或 CPU 历史小图。
+struct MenuBarLabel: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var performance: PerformanceStore
+    /// 只在截图时使用：忽略设置，按指定样式显示。
+    var styleOverride: MenuBarLabelStyle?
+
+    var body: some View {
+        let s = performance.system
+        let cpu = s.cpu.value.map { Format.percent($0.busy * 100, digits: 0) } ?? "—"
+        switch styleOverride ?? settings.menuBarLabel {
+        case .icon:
+            Image(systemName: "gauge.with.dots.needle.33percent")
+                .accessibilityLabel("TaskScope")
+        case .cpu:
+            HStack(spacing: 3) {
+                Image(systemName: "cpu")
+                Text(cpu).monospacedDigit()
+            }
+            .accessibilityLabel("TaskScope，CPU \(cpu)")
+        case .cpuAndMemory:
+            let mem = s.memory.value.map { Format.percent($0.usedFraction * 100, digits: 0) } ?? "—"
+            Text("CPU \(cpu)  内存 \(mem)")
+                .monospacedDigit()
+                .accessibilityLabel("TaskScope，CPU \(cpu)，内存 \(mem)")
+        case .cpuGraph:
+            Image(nsImage: MenuBarGraph.image(values: performance.cpu.values))
+                .accessibilityLabel("TaskScope，CPU \(cpu)")
+        }
+    }
+}
+
+/// 菜单栏小图：绘制为模板图像，自动适配浅色 / 深色菜单栏。
+enum MenuBarGraph {
+    static func image(values: [Double?]) -> NSImage {
+        let size = NSSize(width: 36, height: 16)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let border = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
+            NSColor.black.withAlphaComponent(0.35).setStroke()
+            border.lineWidth = 1
+            border.stroke()
+            let points = values.suffix(30)
+            guard points.count > 1 else { return true }
+            let step = (rect.width - 4) / CGFloat(max(1, points.count - 1))
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: 2, y: 2))
+            for (i, v) in points.enumerated() {
+                let y = 2 + (rect.height - 4) * CGFloat(min(100, max(0, v ?? 0)) / 100)
+                path.line(to: NSPoint(x: 2 + CGFloat(i) * step, y: y))
+            }
+            path.line(to: NSPoint(x: 2 + CGFloat(points.count - 1) * step, y: 2))
+            path.close()
+            NSColor.black.setFill()
+            path.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
+/// 点按菜单栏图标弹出的概览。
 struct MenuBarOverview: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var settings: AppSettings
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        MenuBarContent(performance: model.performance, store: model.store, open: {
+        MenuBarContent(performance: model.performance, store: model.store, open: { page in
+            if let page { model.page = page }
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
         })
@@ -20,69 +82,97 @@ private struct MenuBarContent: View {
     @EnvironmentObject private var settings: AppSettings
     @ObservedObject var performance: PerformanceStore
     @ObservedObject var store: ProcessStore
-    let open: () -> Void
+    let open: (Page?) -> Void
 
     var body: some View {
         let s = performance.system
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
                 Text("TaskScope").font(.headline)
                 Spacer()
                 if settings.updateSpeed == .paused {
-                    Label("已暂停", systemImage: "pause.circle").font(.caption).foregroundStyle(.orange)
-                }
-            }
-            row("CPU", Format.measured(s.cpu) { Format.percent($0.busy * 100) }, performance.cpu.values, .blue, 100)
-            row("内存", Format.measured(s.memory) { "\(Format.bytes($0.usedBytes))（\(Format.percent($0.usedFraction * 100, digits: 0))）" }, performance.memory.values, .purple, 100)
-            HStack {
-                Text("网络").frame(width: 44, alignment: .leading)
-                Text("↓ " + Format.measured(s.totalReceiveRate) { Format.bitRate($0) })
-                Text("↑ " + Format.measured(s.totalSendRate) { Format.bitRate($0) })
-            }
-            .font(.callout.monospacedDigit())
-            HStack {
-                Text("磁盘").frame(width: 44, alignment: .leading)
-                Text("读 " + Format.measured(s.totalDiskReadRate) { Format.byteRate($0) })
-                Text("写 " + Format.measured(s.totalDiskWriteRate) { Format.byteRate($0) })
-            }
-            .font(.callout.monospacedDigit())
-
-            Divider()
-            Text("CPU 占用最高").font(.caption).foregroundStyle(.secondary)
-            ForEach(topItems, id: \.id) { item in
-                HStack {
-                    FileIcon(path: item.records.first?.executablePath)
-                    Text(item.displayName).lineLimit(1)
-                    Spacer()
-                    Text(Format.measured(item.cpu.total) { Format.percent(settings.cpuMode.convert(corePercent: $0, logicalCores: store.logicalCores)) })
-                        .monospacedDigit()
+                    Label("更新已暂停", systemImage: "pause.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("\(performance.processCount) 个进程")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
-                .font(.callout)
-                .accessibilityElement(children: .combine)
             }
-            Divider()
-            HStack {
-                Button("打开 TaskScope", action: open)
+            .padding(.bottom, 10)
+
+            VStack(spacing: 8) {
+                MeterRow(title: "CPU", value: Format.measured(s.cpu) { Format.percent($0.busy * 100) }, values: performance.cpu.values, color: .blue, yMax: 100)
+                MeterRow(title: "内存", value: Format.measured(s.memory) { Format.bytes($0.usedBytes) }, values: performance.memory.values, color: .purple, yMax: 100)
+                MeterRow(title: "网络", value: "↓ " + Format.measured(s.totalReceiveRate) { Format.bitRate($0) } + "  ↑ " + Format.measured(s.totalSendRate) { Format.bitRate($0) }, values: performance.netReceiveTotal.values, color: .orange, yMax: nil)
+                MeterRow(title: "磁盘", value: "读 " + Format.measured(s.totalDiskReadRate) { Format.byteRate($0) } + "  写 " + Format.measured(s.totalDiskWriteRate) { Format.byteRate($0) }, values: performance.diskReadTotal.values, color: .green, yMax: nil)
+                if let battery = s.battery.value {
+                    HStack {
+                        Text("电池").foregroundStyle(.secondary).frame(width: 36, alignment: .leading)
+                        Text("\(Format.percent(battery.chargePercent, digits: 0))，\(battery.stateTitle)")
+                        Spacer()
+                    }
+                    .font(.callout.monospacedDigit())
+                }
+            }
+
+            Divider().padding(.vertical, 10)
+
+            Text("CPU 占用最高").font(.caption).foregroundStyle(.secondary).padding(.bottom, 4)
+            VStack(spacing: 3) {
+                ForEach(topItems, id: \.id) { item in
+                    HStack(spacing: 6) {
+                        FileIcon(path: item.records.first?.executablePath)
+                        Text(item.displayName).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Text(Format.measured(item.cpu.total) { Format.percent(settings.cpuMode.convert(corePercent: $0, logicalCores: store.logicalCores)) })
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                    .accessibilityElement(children: .combine)
+                }
+                if topItems.isEmpty {
+                    Text("等待首次采样…").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+
+            Divider().padding(.vertical, 10)
+
+            HStack(spacing: 8) {
+                Button("打开 TaskScope") { open(nil) }
+                    .keyboardShortcut(.defaultAction)
+                Button("活动监视器") { open(.activity) }
                 Spacer()
                 Button("退出") { NSApp.terminate(nil) }
             }
+            .controlSize(.small)
         }
-        .padding(12)
-        .frame(width: 300)
+        .padding(14)
+        .frame(width: 320)
     }
 
     private var topItems: [ProcessItem] {
         Array(ProcessSort(key: .cpu, ascending: false).flatten(store.sections).prefix(5))
     }
+}
 
-    private func row(_ title: String, _ value: String, _ values: [Double?], _ color: Color, _ max: Double) -> some View {
-        HStack {
-            Text(title).frame(width: 44, alignment: .leading)
-            Text(value).monospacedDigit()
-            Spacer()
-            Sparkline(values: values, color: color, yMax: max)
-                .frame(width: 70, height: 20)
+private struct MeterRow: View {
+    let title: String
+    let value: String
+    let values: [Double?]
+    let color: Color
+    let yMax: Double?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).foregroundStyle(.secondary).frame(width: 36, alignment: .leading)
+            Text(value).monospacedDigit().lineLimit(1)
+            Spacer(minLength: 6)
+            Sparkline(values: values, color: color, yMax: yMax)
+                .frame(width: 64, height: 18)
         }
         .font(.callout)
         .accessibilityElement(children: .combine)

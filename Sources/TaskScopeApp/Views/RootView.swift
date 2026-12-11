@@ -5,6 +5,7 @@ import TaskScopeCore
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         NavigationSplitView {
@@ -24,6 +25,17 @@ struct RootView: View {
                 .environmentObject(model)
         }
         .confirmationDialog(
+            model.signalRequest?.title ?? "",
+            isPresented: signalPresented,
+            titleVisibility: .visible,
+            presenting: model.signalRequest
+        ) { request in
+            Button("发送 \(request.signal.name)", role: .destructive) { model.perform(request) }
+            Button("取消", role: .cancel) { model.signalRequest = nil }
+        } message: { request in
+            Text(request.message)
+        }
+        .confirmationDialog(
             model.terminationRequest?.title ?? "",
             isPresented: terminationPresented,
             titleVisibility: .visible,
@@ -36,7 +48,10 @@ struct RootView: View {
         }
         .overlay(alignment: .bottom) { ToastView() }
         .background(WindowAccessor { window in model.attach(window: window) })
-        .onAppear { model.windowDidAppear() }
+        .onAppear {
+            model.windowDidAppear()
+            model.openWindowHandler = { id in openWindow(id: id) }
+        }
         .onDisappear { model.windowDidDisappear() }
         .frame(minWidth: 820, minHeight: 520)
     }
@@ -47,6 +62,13 @@ struct RootView: View {
             set: { id in
                 if let id, let page = Page(rawValue: id) { model.page = page }
             }
+        )
+    }
+
+    private var signalPresented: Binding<Bool> {
+        Binding(
+            get: { model.signalRequest != nil },
+            set: { if !$0 { model.signalRequest = nil } }
         )
     }
 
@@ -121,6 +143,8 @@ private struct PageContainer: View {
             DetailsView(store: model.store)
         case .services:
             ServicesView(store: model.services)
+        case .activity:
+            ActivityView(store: model.store, performance: model.performance)
         }
     }
 }

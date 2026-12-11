@@ -4,7 +4,7 @@ import SwiftUI
 import TaskScopeCore
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case processes, performance, appHistory, startup, users, details, services
+    case processes, performance, appHistory, startup, users, details, services, activity
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .users: return "用户"
         case .details: return "详细信息"
         case .services: return "服务"
+        case .activity: return "活动监视器"
         }
     }
 
@@ -29,6 +30,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .users: return "person.2"
         case .details: return "list.bullet.rectangle"
         case .services: return "gearshape.2"
+        case .activity: return "gauge.with.dots.needle.33percent"
         }
     }
 
@@ -41,6 +43,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .users: return "5"
         case .details: return "6"
         case .services: return "7"
+        case .activity: return "8"
         }
     }
 
@@ -52,13 +55,15 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .startup: return "搜索启动项"
         case .users: return "搜索用户"
         case .services: return "搜索服务标签或路径"
+        case .activity: return "搜索进程名称、PID 或用户"
         }
     }
 }
 
 /// 与 Windows「更新速度」对应。
+/// Windows「更新速度」与活动监视器「更新频率」的合集。
 enum UpdateSpeed: String, CaseIterable, Identifiable {
-    case high, normal, low, paused
+    case high, normal, often, low, normally, paused
 
     var id: String { rawValue }
 
@@ -66,7 +71,9 @@ enum UpdateSpeed: String, CaseIterable, Identifiable {
         switch self {
         case .high: return "高（每 0.5 秒）"
         case .normal: return "正常（每 1 秒）"
+        case .often: return "经常（每 2 秒）"
         case .low: return "低（每 4 秒）"
+        case .normally: return "一般（每 5 秒）"
         case .paused: return "已暂停"
         }
     }
@@ -75,8 +82,44 @@ enum UpdateSpeed: String, CaseIterable, Identifiable {
         switch self {
         case .high: return 0.5
         case .normal: return 1
+        case .often: return 2
         case .low: return 4
+        case .normally: return 5
         case .paused: return nil
+        }
+    }
+}
+
+/// 菜单栏（托盘）图标显示的内容。
+enum MenuBarLabelStyle: String, CaseIterable, Identifiable {
+    case icon, cpu, cpuAndMemory, cpuGraph
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .icon: return "只显示图标"
+        case .cpu: return "图标和 CPU 百分比"
+        case .cpuAndMemory: return "CPU 和内存百分比"
+        case .cpuGraph: return "CPU 历史小图"
+        }
+    }
+}
+
+/// Dock 图标显示的内容（对应活动监视器「显示 › Dock 图标」）。
+enum DockIconMode: String, CaseIterable, Identifiable {
+    case appIcon, cpuUsage, cpuHistory, memory, network, disk
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .appIcon: return "应用图标"
+        case .cpuUsage: return "显示 CPU 使用率"
+        case .cpuHistory: return "显示 CPU 历史记录"
+        case .memory: return "显示内存使用率"
+        case .network: return "显示网络使用率"
+        case .disk: return "显示磁盘活动"
         }
     }
 }
@@ -92,6 +135,12 @@ enum SettingsKeys {
     static let historyInBackground = "historyRecordInBackground"
     static let historyPaused = "historyPaused"
     static let showMenuBarExtra = "showMenuBarExtra"
+    static let keepRunningInMenuBar = "keepRunningInMenuBar"
+    static let menuBarLabel = "menuBarLabelStyle"
+    static let dockIconMode = "dockIconMode"
+    static let activityTab = "activityTab"
+    static let activityFilter = "activityFilter"
+    static let activityColumnsPrefix = "activityColumns."
     static let alerts = "alertSettings"
     static let processColumns = "processTableColumns"
     static let detailColumns = "detailTableColumns"
@@ -133,6 +182,12 @@ final class AppSettings: ObservableObject {
             if let data = try? JSONEncoder().encode(alerts) { defaults.set(data, forKey: SettingsKeys.alerts) }
         }
     }
+    @Published var menuBarLabel: MenuBarLabelStyle {
+        didSet { defaults.set(menuBarLabel.rawValue, forKey: SettingsKeys.menuBarLabel) }
+    }
+    @Published var dockIconMode: DockIconMode {
+        didSet { defaults.set(dockIconMode.rawValue, forKey: SettingsKeys.dockIconMode) }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -150,9 +205,21 @@ final class AppSettings: ObservableObject {
         } else {
             alerts = AlertSettings()
         }
+        menuBarLabel = MenuBarLabelStyle(rawValue: defaults.string(forKey: SettingsKeys.menuBarLabel) ?? "") ?? .cpu
+        dockIconMode = DockIconMode(rawValue: defaults.string(forKey: SettingsKeys.dockIconMode) ?? "") ?? .appIcon
+    }
+
+    /// 托盘图标默认显示（应用运行时）；关闭主窗口后是否继续在菜单栏运行由
+    /// `keepRunningInMenuBar` 决定，默认关闭（不常驻）。
+    static func registerDefaults(_ defaults: UserDefaults = .standard) {
+        defaults.register(defaults: [
+            SettingsKeys.showMenuBarExtra: true,
+            SettingsKeys.keepRunningInMenuBar: false,
+        ])
     }
 
     var showMenuBarExtra: Bool { defaults.bool(forKey: SettingsKeys.showMenuBarExtra) }
+    var keepRunningInMenuBar: Bool { defaults.bool(forKey: SettingsKeys.keepRunningInMenuBar) }
 
     /// 读取保存的表格列配置（JSON）。
     func load<T: Decodable>(_ type: T.Type, key: String) -> T? {

@@ -31,6 +31,9 @@ public final class SamplingService: @unchecked Sendable {
     private var diskSampler: DiskSampler?
     private var networkSampler: NetworkSampler?
     private var gpuSampler: GPUSampler?
+    private let nettop = NettopMonitor()
+    private let sandbox = SandboxCache()
+    private let ownUID = getuid()
     private var processEngine = ProcessMetricsEngine()
     private var systemEngine = SystemMetricsEngine()
     private var lastTimestamp: TimeInterval?
@@ -88,7 +91,8 @@ public final class SamplingService: @unchecked Sendable {
 
         let now = ProcessInfo.processInfo.systemUptime
         let ticks = systemSampler.cpuTicks()
-        let rawProcesses = processSampler.sample()
+        var rawProcesses = processSampler.sample()
+        enrich(&rawProcesses)
         let apps = RunningApps.descriptors()
         let records = processEngine.ingest(rawProcesses, timestamp: now) { UserDirectory.shared.name(for: $0) }
 
@@ -99,7 +103,8 @@ public final class SamplingService: @unchecked Sendable {
             interfaces: networkSampler.sample(),
             gpus: gpuSampler.sample(),
             loadAverage: systemSampler.loadAverage(),
-            bootDate: Sysctl.bootDate()
+            bootDate: Sysctl.bootDate(),
+            battery: PowerSources.battery()
         )
         let system = systemEngine.ingest(rawSystem, timestamp: now)
 
@@ -118,5 +123,50 @@ public final class SamplingService: @unchecked Sendable {
         )
         let handler = self.handler
         Task { @MainActor in handler(result) }
+    }
+
+    /// 补充来自其他数据源的逐进程指标：网络（nettop）、GPU 时间、阻止睡眠、窗口、沙盒。
+    private func enrich(_ samples: inout [RawProcessSample]) {
+        let uidByPID = Dictionary(samples.map { ($0.identity.pid, $0.uid) }, uniquingKeysWith: { a, _ in a })
+        let net = nettop.snapshot()
+        let netSeesOthers = net.reportedPIDs.contains { uidByPID[$0].map { $0 != ownUID } ?? false }
+        let gpu = GPUClientSampler.sample()
+        let assertions = PowerAssertions.byProcess()
+        let windows = WindowOwners.pids()
+        var sandboxBudget = 40
+
+        for i in samples.indices {
+            let pid = samples[i].identity.pid
+            let isOwn = samples[i].uid == ownUID
+            var x = samples[i].extras
+
+            if let status = net.status {
+                x.networkBytesIn = .withoutValue(status)
+                x.networkBytesOut = .withoutValue(status)
+            } else if net.bytesIn[pid] != nil || isOwn || netSeesOthers {
+                // nettop 没有列出的进程没有网络连接，记为 0。
+                x.networkBytesIn = .value(net.bytesIn[pid] ?? 0)
+                x.networkBytesOut = .value(net.bytesOut[pid] ?? 0)
+            } else {
+                x.networkBytesIn = .denied
+                x.networkBytesOut = .denied
+            }
+
+            if let gpu {
+                // 没有 GPU 用户客户端的进程不可能提交 GPU 工作，记为 0。
+                x.gpuTimeNanos = .value(gpu[pid] ?? 0)
+            }
+            if let assertions {
+                x.sleepAssertions = .value(assertions[pid] ?? [])
+            } else {
+                x.sleepAssertions = .unavailable
+            }
+            if let windows {
+                x.hasWindows = .value(windows.contains(pid))
+            }
+            x.sandboxed = sandbox.lookup(samples[i].executablePath, budget: &sandboxBudget)
+            samples[i].extras = x
+        }
+        nettop.retain(pids: Set(uidByPID.keys))
     }
 }

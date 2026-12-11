@@ -35,6 +35,9 @@ private struct GeneralSettings: View {
             Toggle("进程页按类型分组（应用 / 后台进程 / 系统进程）", isOn: $settings.groupByType)
             Toggle("按用量给 CPU、内存单元格加底色", isOn: $settings.heatColoring)
             Toggle("窗口置顶", isOn: $settings.alwaysOnTop)
+            Picker("Dock 图标", selection: $settings.dockIconMode) {
+                ForEach(DockIconMode.allCases) { Text($0.title).tag($0) }
+            }
         }
         .formStyle(.grouped)
     }
@@ -42,16 +45,17 @@ private struct GeneralSettings: View {
 
 private struct HistorySettings: View {
     @EnvironmentObject private var settings: AppSettings
-    @AppStorage(SettingsKeys.showMenuBarExtra) private var showMenuBarExtra = false
+    @AppStorage(SettingsKeys.showMenuBarExtra) private var showMenuBarExtra = true
+    @AppStorage(SettingsKeys.keepRunningInMenuBar) private var keepRunning = false
 
     var body: some View {
         Form {
             Toggle("在 TaskScope 运行时记录应用历史", isOn: $settings.historyEnabled)
             Toggle("主窗口关闭后继续在后台记录", isOn: $settings.historyInBackground)
-                .disabled(!showMenuBarExtra)
-            Text(showMenuBarExtra
-                 ? "开启后，只要菜单栏概览还在运行，就会继续记录。默认关闭。"
-                 : "需要先在「菜单栏」中开启菜单栏概览：否则关闭主窗口时 TaskScope 会退出。")
+                .disabled(!(showMenuBarExtra && keepRunning))
+            Text(showMenuBarExtra && keepRunning
+                 ? "开启后，只要 TaskScope 还在菜单栏运行，就会继续记录。默认关闭。"
+                 : "需要先在「菜单栏」中开启「关闭主窗口后继续在菜单栏运行」：否则关闭主窗口时 TaskScope 会退出。")
                 .font(.caption).foregroundStyle(.secondary)
             Stepper("保留 \(settings.historyRetentionDays) 天", value: $settings.historyRetentionDays, in: 1...90)
             Text("历史只包含 TaskScope 自己采集到的数据。最近 48 小时按小时保存，更早的按天合并。")
@@ -112,13 +116,22 @@ private struct AlertSettingsView: View {
 }
 
 private struct MenuBarSettings: View {
-    @AppStorage(SettingsKeys.showMenuBarExtra) private var showMenuBarExtra = false
+    @EnvironmentObject private var settings: AppSettings
+    @AppStorage(SettingsKeys.showMenuBarExtra) private var showMenuBarExtra = true
+    @AppStorage(SettingsKeys.keepRunningInMenuBar) private var keepRunning = false
 
     var body: some View {
         Form {
-            Toggle("在菜单栏显示概览", isOn: $showMenuBarExtra)
-            Text("默认关闭。开启后，关闭主窗口时 TaskScope 继续在菜单栏运行并采样；关闭时，关闭主窗口即退出 TaskScope。")
+            Toggle("显示菜单栏图标", isOn: $showMenuBarExtra)
+            Picker("图标内容", selection: $settings.menuBarLabel) {
+                ForEach(MenuBarLabelStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .disabled(!showMenuBarExtra)
+            Toggle("关闭主窗口后继续在菜单栏运行", isOn: $keepRunning)
+                .disabled(!showMenuBarExtra)
+            Text("菜单栏图标在 TaskScope 运行时显示，点按可查看 CPU、内存、网络、磁盘和占用最高的进程。「继续在菜单栏运行」默认关闭：关闭主窗口即退出 TaskScope；开启后，关闭主窗口时 TaskScope 留在菜单栏继续采样，可从菜单栏重新打开主窗口。")
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .formStyle(.grouped)
     }

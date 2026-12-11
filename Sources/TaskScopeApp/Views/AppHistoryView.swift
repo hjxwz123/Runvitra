@@ -11,6 +11,10 @@ struct HistoryTableRow: Identifiable {
     let diskWrite: UInt64
     let peakMemory: UInt64
     let observed: Double
+    let network: Double
+    let hasNetwork: Bool
+    let energy: Double
+    let hasEnergy: Bool
 
     init(_ row: HistoryRow) {
         id = row.key
@@ -22,6 +26,10 @@ struct HistoryTableRow: Identifiable {
         diskWrite = row.usage.diskWriteBytes
         peakMemory = row.usage.peakMemoryBytes
         observed = row.usage.observedSeconds
+        network = Double(row.usage.networkBytes ?? 0)
+        hasNetwork = row.usage.networkBytes != nil
+        energy = Double(row.usage.energyNanojoules ?? 0) / 1e9
+        hasEnergy = row.usage.energyNanojoules != nil
     }
 }
 
@@ -55,7 +63,8 @@ struct AppHistoryView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 440)
+                .labelsHidden()
+                .frame(minWidth: 220, maxWidth: 440)
                 Toggle("仅显示应用", isOn: $appsOnly)
                     .toggleStyle(.checkbox)
                 Spacer()
@@ -96,6 +105,22 @@ struct AppHistoryView: View {
                     Text(Format.bytes(row.peakMemory)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 80, ideal: 100)
+                TableColumn("网络", value: \HistoryTableRow.network) { row in
+                    Text(row.hasNetwork ? Format.bytes(UInt64(row.network)) : "—")
+                        .monospacedDigit()
+                        .foregroundStyle(row.hasNetwork ? .primary : .tertiary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .help(row.hasNetwork ? "接收与发送合计" : "这段时间没有可用的网络数据")
+                }
+                .width(min: 70, ideal: 90)
+                TableColumn("CPU 能耗", value: \HistoryTableRow.energy) { row in
+                    Text(row.hasEnergy ? Format.energy(joules: row.energy) : "—")
+                        .monospacedDigit()
+                        .foregroundStyle(row.hasEnergy ? .primary : .tertiary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .help(row.hasEnergy ? "内核统计的 CPU 能耗" : "没有能耗数据（仅 Apple 芯片提供，且只能读取自己的进程）")
+                }
+                .width(min: 70, ideal: 90)
                 TableColumn("观测到运行", value: \HistoryTableRow.observed) { row in
                     Text(Format.duration(row.observed)).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
                 }
@@ -109,7 +134,7 @@ struct AppHistoryView: View {
             }
 
             FooterBar {
-                Text("网络用量：不支持（macOS 没有逐进程网络流量的公开接口）")
+                Text("网络用量来自系统 nettop 工具（自记录开始起计）；「—」表示没有数据，不是 0。")
                 Spacer()
                 Text("数据文件：\(history.fileURL.path)").lineLimit(1).truncationMode(.middle)
                     .textSelection(.enabled)
@@ -138,17 +163,20 @@ struct AppHistoryView: View {
                 Text("这些数据由 TaskScope 在自身运行期间采集，不是系统开机以来的完整记录；TaskScope 未运行、更新暂停或记录暂停时没有数据。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
                 Text(coverageText(covered: covered))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
                 if let error = history.lastError {
                     Text("保存失败：\(error)").font(.caption).foregroundStyle(.red)
                 }
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
-        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .background(state.isRecording ? Color.clear : Color.orange.opacity(0.08))
         .accessibilityElement(children: .combine)
     }
