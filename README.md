@@ -28,7 +28,7 @@
 - **One process page for everything.** Task Manager's *Processes* and *Details* and Activity Monitor's seven tabs are a single page. A row of live tiles across the top (Overview, CPU, Memory, Energy, Disk, Network, GPU) shows whole-system numbers and doubles as a "lens" that switches the columns. The same table can be grouped by type, flat, or a process tree, with the inspector on the right.
 - **Complete.** Per-process compressed memory, Mach ports, packets and listening ports; *Applications in last 12 hours*, Sample Process, Spindump, System Diagnostics, Send Signal, Dock icon graphs and floating windows; plus **fan speeds, temperatures and fan control**.
 - **Honest.** Every number is either measured or clearly marked *waiting for first sample*, *no permission* or *not supported*. Nothing that couldn't be read is shown as 0, and nothing is estimated.
-- **Stays out of the way.** The close button only closes the window: Runvitra keeps working in the menu bar, and you quit it from the menu bar icon. The expensive sources (`top`, `nettop`, the port scan, fan sensors) are read only when the page you're looking at uses them, and with the window closed or covered only whole-system numbers are sampled. It updates every 2 seconds by default; change that in Settings.
+- **Stays out of the way.** The close button only closes the window: Runvitra keeps working in the menu bar, and you quit it from the menu bar icon. The expensive sources (`top`, `nettop`, the port scan, fan sensors) are read only when the page you're looking at uses them, and with the window closed or covered only whole-system numbers are sampled. The process table is a native AppKit table that only redraws the cells whose value changed. It updates every 2 seconds by default; change that in Settings.
 - **Safe by default.** No kernel extension, and nothing privileged keeps running in the background. Spindump and System Diagnostics ask for your administrator password through the standard macOS dialog every time. Fan control does too, unless you turn on *Passwordless Fan Control*: you authorize once, and Runvitra installs a small helper that accepts only fan commands and only from administrator accounts. Quit and Force Quit are separate actions, and the PID and start time are checked again before any signal is sent.
 - **Your data stays on your Mac.** No analytics. History lives in `~/Library/Application Support/Runvitra`. The only network request is *Check for Updates*: when you click it (or turn on automatic checks) Runvitra asks GitHub once for the latest version, and sends nothing about your Mac.
 - **Matches your Mac.** Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick. The interface is in English and Simplified Chinese: it follows your macOS language, or you can choose one in Settings.
@@ -183,7 +183,7 @@ flowchart LR
         T[top · nettop · launchctl · NSWorkspace]
     end
     SMC["RunvitraSMC · runvitra-fan<br/>fans and temperatures"]
-    App["RunvitraApp<br/>SwiftUI · Canvas"]
+    App["RunvitraApp<br/>SwiftUI · AppKit table · Canvas"]
     Mac --> Core
     App --> Core
     App --> Mac
