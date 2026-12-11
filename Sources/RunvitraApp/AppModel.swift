@@ -124,6 +124,8 @@ final class AppModel: ObservableObject {
     @Published var signalRequest: SignalRequest?
     @Published var showRunTask = false
     @Published var showLicense = false
+    /// 关于页滚动到的位置（"license"：许可证声明）。
+    @Published var aboutScrollTarget: String?
     @Published var terminationRequest: TerminationRequest?
     @Published var toast: ToastMessage?
     @Published private(set) var windowVisible = false

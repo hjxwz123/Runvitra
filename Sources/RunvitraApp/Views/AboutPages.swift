@@ -298,6 +298,7 @@ struct AboutPage: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(spacing: 18) {
                 VStack(spacing: 10) {
@@ -357,6 +358,7 @@ struct AboutPage: View {
                     .settingsRowSeparator()
                 }
                 .frame(maxWidth: 520)
+                .id("license")
 
                 Text("数据只保存在本机，不上传。")
                     .font(.system(size: 11))
@@ -365,6 +367,11 @@ struct AboutPage: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
+        }
+        .onChange(of: model.aboutScrollTarget) { _, target in
+            guard let target else { return }
+            withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(target, anchor: .bottom) }
+        }
         }
     }
 

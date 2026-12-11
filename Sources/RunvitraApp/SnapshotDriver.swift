@@ -73,13 +73,13 @@ final class SnapshotDriver {
                 shot(model.window, "\(page.rawValue)-\(suffix)")
             }
 
-            // 关于页全貌（窗口临时加高，看到许可证声明）。
-            model.window?.setContentSize(NSSize(width: 1180, height: 1040))
+            // 关于页滚动到许可证声明。
             model.page = .about
-            await sleep(1.5)
-            shot(model.window, "about-full-\(suffix)")
-            model.window?.setContentSize(NSSize(width: 1180, height: 760))
-            await sleep(0.5)
+            await sleep(1.0)
+            model.aboutScrollTarget = "license"
+            await sleep(1.2)
+            shot(model.window, "about-license-\(suffix)")
+            model.aboutScrollTarget = nil
 
             // 设置页的每个分类。
             model.page = .settings
