@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import RunvitraCore
+import RunvitraMac
 
 struct SettingsView: View {
     var body: some View {
