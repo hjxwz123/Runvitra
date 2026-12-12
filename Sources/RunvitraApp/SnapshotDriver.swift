@@ -1406,6 +1406,7 @@ final class SnapshotDriver {
         case nil: detail = "没有结果"
         }
         check("检查更新：请求完成", model.updates.verdict != nil, "\(detail)，用时 \(Format.fixed(Date().timeIntervalSince(started), 1)) 秒")
+        model.updates.reset()
     }
 
     private func dockTiles(_ model: AppModel) async {

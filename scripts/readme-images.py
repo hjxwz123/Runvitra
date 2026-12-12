@@ -68,10 +68,12 @@ FALLBACK = None
 
 
 def load(directory, name):
-    path = os.path.join(directory, name)
-    if not os.path.exists(path) and FALLBACK:
-        path = os.path.join(FALLBACK, name)
-    return Image.open(path).convert("RGBA")
+    # Prefer the window-server capture (real-*.png): cacheDisplay shots can't
+    # draw Liquid Glass and show it as solid white in dark mode.
+    for candidate in (os.path.join(directory, "real-" + name), os.path.join(directory, name)):
+        if os.path.exists(candidate):
+            return Image.open(candidate).convert("RGBA")
+    return Image.open(os.path.join(FALLBACK, name)).convert("RGBA")
 
 
 def hero(directory, theme):

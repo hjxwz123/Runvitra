@@ -35,6 +35,12 @@ final class UpdateChecker: ObservableObject {
         return nil
     }
 
+    /// 回到未检查的状态（自检用：检查结果不留在之后的截图里）。
+    func reset() {
+        guard !isChecking else { return }
+        state = .idle
+    }
+
     func check() async {
         guard !isChecking else { return }
         state = .checking
