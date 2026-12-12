@@ -89,10 +89,8 @@ final class SnapshotDriver {
                 model.page = page
                 await sleep(2.5)
                 shot(model.window, "\(page.rawValue)-\(suffix)")
-                // 液态玻璃要由窗口服务器合成，cacheDisplay 画不出来：几个主要页面再用 screencapture 拍一张真实的。
-                if [.processes, .performance, .about, .settings].contains(page) {
-                    await windowServerShot(model.window, "real-\(page.rawValue)-\(suffix)")
-                }
+                // 液态玻璃要由窗口服务器合成，cacheDisplay 画不出来：每页再用 screencapture 拍一张真实的。
+                await windowServerShot(model.window, "real-\(page.rawValue)-\(suffix)")
             }
 
             // 设置页的每个分类。
@@ -140,6 +138,7 @@ final class SnapshotDriver {
                     model.inspectorTab = tab
                     await sleep(1.8)
                     shot(model.window, "inspector-\(tab.rawValue)-\(suffix)")
+                    if tab == .files { await windowServerShot(model.window, "real-inspector-\(tab.rawValue)-\(suffix)") }
                 }
                 model.inspectorTab = .overview
                 model.showInspector = false
@@ -154,6 +153,7 @@ final class SnapshotDriver {
                 }
                 await sleep(1.8)
                 shot(model.window, "processes-port-search-\(suffix)")
+                await windowServerShot(model.window, "real-processes-port-search-\(suffix)")
                 model.showInspector = false
                 model.processSelection = []
                 model.processLayout = .grouped
@@ -1272,6 +1272,7 @@ final class SnapshotDriver {
         }
         if let panel {
             shot(panel, "menubar-panel-\(suffix)")
+            await windowServerShot(panel, "real-menubar-panel-\(suffix)")
             // 再点一次按钮关闭面板，让 MenuBarExtra 的开合状态保持一致（只 orderOut 的话，
             // 下一次点按会被当成「关闭」）。
             button.performClick(nil)
