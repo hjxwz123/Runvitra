@@ -72,8 +72,20 @@ public enum CodeSignature {
             signer = SecCertificateCopySubjectSummary(leaf) as String?
         }
         let validity: CodeSignatureInfo.Validity = status == errSecSuccess ? .valid : .invalid("OSStatus \(status)")
-        // Apple 平台二进制：没有团队 ID，叶证书为 Apple 自己的签名证书。
-        let isApple = team == nil && (signer == "Software Signing" || signer?.hasPrefix("Apple ") == true)
+        // Apple 平台二进制：没有团队 ID，签名链满足「anchor apple」（Apple 自己的签名证书）。
+        // 叶证书的名字随系统版本变化（macOS 15「Software Signing」，macOS 26「macOS Software Signing」），只作后备。
+        let namedApple = signer == "Software Signing" || signer?.hasSuffix(" Software Signing") == true || signer?.hasPrefix("Apple ") == true
+        let isApple = team == nil && validity == .valid && (satisfiesAnchorApple(code) || namedApple)
         return CodeSignatureInfo(validity: validity, signer: signer, teamIdentifier: team, isApple: isApple)
+    }
+
+    private static let anchorApple: SecRequirement? = {
+        var requirement: SecRequirement?
+        return SecRequirementCreateWithString("anchor apple" as CFString, [], &requirement) == errSecSuccess ? requirement : nil
+    }()
+
+    private static func satisfiesAnchorApple(_ code: SecStaticCode) -> Bool {
+        guard let anchorApple else { return false }
+        return SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSDoNotValidateResources), anchorApple) == errSecSuccess
     }
 }

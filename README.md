@@ -31,7 +31,7 @@
 - **Stays out of the way.** The close button only closes the window: Runvitra keeps working in the menu bar, and you quit it from the menu bar icon. The expensive sources (`top`, `nettop`, the port scan, fan sensors) are read only when the page you're looking at uses them, and with the window closed or covered only whole-system numbers are sampled. The process table is a native AppKit table that only redraws the cells whose value changed. It updates every 2 seconds by default; change that in Settings.
 - **Safe by default.** No kernel extension, and nothing privileged keeps running in the background. Spindump and System Diagnostics ask for your administrator password through the standard macOS dialog every time. Fan control does too, unless you turn on *Passwordless Fan Control*: you authorize once, and Runvitra installs a small helper that accepts only fan commands and only from administrator accounts. Quit and Force Quit are separate actions, and the PID and start time are checked again before any signal is sent.
 - **Your data stays on your Mac.** No analytics. History lives in `~/Library/Application Support/Runvitra`. The only network request is *Check for Updates*: when you click it (or turn on automatic checks) Runvitra asks GitHub once for the latest version, and sends nothing about your Mac.
-- **Matches your Mac.** Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick. The interface is in English and Simplified Chinese: it follows your macOS language, or you can choose one in Settings.
+- **Matches your Mac.** On macOS 26 the sidebar and the header controls are Liquid Glass; earlier systems get a frosted fallback. Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick. The interface is in English and Simplified Chinese: it follows your macOS language, or you can choose one in Settings.
 
 ## Features
 
@@ -44,8 +44,8 @@
 | **Startup items** | launchd login items and agents that can be identified reliably. Runvitra's own login item is in *Settings › General* (with an optional menu-bar-only start); everything else links to *System Settings › Login Items & Extensions*. |
 | **Users** | Logged-in users next to accounts that only own background processes, with resources totalled per user. |
 | **Services** | launchd services and their state, per user and system-wide. Read-only. |
-| **Settings** | Inside the main window (<kbd>⌘,</kbd>). Language (system / English / 简体中文), appearance (system / light / dark, nine accent colours), launch at login and what the close button does, update speed, menu bar and Dock icons, app history, alerts, privacy and updates. |
-| **Repository & About** | A repository banner with links to the source, releases, issues, CI and the parity document, plus licence and version cards; the About page has the version, *Check for Updates*, this Mac's system, processor and memory, and the copyright and licence notice. |
+| **Settings** | Inside the main window (<kbd>⌘,</kbd>). Language (system / English / 简体中文), appearance (system / light / dark, nine accent colours), launch at login and what the close button does, update speed, menu bar and Dock icons, passwordless fan control, app history, alerts and updates. |
+| **About** | Version, *Check for Updates*, and links to the repository, issues and licence. |
 | **Menu bar** | A tray icon with four styles (icon, CPU %, CPU + memory, CPU graph). The panel shows CPU, memory, network and disk tiles, fans, the battery and the top processes, with *Open Runvitra*, *Settings* and *Quit*. |
 | **Battery** | A battery icon filled to the actual charge and coloured by level (green on power; on battery green above half, yellow below, orange under 20%, red under 10%), with a bolt while charging and a plug when it's on power but not charging (optimized charging or a charge limit). Whether it's charging comes from the current the battery controller reports, and it updates as soon as you plug in or unplug; the Energy lens also shows battery power, cycle count and temperature. |
 
@@ -88,20 +88,20 @@ How each feature is implemented on macOS, its limits and its verification status
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/en/settings.png" alt="Appearance settings"><br><sub><b>Settings</b>: follow the system or fix light / dark, and pick an accent colour</sub></td>
-    <td width="50%"><img src="docs/images/en/repository.png" alt="Repository page"><br><sub><b>Repository</b>: links to the source, releases and issues, plus licence and version</sub></td>
+    <td width="50%"><img src="docs/images/en/about.png" alt="About page"><br><sub><b>About</b>: version, <i>Check for Updates</i>, repository, issues and licence</sub></td>
   </tr>
 </table>
 
 ## Honest numbers
 
-macOS only lets an ordinary app read resource usage for its own processes. Runvitra doesn't elevate itself; for other users' processes it shows CPU, memory, threads, compressed memory and port counts through the system's `top` (which macOS allows to read every process). What neither can read is labelled as such:
+macOS only lets an ordinary app read resource usage for its own processes. Runvitra doesn't elevate itself; for other users' processes it shows CPU, memory, threads, compressed memory and port counts through the system's `top` (which macOS allows to read every process). What neither can read is labelled as such. The process table uses a symbol (hover it for the reason); the inspector and other pages spell it out:
 
 | Shown | Meaning |
 | --- | --- |
 | `12.5%`, `0 B/s` | Measured. 0 really is 0 |
-| Waiting for first sample | Rates need two samples; the first result isn't in yet |
-| No permission | The process belongs to another user (such as root or `_windowserver`) and no system tool reports this value (for example disk I/O) |
-| Not supported | This Mac has no reliable public source for it |
+| `…` | Waiting for the first sample: rates need two samples |
+| 🔒 | No permission: the process belongs to another user (such as root or `_windowserver`) and no system tool reports this value (for example disk I/O) |
+| `—` | Not supported: this Mac has no reliable public source for it |
 
 ## Install
 
@@ -113,7 +113,7 @@ Runvitra can't run in the App Sandbox: the sandbox blocks reading other processe
 
 ## Build from source
 
-Requires macOS 14 or later and Xcode 15 or later (Swift 5.9+).
+Requires macOS 14 or later and Xcode 15 or later (Swift 5.9+). Build with Xcode 26 to get Liquid Glass on macOS 26; older Xcode versions build the frosted fallback.
 
 ```bash
 swift test                          # unit and integration tests
@@ -159,7 +159,7 @@ swift test   # RunvitraCore only: CPU deltas, grouping, search and sort, ports, 
 | Per-process network bytes and packets (`nettop`) | Nothing; nettop sees every user's processes |
 | Spindump, System Diagnostics | Administrator password, asked by macOS each time |
 | Fan speeds and temperatures | Nothing |
-| Changing fan speed | Administrator password, asked by macOS each time; the bundled `runvitra-fan` exits as soon as it has written the value. With *Passwordless Fan Control* on: one authorization installs `runvitra-fan` as a root-owned setuid helper in `/Library/PrivilegedHelperTools`. It accepts only fan commands, works only for administrator accounts, never stays running, and can be removed from Settings › Privacy |
+| Changing fan speed | Administrator password, asked by macOS each time; the bundled `runvitra-fan` exits as soon as it has written the value. With *Passwordless Fan Control* on: one authorization installs `runvitra-fan` as a root-owned setuid helper in `/Library/PrivilegedHelperTools`. It accepts only fan commands, works only for administrator accounts, never stays running, and can be removed in Settings › General |
 | Open Runvitra at login | Nothing; macOS may ask you to approve it in *Login Items & Extensions* |
 | Reading the "Open at Login" list | *Automation › System Events*, asked only when you click the button |
 | CPU / memory alerts | Notifications, asked only when you turn alerts on |
@@ -195,7 +195,7 @@ flowchart LR
 Every push runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 1. **Linux**: the core unit tests in a `swift:6.1` container.
-2. **macOS 15**: all tests, including integration tests against the real system, then a universal `Runvitra.app`.
+2. **macOS 26** (Xcode 26): all tests, including integration tests against the real system, then a universal `Runvitra.app`.
 3. **Self-test**: the packaged app starts under `lldb` in `--ui-snapshot` mode and drives itself through more than 100 checks. They cover sampling, `top` and `nettop` data, every sort key, filters, ports, CSV, signals, priority, Quit and Force Quit, PID-reuse protection, running a task without a shell, startup items and launch at login, services, users, history and *Applications in last 12 hours*, Spindump and System Diagnostics, the fan helper and the passwordless helper's install, use and removal (with passwordless `sudo` on the CI machine), real clicks on the header buttons, closing the window and reopening it from the background, appearance switching, the English interface (no untranslated text), the Settings page, *Check for Updates*, the menu bar icon, floating windows and Dock icons. It also records Runvitra's own memory use in the foreground and background.
 4. **Screenshots**: every page, lens, layout, inspector tab and settings category in light and dark, in Chinese and English, plus every page at the smallest window size, uploaded with `selftest.txt`. The CI virtual machine has no fans, so the fan page is screenshotted with mock values clearly labelled as preview data. Any failed check fails CI.
 5. **Release**: pushing a `v*` tag creates a GitHub Release with the packaged app attached.
@@ -219,6 +219,6 @@ docs/feature-parity.md     feature-by-feature comparison with Task Manager and A
 
 ## License
 
-Runvitra is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You are free to use, study, modify and redistribute it; if you distribute a modified version, or let others use a modified version over a network, you must make its complete source code available under the same licence. Runvitra comes with no warranty; see the licence for details.
+[AGPL-3.0](LICENSE)
 
 Copyright © 2026 hjxwz123
