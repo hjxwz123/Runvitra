@@ -62,6 +62,17 @@ jobs:
           mkdir -p snapshots
           sudo DevToolsSecurity -enable || true
           (sleep 25; screencapture -x snapshots/screen-25s.png) &
+          # 应用请求时用 screencapture 拍它的窗口（cacheDisplay 画不出液态玻璃）。
+          (for i in $(seq 1 6000); do
+             if [ -f snapshots/.capture-request ]; then
+               read -r wid name < snapshots/.capture-request
+               mkdir -p "snapshots/$(dirname "$name")"
+               screencapture -x -o -l "$wid" "snapshots/$name.png" || true
+               rm -f snapshots/.capture-request; touch snapshots/.capture-done
+             fi
+             [ -f snapshots/selftest.txt ] && ! pgrep -x Runvitra >/dev/null && break
+             sleep 0.25
+           done) &
           # 正常约 15 分钟跑完；20 分钟还没结束多半是卡住了：对进程取样，记下每个线程卡在哪里。
           # SIGABRT 让 lldb 停下并打印全部线程的调用栈（见下面的 grep）。
           (sleep 1200; if pgrep -x Runvitra >/dev/null; then screencapture -x snapshots/screen-hang.png; pkill -ABRT -x Runvitra; fi) &

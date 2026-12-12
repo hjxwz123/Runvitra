@@ -89,6 +89,10 @@ final class SnapshotDriver {
                 model.page = page
                 await sleep(2.5)
                 shot(model.window, "\(page.rawValue)-\(suffix)")
+                // 液态玻璃要由窗口服务器合成，cacheDisplay 画不出来：几个主要页面再用 screencapture 拍一张真实的。
+                if [.processes, .performance, .about, .settings].contains(page) {
+                    await windowServerShot(model.window, "real-\(page.rawValue)-\(suffix)")
+                }
             }
 
             // 设置页的每个分类。
@@ -1494,6 +1498,22 @@ final class SnapshotDriver {
             return
         }
         shots.append("\(name).png: \(save(view: view, name: name) ? "ok" : "failed")")
+    }
+
+    /// 请 CI 脚本用 screencapture 拍这个窗口（窗口服务器合成的画面，含真实的玻璃效果）。
+    /// 应用写请求文件，脚本拍完写完成文件；本地运行没有脚本时等 4 秒后跳过。
+    private func windowServerShot(_ window: NSWindow?, _ shortName: String) async {
+        guard let window else { return }
+        let name = shotPrefix + shortName
+        let request = directory.appendingPathComponent(".capture-request")
+        let done = directory.appendingPathComponent(".capture-done")
+        try? FileManager.default.removeItem(at: done)
+        guard (try? "\(window.windowNumber) \(name)\n".write(to: request, atomically: true, encoding: .utf8)) != nil else { return }
+        await waitUntil(4) { FileManager.default.fileExists(atPath: done.path) }
+        let ok = FileManager.default.fileExists(atPath: directory.appendingPathComponent(name + ".png").path)
+        shots.append("\(name).png: \(ok ? "ok (screencapture)" : "skipped (no capture helper)")")
+        try? FileManager.default.removeItem(at: request)
+        try? FileManager.default.removeItem(at: done)
     }
 
     @discardableResult
