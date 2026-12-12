@@ -81,10 +81,10 @@ extension View {
             .shadow(color: .black.opacity(LiquidGlass.isAvailable ? 0 : 0.06), radius: 8, y: 2)
     }
 
-    /// 胶囊控件（搜索框、页眉按钮组）。
-    func glassCapsule() -> some View {
+    /// 胶囊控件（搜索框、页眉按钮组），高度固定为 `height`。
+    func glassCapsule(height: CGFloat = 32) -> some View {
         self
-            .background { GlassLayer(shape: Capsule(), cornerRadius: nil) }
+            .background { GlassLayer(shape: Capsule(), cornerRadius: height / 2) }
             .overlay(Capsule().strokeBorder(Theme.glassEdge, lineWidth: 1).allowsHitTesting(false))
     }
 }
@@ -92,8 +92,7 @@ extension View {
 /// 玻璃底：一层淡底色，macOS 26 上再叠系统的 Liquid Glass。
 private struct GlassLayer<S: Shape>: View {
     let shape: S
-    /// nil：胶囊（圆角随高度变化）。
-    let cornerRadius: CGFloat?
+    let cornerRadius: CGFloat
 
     var body: some View {
         ZStack {
@@ -110,37 +109,26 @@ private struct GlassLayer<S: Shape>: View {
 }
 
 #if compiler(>=6.2)
-/// 不接收鼠标事件的 NSGlassEffectView。
+/// 不接收鼠标事件的 NSGlassEffectView。圆角只在变化时设置（不在 layout 里改，避免布局循环）。
 @available(macOS 26.0, *)
 private struct GlassBackdrop: NSViewRepresentable {
-    let cornerRadius: CGFloat?
+    let cornerRadius: CGFloat
 
     func makeNSView(context: Context) -> PassthroughGlassView {
         let view = PassthroughGlassView()
         view.style = .regular
-        update(view)
+        view.cornerRadius = cornerRadius
         return view
     }
 
-    func updateNSView(_ view: PassthroughGlassView, context: Context) { update(view) }
-
-    private func update(_ view: PassthroughGlassView) {
-        view.isCapsule = cornerRadius == nil
-        if let cornerRadius, view.cornerRadius != cornerRadius { view.cornerRadius = cornerRadius }
-        view.needsLayout = true
+    func updateNSView(_ view: PassthroughGlassView, context: Context) {
+        if view.cornerRadius != cornerRadius { view.cornerRadius = cornerRadius }
     }
 }
 
 @available(macOS 26.0, *)
 final class PassthroughGlassView: NSGlassEffectView {
-    var isCapsule = false
-
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func layout() {
-        super.layout()
-        if isCapsule, cornerRadius != bounds.height / 2 { cornerRadius = bounds.height / 2 }
-    }
 }
 #endif
 
