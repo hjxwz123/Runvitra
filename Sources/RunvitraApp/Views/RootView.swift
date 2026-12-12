@@ -19,7 +19,7 @@ struct RootView: View {
                 .id(ViewIdentity(accent: settings.accent, language: settings.language))
         } detail: {
             PageContainer(page: model.page)
-                .padding(.top, 6)
+                .padding(.top, 12)
                 // 内容区始终等于窗口剩余的宽度：即使某个页面的最小宽度超出，也只在内容区右侧被裁掉。
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .clipped()

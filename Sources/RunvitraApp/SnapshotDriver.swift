@@ -1333,7 +1333,7 @@ final class SnapshotDriver {
         for size in [NSSize(width: 960, height: 600), NSSize(width: 1000, height: 650)] {
             model.window?.setContentSize(size)
             await sleep(1.0)
-            // 窗口整体大小（隐藏了标题栏，内容延伸到红绿灯下方；最小尺寸约束的是标题栏以下的区域，最多相差一个标题栏高度）。
+            // 窗口整体大小（最小尺寸约束的是工具栏以下的区域，最多相差一个工具栏高度）。
             let actual = model.window?.frame.size ?? .zero
             // 标题栏高度随系统变化（macOS 15 为 28，macOS 26 为 32）。
             let titlebar = model.window.map { $0.frame.height - $0.contentLayoutRect.height } ?? 28
@@ -1341,10 +1341,24 @@ final class SnapshotDriver {
                   abs(actual.width - size.width) < 2 && actual.height >= size.height - 2 && actual.height <= size.height + max(30, titlebar + 2),
                   "窗口 \(Int(actual.width))×\(Int(actual.height))，标题栏 \(Int(titlebar))")
             let tag = "\(Int(size.width))x\(Int(size.height))"
+            // 最小尺寸下用窗口服务器截图（cacheDisplay 画不出液态玻璃，侧栏会是空白）。
+            let smallest = size.width < 980
             for page in Page.allCases {
                 model.page = page
                 await sleep(1.2)
-                shot(model.window, "layout-\(tag)-\(page.rawValue)")
+                if smallest && ([.processes, .performance, .settings, .about] as [Page]).contains(page) {
+                    await windowServerShot(model.window, "real-layout-\(tag)-\(page.rawValue)")
+                } else {
+                    shot(model.window, "layout-\(tag)-\(page.rawValue)")
+                }
+            }
+            if let window = model.window, let content = window.contentView {
+                let bounds = content.convert(content.bounds, to: nil)
+                let first = ProbeView.locate("sidebar.\(Page.processes.rawValue)", in: window)
+                let last = ProbeView.locate("sidebar.\(Page.about.rawValue)", in: window)
+                check("窗口 \(tag)：侧栏完整显示",
+                      first.map { bounds.contains($0) } == true && last.map { bounds.contains($0) } == true,
+                      "第一项 \(first.map { "y=\(Int($0.minY))…\(Int($0.maxY))" } ?? "不可见")，最后一项 \(last.map { "y=\(Int($0.minY))…\(Int($0.maxY))" } ?? "不可见")")
             }
             // 进程页：内存透镜 + 检查器（最挤的组合）。
             model.page = .processes
@@ -1353,7 +1367,11 @@ final class SnapshotDriver {
             if let own = ownRecord(model) { model.inspect(own.identity) }
             model.showInspector = true
             await sleep(1.6)
-            shot(model.window, "layout-\(tag)-processes-inspector")
+            if smallest {
+                await windowServerShot(model.window, "real-layout-\(tag)-processes-inspector")
+            } else {
+                shot(model.window, "layout-\(tag)-processes-inspector")
+            }
             model.processLens = .disk
             await sleep(1.2)
             shot(model.window, "layout-\(tag)-processes-disk")
