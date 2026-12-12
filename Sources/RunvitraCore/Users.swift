@@ -40,10 +40,10 @@ public enum AccountKind: String, Sendable, Equatable {
 
     public var label: String {
         switch self {
-        case .consoleUser: return L("已登录（当前控制台）")
+        case .consoleUser: return L("当前用户")
         case .loggedIn: return L("已登录")
-        case .systemAccount: return L("系统账号（仅后台进程）")
-        case .regularWithoutSession: return L("未登录（仅后台进程）")
+        case .systemAccount: return L("系统账号")
+        case .regularWithoutSession: return L("未登录")
         }
     }
 

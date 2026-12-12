@@ -39,7 +39,7 @@ struct ServicesView: View {
                 SegmentedPills(options: [false, true], selection: $runningOnly, title: { $0 ? L("运行中") : L("全部") })
                 Spacer(minLength: 8)
                 if store.isLoading { ProgressView().controlSize(.small) }
-                Text(L("\(rows.count) 项 · 只读")).font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
+                Text(L("\(rows.count) 项")).font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
                 Button {
                     store.refresh()
                 } label: {

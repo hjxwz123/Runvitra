@@ -83,23 +83,47 @@ struct MetricCell: View {
     }
 
     private func cell(measured: Bool) -> some View {
-        Text(metric.text)
-            .font(measured ? Font.system(size: 12.5).monospacedDigit() : Font.system(size: 11))
-            .foregroundStyle(measured ? Color.primary : Color.secondary)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.horizontal, 4)
-            .background {
-                // 数据条：从右往左按用量占比铺一条浅色底。
-                if heatEnabled && metric.heat > 0.01 {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(tint.opacity(0.10 + metric.heat * 0.22))
-                        .scaleEffect(x: max(0.04, metric.heat), y: 1, anchor: .trailing)
-                        .padding(.vertical, 1)
-                }
+        Group {
+            if measured {
+                Text(metric.text).font(Font.system(size: 12.5).monospacedDigit())
+            } else {
+                StatusGlyph(status: metric.status)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(metric.accessibility)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 4)
+        .overlay(alignment: .bottomTrailing) {
+            // 数据条：底部一条细线，从右往左按用量占比伸长。
+            if heatEnabled && measured && metric.heat > 0.01 {
+                Capsule()
+                    .fill(tint.opacity(0.45 + metric.heat * 0.45))
+                    .frame(height: 2.5)
+                    .scaleEffect(x: max(0.06, metric.heat), y: 1, anchor: .trailing)
+                    .padding(.horizontal, 4)
+                    .offset(y: 3)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(metric.accessibility)
+    }
+}
+
+/// 读不到的值：不支持「—」，无权限一把小锁，等待采样「…」，读取失败「!」（与进程表一致）。
+struct StatusGlyph: View {
+    let status: MeasurementStatus
+
+    var body: some View {
+        Group {
+            switch status {
+            case .denied: Image(systemName: "lock.fill").font(.system(size: 9, weight: .medium))
+            case .pending: Text("…")
+            case .unavailable: Text("!")
+            default: Text("—")
+            }
+        }
+        .font(.system(size: 12.5).monospacedDigit())
+        .foregroundStyle(.tertiary)
     }
 }
 

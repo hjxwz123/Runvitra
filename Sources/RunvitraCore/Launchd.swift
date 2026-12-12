@@ -210,9 +210,9 @@ public enum LaunchdScope: String, Sendable, Codable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .userAgent: return L("用户代理（仅当前用户）")
-        case .globalAgent: return L("全局代理（所有用户登录时）")
-        case .globalDaemon: return L("系统守护进程（开机时）")
+        case .userAgent: return L("用户代理")
+        case .globalAgent: return L("全局代理")
+        case .globalDaemon: return L("系统守护进程")
         case .systemAgent: return L("macOS 自带代理")
         case .systemDaemon: return L("macOS 自带守护进程")
         }

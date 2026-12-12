@@ -161,7 +161,7 @@ public struct StartupItem: Sendable, Identifiable, Equatable {
 
     public var kindTitle: String {
         switch kind {
-        case .thisApp: return L("登录项（本应用）")
+        case .thisApp: return L("登录项")
         case .launchd(let scope): return scope.title
         case .loginItem: return L("登录时打开")
         }

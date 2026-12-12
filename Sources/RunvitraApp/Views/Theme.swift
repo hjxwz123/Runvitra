@@ -33,6 +33,13 @@ enum Theme {
     static let surfaceNSColor = dynamicNS(light: (1, 1, 1), dark: (0.106, 0.110, 0.129))
     /// 没有 Liquid Glass 的系统上，浮层面板的底色。
     static let glassFallback = dynamic(light: (0.985, 0.987, 0.992), dark: (0.125, 0.129, 0.149))
+    /// 玻璃下面的淡底色：让面板在纯色背景上也有轮廓。
+    static let glassTint = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(white: 1, alpha: 0.045) : NSColor(white: 1, alpha: 0.6)
+    })
+    /// 玻璃面板和胶囊的细描边。
+    static let glassEdge = Color.primary.opacity(0.08)
     static let raised = dynamic(light: (0.965, 0.969, 0.980), dark: (0.141, 0.145, 0.169))
     static let hairline = Color.primary.opacity(0.075)
     static let groupFill = Color.primary.opacity(0.04)
@@ -60,33 +67,23 @@ enum Theme {
 
 /// macOS 26 起用系统的 Liquid Glass；更早的系统用半透明底色 + 细描边代替。
 /// 只用在浮在内容之上的一层（侧栏、页眉控件），内容本身（表格、图表）保持不透明，便于阅读。
+/// 玻璃画在内容背后：内容不受玻璃的「鲜明度」处理影响（否则图标和次要文字会忽浓忽淡）；
+/// 玻璃下面垫一层很淡的底色、外面一圈细描边，背景是纯色时面板也看得清。
 extension View {
     /// 浮层面板（侧栏）。
-    @ViewBuilder
     func glassPanel(cornerRadius: CGFloat) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
-        } else {
-            legacyGlass(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), shadow: true)
-        }
-        #else
-        legacyGlass(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), shadow: true)
-        #endif
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return self
+            .background { GlassLayer(shape: shape) }
+            .overlay(shape.strokeBorder(Theme.glassEdge, lineWidth: 1))
+            .shadow(color: .black.opacity(LiquidGlass.isAvailable ? 0 : 0.06), radius: 8, y: 2)
     }
 
-    /// 胶囊控件（搜索框、页眉按钮组）。`interactive` 时按下会有玻璃的形变反馈。
-    @ViewBuilder
-    func glassCapsule(interactive: Bool = false) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            self.glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
-        } else {
-            legacyGlass(Capsule(), shadow: false)
-        }
-        #else
-        legacyGlass(Capsule(), shadow: false)
-        #endif
+    /// 胶囊控件（搜索框、页眉按钮组）。
+    func glassCapsule() -> some View {
+        self
+            .background { GlassLayer(shape: Capsule()) }
+            .overlay(Capsule().strokeBorder(Theme.glassEdge, lineWidth: 1))
     }
 
     /// 一组相邻的玻璃控件：macOS 26 上它们共用一次采样，靠近时会融合。
@@ -102,12 +99,23 @@ extension View {
         self
         #endif
     }
+}
 
-    private func legacyGlass<S: InsettableShape>(_ shape: S, shadow: Bool) -> some View {
-        self
-            .background(Theme.glassFallback, in: shape)
-            .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
-            .shadow(color: .black.opacity(shadow ? 0.06 : 0), radius: 8, y: 2)
+/// 玻璃底：一层淡底色，macOS 26 上再叠系统的 Liquid Glass。
+private struct GlassLayer<S: Shape>: View {
+    let shape: S
+
+    var body: some View {
+        ZStack {
+            shape.fill(LiquidGlass.isAvailable ? Theme.glassTint : Theme.glassFallback)
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                Color.clear.glassEffect(.regular, in: shape)
+            }
+            #endif
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

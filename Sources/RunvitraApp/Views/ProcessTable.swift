@@ -66,7 +66,7 @@ extension ProcColumns {
         let secondary = ProcTextStyle(secondary: true)
         let number = ProcTextStyle(secondary: false, monospaced: true, alignment: .right)
         return [
-            S(id: "name", title: L("名称"), sort: ProcSort(.name), minWidth: 140, idealWidth: 190, maxWidth: 10_000, alignRight: false) { _, _ in .empty },
+            S(id: "name", title: L("名称"), sort: ProcSort(.name), minWidth: 130, idealWidth: 190, maxWidth: 10_000, alignRight: false) { _, _ in .empty },
             S(id: "trend", title: L("趋势"), sort: ProcSort(.cpu, order: .reverse, column: "trend"), minWidth: 44, idealWidth: 53, maxWidth: 90, alignRight: false) { row, _ in
                 .trend(row.trend)
             },
@@ -106,7 +106,7 @@ extension ProcColumns {
                 row.isSection ? .empty : .ports(row.ports)
             },
             text("pid", "PID", .pid, (44, 51, 90), ProcTextStyle(secondary: true, monospaced: true, alignment: .right)) { $0.pidText },
-            text("user", L("用户"), .user, (60, 77, 160)) { $0.user },
+            text("user", L("用户"), .user, (56, 77, 160)) { $0.user },
             text("ppid", L("父进程"), .parentPID, (80, 123, 220), secondary) { $0.parentText },
             text("pgid", L("进程组"), .processGroup, (44, 53, 90), number) { $0.primary?.activity.processGroupID.map { String($0) } ?? "" },
             text("nice", "nice", .nice, (36, 39, 70), number) { $0.primary?.nice.map { String($0) } ?? "" },

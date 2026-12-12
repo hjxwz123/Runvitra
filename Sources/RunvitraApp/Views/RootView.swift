@@ -28,6 +28,8 @@ struct RootView: View {
             .clipped()
             .id(ViewIdentity(accent: settings.accent, language: settings.language))
         }
+        // 最小尺寸包括标题栏下面的部分（macOS 26 的标题栏安全区比以前高，放在外面会让窗口最矮 632）。
+        .frame(minWidth: 960, minHeight: 600)
         .ignoresSafeArea(.container, edges: .top)
         .background(Theme.canvas)
         .sheet(isPresented: $model.showRunTask) {
@@ -63,7 +65,6 @@ struct RootView: View {
             model.openWindowHandler = { id in openWindow(id: id) }
         }
         .onDisappear { model.windowDidDisappear() }
-        .frame(minWidth: 960, minHeight: 600)
     }
 
     private var signalPresented: Binding<Bool> {
