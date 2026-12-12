@@ -291,7 +291,11 @@ private struct DiagnosticsProgress: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
+            // 不用转圈动画：诊断要跑几分钟，动画会让主线程一直重绘；计时每秒更新一次就够了。
+            Image(systemName: "stethoscope")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 16)
             VStack(alignment: .leading, spacing: 1) {
                 Text(job.title).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                 if let startedAt {
