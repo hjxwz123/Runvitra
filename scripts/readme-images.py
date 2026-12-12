@@ -115,7 +115,7 @@ def build(d):
         hero(d, theme)
     card([load(d, "performance-dark.png")], "dark", (1280, 800), "performance.png")
     card([load(d, "inspector-memory-light.png")], "light", (1280, 800), "inspector.png")
-    card([load(d, "lens-memory-dark.png")], "dark", (1280, 800), "memory.png")
+    card([load(d, "lens-memory-light.png")], "light", (1280, 800), "memory.png")
     card([load(d, "filter-recent-apps-light.png")], "light", (1280, 800), "recent-apps.png")
     card([load(d, "processes-port-search-light.png")], "light", (1280, 800), "ports.png")
     card([load(d, "settings-appearance-light.png")], "light", (1280, 800), "settings.png")

@@ -182,7 +182,7 @@
 | 开机启动（登录时打开 Runvitra） | 设置 › 通用：`SMAppService.mainApp` 注册为登录项，只管理 Runvitra 自己；需要用户在系统设置里批准时显示提示和跳转按钮。可选「登录时只在菜单栏运行」：作为登录项启动（由打开应用的 Apple 事件 `keyAELaunchedAsLogInItem` 判断）时不打开主窗口 | 关闭 | 注册 / 取消注册已验证（自检：开启后为 enabled，关闭后为 notRegistered）；登录时只在菜单栏运行待真机验证（需要真正注销再登录） |
 | 数据只在本地 | 无遥测，不上传本机信息；唯一的网络请求是检查更新（见下）。top、nettop、launchctl、sample、spindump、sysdiagnose 等系统工具都只在本机运行，结果只保存在用户选择的位置 | — | 已实现 |
 | 检查更新 | 向 `api.github.com/repos/hjxwz123/Runvitra/releases/latest` 请求一次最新正式版本，与 `CFBundleShortVersionString` 比较（版本比较在 RunvitraCore，有单元测试）；请求只带通用的 `User-Agent: Runvitra`；有新版本时显示发布说明，「下载」打开 Runvitra.zip 或发布页，不自动下载或安装。仓库还没有发布版本（404）、被限流（403/429）、网络失败都如实显示。入口：设置 › 更新、关于页、应用菜单「检查更新…」 | 手动；自动检查关闭（开启后每天最多一次） | 已验证（自检：真实请求 GitHub，正确识别「仓库还没有发布版本」）；「有新版本」「已是最新」由单元测试覆盖 |
-| 关于页（含仓库链接） | 应用图标、版本（悬停显示构建号）、检查更新（有新版本时出现下载按钮）；「仓库 Runvitra」「问题反馈」「许可证 AGPL-3.0」三个链接。原来单独的仓库页合并到这里。应用菜单「关于 Runvitra」和侧栏底部的版本号都打开这一页 | — | — | 待验证 |
+| 关于页（含仓库链接） | 应用图标、版本（悬停显示构建号）、检查更新（有新版本时出现下载按钮）；「仓库 Runvitra」「问题反馈」「许可证 AGPL-3.0」三个链接。原来单独的仓库页合并到这里。应用菜单「关于 Runvitra」和侧栏底部的版本号都打开这一页 | — | — | 已验证（自检与截图） |
 | 许可证 | GNU AGPL v3.0：仓库根目录 `LICENSE`，打包时复制为 `Contents/Resources/LICENSE.txt`；关于页只写许可证名称并链接到全文；Info.plist 的 `NSHumanReadableCopyright` 写明许可证 | — | — | 已验证（自检：应用内附带 AGPL-3.0 全文） |
 
 
