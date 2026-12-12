@@ -547,3 +547,48 @@ struct AccentSwitchStyle: ToggleStyle {
         }
     }
 }
+
+// MARK: - 自检用的位置探针
+
+/// 一个不接收鼠标的空 NSView。自检在窗口的视图树里按 id 找到它，换算成窗口坐标后合成真实的鼠标点按。
+struct FrameProbe: NSViewRepresentable {
+    let id: String
+
+    func makeNSView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.probeID = id
+        return view
+    }
+
+    func updateNSView(_ view: ProbeView, context: Context) { view.probeID = id }
+}
+
+final class ProbeView: NSView {
+    var probeID = ""
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// 探针在窗口坐标里的位置（左下角为原点）。
+    @MainActor static func locate(_ id: String, in window: NSWindow) -> NSRect? {
+        func search(_ view: NSView) -> ProbeView? {
+            if let probe = view as? ProbeView, probe.probeID == id { return probe }
+            for sub in view.subviews { if let found = search(sub) { return found } }
+            return nil
+        }
+        guard let root = window.contentView?.superview ?? window.contentView, let probe = search(root) else { return nil }
+        return probe.convert(probe.bounds, to: nil)
+    }
+}
+
+extension NSWindow {
+    /// 工具栏里的搜索框：SwiftUI 的 searchable 生成的 NSSearchToolbarItem；找不到时在标题栏的视图树里找。
+    @MainActor var toolbarSearchField: NSSearchField? {
+        if let item = toolbar?.items.compactMap({ $0 as? NSSearchToolbarItem }).first { return item.searchField }
+        func find(_ view: NSView) -> NSSearchField? {
+            if let field = view as? NSSearchField { return field }
+            for sub in view.subviews { if let found = find(sub) { return found } }
+            return nil
+        }
+        return (contentView?.superview).flatMap(find)
+    }
+}

@@ -2,36 +2,42 @@ import AppKit
 import SwiftUI
 import RunvitraCore
 
-/// 主窗口：浮在左侧的玻璃侧栏（红绿灯在它顶端）+ 页眉 + 页面。macOS 26 上侧栏和页眉控件用 Liquid Glass。
+/// 主窗口：系统的分栏布局。macOS 26 上侧栏是系统的 Liquid Glass 浮层，红绿灯由系统放在侧栏顶端；
+/// 页面标题、搜索框和操作按钮放在窗口工具栏里，同样由系统画成玻璃。窄的时候可以收起侧栏。
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.openWindow) private var openWindow
+    @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
         let _ = RenderCounter.hit("RootView")
-        HStack(spacing: 0) {
+        NavigationSplitView(columnVisibility: $columns) {
             // 换强调色或语言时重建侧栏和页面，让自绘控件重新取色、文字换成新语言（窗口本身不重建）。
             Sidebar(performance: model.performance, diagnostics: model.diagnostics, thermal: model.thermal)
-                .frame(width: Layout.sidebarWidth)
-                .glassPanel(cornerRadius: Layout.panelRadius)
-                .padding([.top, .leading, .bottom], Theme.panelInset)
+                .navigationSplitViewColumnWidth(min: 196, ideal: Layout.sidebarWidth, max: 260)
                 .id(ViewIdentity(accent: settings.accent, language: settings.language))
-            VStack(spacing: 0) {
-                PageHeader()
-                PageContainer(page: model.page)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            // 内容区始终等于窗口剩余的宽度：即使某个页面的最小宽度超出，也只在内容区右侧被裁掉，
-            // 不会把整个窗口（包括侧栏）挤出屏幕。
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .clipped()
-            .id(ViewIdentity(accent: settings.accent, language: settings.language))
+        } detail: {
+            PageContainer(page: model.page)
+                .padding(.top, 6)
+                // 内容区始终等于窗口剩余的宽度：即使某个页面的最小宽度超出，也只在内容区右侧被裁掉。
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
+                .background(Theme.canvas)
+                .navigationTitle(model.page.title)
+                .navigationSubtitle(model.pageSubtitle ?? "")
+                .modifier(PageSearch(prompt: model.page.searchPrompt, text: $model.searchText))
+                .toolbar { PageToolbar(model: model, settings: settings) }
+                .background(alignment: .topLeading) {
+                    // ⌘F 聚焦工具栏里的搜索框。
+                    Button("") { model.focusSearch() }
+                        .keyboardShortcut("f")
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                }
+                .id(ViewIdentity(accent: settings.accent, language: settings.language))
         }
-        // 最小尺寸包括标题栏下面的部分（macOS 26 的标题栏安全区比以前高，放在外面会让窗口最矮 632）。
         .frame(minWidth: 960, minHeight: 600)
-        .ignoresSafeArea(.container, edges: .top)
-        .background(Theme.canvas)
         .sheet(isPresented: $model.showRunTask) {
             RunTaskSheet()
                 .environmentObject(model)
@@ -98,9 +104,6 @@ private struct Sidebar: View {
 
     private func column(showsPulse: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 红绿灯所在的一行。
-            Color.clear.frame(height: Layout.trafficLightsHeight)
-
             ForEach(Page.SidebarGroup.allCases) { group in
                 Text(group.title)
                     .font(.system(size: 11, weight: .semibold))
@@ -229,6 +232,7 @@ private struct SidebarItem: View {
             )
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
+            .background(FrameProbe(id: "sidebar.\(page.rawValue)"))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
@@ -314,149 +318,116 @@ private struct DiagnosticsProgress: View {
     }
 }
 
-// MARK: - 页眉
+// MARK: - 工具栏
 
-private struct PageHeader: View {
-    @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var settings: AppSettings
-    @FocusState private var searchFocused: Bool
+/// 只有带搜索提示的页面才在工具栏放搜索框。
+private struct PageSearch: ViewModifier {
+    let prompt: String?
+    @Binding var text: String
 
-    var body: some View {
-        let _ = RenderCounter.hit("PageHeader")
-        HStack(alignment: .center, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(model.page.title)
-                    .font(.system(size: 20, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                if let subtitle = model.pageSubtitle {
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .layoutPriority(1)
-            Spacer(minLength: 16)
-            if settings.updateSpeed == .paused {
+    func body(content: Content) -> some View {
+        if let prompt {
+            content.searchable(text: $text, placement: .toolbar, prompt: Text(prompt))
+        } else {
+            content
+        }
+    }
+}
+
+/// 工具栏右侧：暂停提示，以及进程页的操作。
+private struct PageToolbar: ToolbarContent {
+    @ObservedObject var model: AppModel
+    @ObservedObject var settings: AppSettings
+
+    var body: some ToolbarContent {
+        if settings.updateSpeed == .paused {
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     model.refreshNow()
                 } label: {
                     Label(L("已暂停"), systemImage: "pause.circle.fill")
                 }
-                .buttonStyle(SoftButtonStyle())
                 .help(L("实时更新已暂停，点按刷新一次（⌘R）"))
             }
-            HStack(spacing: 8) {
-                if let prompt = model.page.searchPrompt {
-                    SearchField(text: $model.searchText, prompt: prompt, focus: $searchFocused)
-                        .frame(minWidth: 150, idealWidth: 260, maxWidth: 260)
-                }
-                if model.page == .processes {
-                    ProcessActions()
-                }
-            }
         }
-        .padding(.horizontal, Theme.pagePadding)
-        .frame(height: Layout.headerHeight)
-        .background(alignment: .topLeading) {
-            // ⌘F 聚焦搜索框。
-            Button("") { searchFocused = true }
-                .keyboardShortcut("f")
-                .opacity(0)
-                .accessibilityHidden(true)
+        if model.page == .processes {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    model.showRunTask = true
+                } label: {
+                    Label(L("运行新任务"), systemImage: "plus")
+                }
+                .help(L("运行新任务（⌘N）"))
+
+                Button {
+                    model.showStopDialog = true
+                } label: {
+                    Label(L("退出所选进程"), systemImage: "xmark.octagon")
+                }
+                .disabled(!model.canTerminateSelection)
+                .help(L("退出或强制退出所选进程（⌫）"))
+
+                ProcessMoreMenu(model: model, settings: settings)
+            }
         }
     }
 }
 
-/// 进程页页眉右侧的操作。
-private struct ProcessActions: View {
-    @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var settings: AppSettings
+/// 进程页工具栏里的「更多」菜单。
+private struct ProcessMoreMenu: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var settings: AppSettings
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button {
-                model.showRunTask = true
-            } label: {
-                Image(systemName: "plus")
+        Menu {
+            Picker(L("更新速度"), selection: $settings.updateSpeed) {
+                ForEach(UpdateSpeed.allCases) { Text($0.title).tag($0) }
             }
-            .buttonStyle(IconButtonStyle())
-            .help(L("运行新任务（⌘N）"))
-            .accessibilityLabel(L("运行新任务"))
-
-            Button {
-                model.showStopDialog = true
-            } label: {
-                Image(systemName: "xmark.octagon")
+            Button(L("立即刷新")) { model.refreshNow() }
+            Toggle(L("窗口置顶"), isOn: $settings.alwaysOnTop)
+            Divider()
+            Menu(L("发送信号")) {
+                ForEach(ProcessSignal.menuOrder) { s in
+                    Button(s.title) { model.requestSignal(s) }
+                }
             }
-            .buttonStyle(IconButtonStyle())
-            .disabled(!model.canTerminateSelection)
-            .help(L("退出或强制退出所选进程（⌫）"))
-            .accessibilityLabel(L("退出所选进程"))
-
-            Menu {
-                Picker(L("更新速度"), selection: $settings.updateSpeed) {
-                    ForEach(UpdateSpeed.allCases) { Text($0.title).tag($0) }
-                }
-                Button(L("立即刷新")) { model.refreshNow() }
-                Toggle(L("窗口置顶"), isOn: $settings.alwaysOnTop)
-                Divider()
-                Menu(L("发送信号")) {
-                    ForEach(ProcessSignal.menuOrder) { s in
-                        Button(s.title) { model.requestSignal(s) }
-                    }
-                }
-                .disabled(model.selectedRecords.isEmpty)
-                Button(L("对所选进程运行 Spindump…")) {
-                    if let r = model.selectedRecords.first { model.diagnostics.spindump(target: r, model: model) }
-                }
-                .disabled(model.selectedRecords.count != 1 || model.diagnostics.isBusy)
-                Button(L("对所有进程运行 Spindump…")) { model.diagnostics.spindump(target: nil, model: model) }
-                    .disabled(model.diagnostics.isBusy)
-                Button(L("收集系统诊断…")) { model.diagnostics.sysdiagnose(model: model) }
-                    .disabled(model.diagnostics.isBusy)
-                Divider()
-                if model.processLayout == .tree {
-                    Button(L("全部展开")) { model.collapsedTree.removeAll() }
-                    Button(L("全部收起")) { model.collapsedTree = Set((model.store.result?.processes ?? []).map(\.identity)) }
-                } else if model.processLayout == .grouped {
-                    Button(L("展开所有应用")) { model.expandedGroups = Set(model.store.sections.flatMap(\.items).compactMap { if case .group(let g) = $0 { return g.id } else { return nil } }) }
-                    Button(L("收起所有应用")) { model.expandedGroups.removeAll() }
-                }
-                Button(L("恢复此透镜的默认列")) { model.resetLensColumns() }
-                Divider()
-                Button(L("导出 CSV…")) { model.exportCSV() }
-                Button(L("清除 CPU 历史记录")) { model.performance.clearCPUHistory() }
-                Divider()
-                Button(L("CPU 使用率窗口")) { openWindow(id: FloatingWindowID.cpuUsage) }
-                Button(L("CPU 历史记录窗口")) { openWindow(id: FloatingWindowID.cpuHistory) }
-                Button(L("GPU 历史记录窗口")) { openWindow(id: FloatingWindowID.gpuHistory) }
-            } label: {
-                Image(systemName: "ellipsis.circle")
+            .disabled(model.selectedRecords.isEmpty)
+            Button(L("对所选进程运行 Spindump…")) {
+                if let r = model.selectedRecords.first { model.diagnostics.spindump(target: r, model: model) }
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .frame(width: 30, height: 28)
-            .help(L("更多"))
-            .accessibilityLabel(L("更多"))
+            .disabled(model.selectedRecords.count != 1 || model.diagnostics.isBusy)
+            Button(L("对所有进程运行 Spindump…")) { model.diagnostics.spindump(target: nil, model: model) }
+                .disabled(model.diagnostics.isBusy)
+            Button(L("收集系统诊断…")) { model.diagnostics.sysdiagnose(model: model) }
+                .disabled(model.diagnostics.isBusy)
+            Divider()
+            if model.processLayout == .tree {
+                Button(L("全部展开")) { model.collapsedTree.removeAll() }
+                Button(L("全部收起")) { model.collapsedTree = Set((model.store.result?.processes ?? []).map(\.identity)) }
+            } else if model.processLayout == .grouped {
+                Button(L("展开所有应用")) { model.expandedGroups = Set(model.store.sections.flatMap(\.items).compactMap { if case .group(let g) = $0 { return g.id } else { return nil } }) }
+                Button(L("收起所有应用")) { model.expandedGroups.removeAll() }
+            }
+            Button(L("恢复此透镜的默认列")) { model.resetLensColumns() }
+            Divider()
+            Button(L("导出 CSV…")) { model.exportCSV() }
+            Button(L("清除 CPU 历史记录")) { model.performance.clearCPUHistory() }
+            Divider()
+            Button(L("CPU 使用率窗口")) { openWindow(id: FloatingWindowID.cpuUsage) }
+            Button(L("CPU 历史记录窗口")) { openWindow(id: FloatingWindowID.cpuHistory) }
+            Button(L("GPU 历史记录窗口")) { openWindow(id: FloatingWindowID.gpuHistory) }
+        } label: {
+            Label(L("更多"), systemImage: "ellipsis.circle")
         }
-        .padding(.horizontal, 3)
-        .frame(height: 32)
-        .glassCapsule()
+        .help(L("更多"))
     }
 }
 
 // MARK: - 页面
 
 enum Layout {
-    /// 页眉高度：内容中线在 y = 30，按钮（32 高）大半在标题栏拖动区（28）之下。
-    static let headerHeight: CGFloat = 60
-    static let sidebarWidth: CGFloat = 208
-    static let panelRadius: CGFloat = 18
-    /// 侧栏顶端留给红绿灯的高度。
-    static let trafficLightsHeight: CGFloat = 34
+    static let sidebarWidth: CGFloat = 212
 }
 
 private struct PageContainer: View {

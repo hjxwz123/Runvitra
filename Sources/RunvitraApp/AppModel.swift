@@ -391,6 +391,16 @@ final class AppModel: ObservableObject {
 
     // MARK: 窗口
 
+    /// ⌘F：聚焦工具栏里的搜索框。
+    func focusSearch() {
+        guard let window = mainWindow else { return }
+        if let item = window.toolbar?.items.compactMap({ $0 as? NSSearchToolbarItem }).first {
+            item.beginSearchInteraction()
+        } else if let field = window.toolbarSearchField {
+            window.makeFirstResponder(field)
+        }
+    }
+
     func attach(window: NSWindow) {
         guard mainWindow !== window else { return }
         mainWindow = window

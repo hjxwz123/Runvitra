@@ -296,43 +296,69 @@ final class SnapshotDriver {
         return (p.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// 在页眉「运行新任务」按钮的位置合成真实的鼠标点按（标题栏隐藏，按钮上半部分与标题栏拖动区重叠）。
+    /// 工具栏和侧栏：找到按钮在窗口里的位置，合成真实的鼠标点按；再确认红绿灯不压在侧栏内容上。
     private func headerClickTest(_ model: AppModel) async {
         guard let window = model.window else { return }
         model.page = .processes
         model.searchText = ""
-        await sleep(1.0)
-        let size = window.contentView?.bounds.size ?? .zero
-        // 页眉右侧的玻璃胶囊（内边距 3）里依次是：…菜单（30）、停止（32）、+（32）。
-        let x = size.width - Theme.pagePadding - 3 - 30 - 32 - 16
-        for (label, yFromTop) in [("按钮中部", Layout.headerHeight / 2), ("按钮上部（与标题栏重叠）", Layout.headerHeight / 2 - 9)] {
-            model.showRunTask = false
-            await sleep(0.4)
-            click(window, at: NSPoint(x: x, y: size.height - yFromTop))
-            await sleep(1.0)
-            let opened = model.showRunTask
-            if label == "按钮中部" {
-                check("页眉：点按「运行新任务」（\(label)）", opened, "x=\(Int(x)) y=\(Int(yFromTop))")
-            } else {
-                info("页眉：点按「运行新任务」（\(label)）", opened ? "可以点按" : "被标题栏拖动区接住")
-            }
-            model.showRunTask = false
-            await sleep(0.6)
-        }
-        // 搜索框：点按后获得键盘焦点。
-        let searchX = size.width - Theme.pagePadding - 3 - 30 - 32 - 32 - 3 - 8 - 130
-        click(window, at: NSPoint(x: searchX, y: size.height - Layout.headerHeight / 2))
-        await sleep(0.6)
-        let editing = window.firstResponder is NSTextView
-        check("页眉：点按搜索框获得焦点", editing, "x=\(Int(searchX))")
-        window.makeFirstResponder(nil)
+        await sleep(1.2)
+        let items = window.toolbar?.items ?? []
+        info("工具栏", items.map { $0.label.isEmpty ? $0.itemIdentifier.rawValue : $0.label }.joined(separator: " | "))
 
-        // 侧栏：真实点按导航项（玻璃背景不能接住点按）。
-        let itemX = Theme.panelInset + Layout.sidebarWidth / 2
-        for (page, yFromTop) in [(Page.performance, 113.0), (Page.processes, 83.0)] {
-            click(window, at: NSPoint(x: itemX, y: size.height - yFromTop))
+        // 运行新任务
+        model.showRunTask = false
+        if let item = items.first(where: { $0.label == L("运行新任务") }) {
+            var how = "没有视图也没有动作"
+            if let view = item.view, view.window === window {
+                let r = view.convert(view.bounds, to: nil)
+                click(window, at: NSPoint(x: r.midX, y: r.midY))
+                how = "点按 x=\(Int(r.midX)) y=\(Int(r.midY))"
+            } else if let action = item.action {
+                NSApp.sendAction(action, to: item.target, from: item)
+                how = "工具栏项的动作"
+            }
+            await sleep(1.0)
+            check("工具栏：「运行新任务」", model.showRunTask, how)
+        } else {
+            check("工具栏：「运行新任务」", false, "没有找到这个工具栏项")
+        }
+        model.showRunTask = false
+        await sleep(0.6)
+
+        // 搜索框：点按后获得键盘焦点；⌘F 也能聚焦。
+        func editing(_ field: NSSearchField) -> Bool { window.firstResponder === field || field.currentEditor() != nil }
+        if let field = window.toolbarSearchField, field.window === window {
+            let r = field.convert(field.bounds, to: nil)
+            click(window, at: NSPoint(x: r.midX, y: r.midY))
+            await sleep(0.6)
+            check("工具栏：点按搜索框获得焦点", editing(field), "x=\(Int(r.midX)) y=\(Int(r.midY))")
+            window.makeFirstResponder(nil)
+            await sleep(0.3)
+            model.focusSearch()
+            await sleep(0.6)
+            check("工具栏：⌘F 聚焦搜索框", editing(window.toolbarSearchField ?? field), "")
+            window.makeFirstResponder(nil)
+        } else {
+            check("工具栏：点按搜索框获得焦点", false, "没有找到搜索框")
+        }
+
+        // 侧栏：真实点按导航项。
+        for page in [Page.performance, .processes] {
+            guard let r = ProbeView.locate("sidebar.\(page.rawValue)", in: window) else {
+                check("侧栏：点按「\(page.title)」切换页面", false, "没有找到侧栏项")
+                continue
+            }
+            click(window, at: NSPoint(x: r.midX, y: r.midY))
             await sleep(0.8)
-            check("侧栏：点按「\(page.title)」切换页面", model.page == page, "y=\(Int(yFromTop))，当前 \(model.page.rawValue)")
+            check("侧栏：点按「\(page.title)」切换页面", model.page == page, "y=\(Int(r.midY))，当前 \(model.page.rawValue)")
+        }
+
+        // 红绿灯在第一个侧栏项上方，互不遮挡。
+        if let close = window.standardWindowButton(.closeButton), let zoom = window.standardWindowButton(.zoomButton),
+           let first = ProbeView.locate("sidebar.\(Page.allCases[0].rawValue)", in: window) {
+            let lights = close.convert(close.bounds, to: nil).union(zoom.convert(zoom.bounds, to: nil))
+            check("窗口：红绿灯不压在侧栏内容上", !lights.intersects(first) && lights.minY >= first.maxY,
+                  "红绿灯 x=\(Int(lights.minX))…\(Int(lights.maxX)) y=\(Int(lights.minY))…\(Int(lights.maxY))，第一项 y=\(Int(first.minY))…\(Int(first.maxY))")
         }
     }
 

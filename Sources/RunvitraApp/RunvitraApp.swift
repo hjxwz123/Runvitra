@@ -18,7 +18,7 @@ struct RunvitraApp: App {
                 .environmentObject(model)
                 .environmentObject(model.settings)
         }
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified(showsTitle: true))
         .defaultSize(width: 1180, height: 760)
         .commands {
             AppCommands(model: model, settings: model.settings)
