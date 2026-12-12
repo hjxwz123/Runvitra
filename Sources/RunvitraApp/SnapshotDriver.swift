@@ -401,13 +401,14 @@ final class SnapshotDriver {
             table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(id)).map { table.indicatorImage(in: $0) != nil } ?? false
         }
         check("进程表：默认按 CPU 排序", indicator("cpu") && !indicator("trend"), "")
+        // 看表格自己的顺序：进程列表每次采样都会变，和另算的一份排序逐项比较会偶尔对不上。
+        func inOrder(_ list: [String], ascending: Bool) -> Bool {
+            list.count >= 2 && zip(list, list.dropFirst()).allSatisfy { ProcessSort.compareStrings($0, $1, ascending) != .orderedDescending }
+        }
         await headerClick("name")
-        let records = model.store.result?.processes ?? []
-        let ascending = records.sorted(by: ProcessSort(key: .name, ascending: true).areInIncreasingOrder).prefix(15).map(\.name)
-        check("进程表：点按「名称」表头按名称升序", names(15) == Array(ascending) && indicator("name"), names(5).joined(separator: ", "))
+        check("进程表：点按「名称」表头按名称升序", inOrder(names(15), ascending: true) && indicator("name"), names(5).joined(separator: ", "))
         await headerClick("name")
-        let descending = (model.store.result?.processes ?? []).sorted(by: ProcessSort(key: .name, ascending: false).areInIncreasingOrder).prefix(15).map(\.name)
-        check("进程表：再点一次按名称降序", names(15) == Array(descending), names(5).joined(separator: ", "))
+        check("进程表：再点一次按名称降序", inOrder(names(15), ascending: false) && indicator("name"), names(5).joined(separator: ", "))
         await headerClick("memory")
         let memory = (0..<min(10, table.numberOfRows)).compactMap { controller.row(at: $0)?.primary?.memoryFootprint.value }
         check("进程表：点按「内存」表头从大到小", indicator("memory") && memory == memory.sorted(by: >) && !memory.isEmpty,

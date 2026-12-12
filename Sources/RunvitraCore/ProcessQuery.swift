@@ -242,7 +242,7 @@ public struct ProcessSort: Sendable, Equatable, Codable {
         return (a < b) == ascending ? .orderedAscending : .orderedDescending
     }
 
-    static func compareStrings(_ a: String, _ b: String, _ ascending: Bool) -> ComparisonResult {
+    public static func compareStrings(_ a: String, _ b: String, _ ascending: Bool) -> ComparisonResult {
         let r = a.compare(b, options: [.caseInsensitive, .numeric, .diacriticInsensitive])
         if r == .orderedSame || ascending { return r }
         return r == .orderedAscending ? .orderedDescending : .orderedAscending
