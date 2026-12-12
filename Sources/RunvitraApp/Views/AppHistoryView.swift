@@ -164,7 +164,6 @@ struct AppHistoryView: View {
 
     private func statusBadge(covered: TimeInterval, compact: Bool = false) -> some View {
         let state = history.state
-        let percent = min(100, covered / range.duration * 100)
         return HStack(spacing: 6) {
             Circle()
                 .fill(state.isRecording ? Color.red : Color.orange)
@@ -173,7 +172,7 @@ struct AppHistoryView: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(state.isRecording ? Color.primary : Color.orange)
             if !compact {
-                Text(L("已采集 \(Format.duration(covered)) · \(Format.percent(percent, digits: 0))"))
+                Text(Format.duration(covered))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -182,7 +181,7 @@ struct AppHistoryView: View {
         .padding(.horizontal, 8)
         .frame(height: 24)
         .background((state.isRecording ? Theme.groupFill : Color.orange.opacity(0.12)), in: Capsule())
-        .help(L("由 Runvitra 自己在运行时采集，不是开机以来的完整记录。") + (history.database.firstCoverageDate.map { L("最早记录：\(DateText.string($0))") } ?? ""))
+        .help(L("已记录 \(Format.duration(covered))") + (history.database.firstCoverageDate.map { L("，最早 \(DateText.string($0))") } ?? ""))
         .accessibilityElement(children: .combine)
     }
 }

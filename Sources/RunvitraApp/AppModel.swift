@@ -34,20 +34,14 @@ struct TerminationRequest: Identifiable, Equatable {
 
     var message: String {
         var lines: [String] = []
-        switch kind {
-        case .quit:
-            lines.append(L("应用会收到正常的退出请求，可以先保存数据；普通进程会收到 SIGTERM。"))
-        case .forceKill:
-            lines.append(L("进程会被立即终止（SIGKILL），未保存的数据会丢失。"))
-        }
-        let names = targets.prefix(6).map { L("· \($0.name)（PID \($0.identity.pid)）") }
+        if kind == .forceKill { lines.append(L("未保存的数据会丢失。")) }
+        let names = (targets.count > 1 ? targets.prefix(6) : []).map { L("· \($0.name)（PID \($0.identity.pid)）") }
         lines.append(contentsOf: names)
         if targets.count > 6 { lines.append(L("· 以及另外 \(targets.count - 6) 个进程")) }
         for t in targets {
             if case .critical(let warning) = t.protection { lines.append("⚠️ " + warning) }
         }
         if !blocked.isEmpty { lines.append(L("以下目标不会被处理：") + blocked.joined(separator: L("；"))) }
-        lines.append(L("执行前会再次核对 PID 与启动时间，目标已退出或已变化时不会执行。"))
         return lines.joined(separator: "\n")
     }
 }
@@ -72,7 +66,6 @@ struct SignalRequest: Identifiable, Equatable {
             if case .critical(let warning) = t.protection { lines.append("⚠️ " + warning) }
         }
         if !blocked.isEmpty { lines.append(L("以下目标不会被处理：") + blocked.joined(separator: L("；"))) }
-        lines.append(L("执行前会再次核对 PID 与启动时间。"))
         return lines.joined(separator: "\n")
     }
 }
@@ -123,9 +116,6 @@ final class AppModel: ObservableObject {
     var backgroundOpenWindow: ((String) -> Void)?
     @Published var signalRequest: SignalRequest?
     @Published var showRunTask = false
-    @Published var showLicense = false
-    /// 关于页滚动到的位置（"license"：许可证声明）。
-    @Published var aboutScrollTarget: String?
     @Published var terminationRequest: TerminationRequest?
     @Published var toast: ToastMessage?
     @Published private(set) var windowVisible = false
@@ -687,11 +677,7 @@ final class AppModel: ObservableObject {
 
     var pageSubtitle: String? {
         switch page {
-        case .processes: return "\(processFilter.title) · \(processLayout.title)"
-        case .performance: return performance.cpuInfo.brand
-        case .appHistory: return L("仅含 Runvitra 运行期间采集的数据")
-        case .repository: return L("源代码、发布版本与问题反馈")
-        case .about: return L("版本 \(UpdateChecker.currentVersion)")
+        case .appHistory: return L("Runvitra 运行期间的记录")
         default: return nil
         }
     }
@@ -735,7 +721,7 @@ final class AppModel: ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         panel.nameFieldStringValue = "Runvitra-\(formatter.string(from: Date())).csv"
-        panel.message = L("导出全部 \(store.processCount) 个进程的当前快照（不受搜索影响）。数值列为原始数字；读不到的值写为 pending / denied / unsupported / unavailable。")
+        panel.message = L("导出全部 \(store.processCount) 个进程")
         panel.canCreateDirectories = true
         let csv = ProcessCSVExporter.export(sections: store.sections, cpuMode: settings.cpuMode, logicalCores: store.logicalCores)
         let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in

@@ -13,23 +13,17 @@ struct PerformanceView: View {
         let devices = orderedDevices
         let selected = devices.first { $0.id == model.performanceDevice } ?? .cpu
         VStack(spacing: 12) {
-            ScrollViewReader { proxy in
-                FadingHScroll {
-                    HStack(spacing: 8) {
-                        ForEach(devices) { device in
-                            let info = DeviceSummary.make(device, performance, thermal)
-                            LiveTile(title: info.title, symbol: info.symbol, color: info.color, value: info.value, detail: info.subtitle,
-                                     values: info.values, yMax: info.yMax, selected: device.id == selected.id, large: true) {
-                                model.performanceDevice = device.id
-                            }
-                            .id(device.id)
-                        }
+            // 放得下就铺满整行；放不下（设备多、窗口窄）就横向滚动。
+            ViewThatFits(in: .horizontal) {
+                tileRow(devices, selected: selected, fill: true)
+                ScrollViewReader { proxy in
+                    FadingHScroll {
+                        tileRow(devices, selected: selected, fill: false)
                     }
-                    .padding(1)
-                }
-                .onAppear { proxy.scrollTo(selected.id) }
-                .onChange(of: model.performanceDevice) { _, id in
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) }
+                    .onAppear { proxy.scrollTo(selected.id) }
+                    .onChange(of: model.performanceDevice) { _, id in
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) }
+                    }
                 }
             }
             .accessibilityElement(children: .contain)
@@ -46,16 +40,29 @@ struct PerformanceView: View {
                     case .cache: ContentCachePanel().frame(minHeight: 360).card()
                     }
                 }
-                .frame(maxWidth: 1180, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
         .padding(.horizontal, Theme.pagePadding)
-        .padding(.bottom, Theme.pagePadding)
+        .padding(.bottom, Theme.panelInset)
     }
 }
 
 extension PerformanceView {
+    func tileRow(_ devices: [PerfDevice], selected: PerfDevice, fill: Bool) -> some View {
+        HStack(spacing: 8) {
+            ForEach(devices) { device in
+                let info = DeviceSummary.make(device, performance, thermal)
+                LiveTile(title: info.title, symbol: info.symbol, color: info.color, value: info.value, detail: info.subtitle,
+                         values: info.values, yMax: info.yMax, selected: device.id == selected.id, large: true, fill: fill) {
+                    model.performanceDevice = device.id
+                }
+                .id(device.id)
+            }
+        }
+        .padding(1)
+    }
+
     /// CPU、内存、GPU、风扇在前，然后是磁盘、网络接口和内容缓存。
     var orderedDevices: [PerfDevice] {
         let all = performance.devices
@@ -519,80 +526,33 @@ private struct ThermalDetail: View {
     }
 }
 
-/// 免密码调节：未开启时每次调节都弹出管理员授权；开启后（授权一次）直接调节。
+/// 免密码调节：未开启时每次调节都弹出管理员授权；开启后（授权一次）直接调节。已开启时不占位置。
 struct FanHelperCard: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var thermal: ThermalStore
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 32, height: 32)
-                .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 12.5, weight: .semibold))
-                Text(detail)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            switch thermal.helperState {
-            case .ready:
-                Button(L("移除…")) { thermal.removeHelper(model: model) }
+        if thermal.helperState != .ready {
+            HStack(spacing: 10) {
+                Image(systemName: thermal.helperState == .notInstalled ? "lock.fill" : "exclamationmark.lock.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(thermal.helperState == .notInstalled ? Color.secondary : Color.orange)
+                Text(title).font(.system(size: 12.5))
+                Spacer(minLength: 12)
+                Button(thermal.helperState == .notInstalled ? L("开启…") : L("重新安装…")) { thermal.installHelper(model: model) }
                     .buttonStyle(SoftButtonStyle())
-                    .disabled(thermal.busy)
-            case .notInstalled:
-                Button(L("开启…")) { thermal.installHelper(model: model) }
-                    .buttonStyle(SoftButtonStyle(prominent: true))
-                    .disabled(thermal.busy || thermal.isPreview)
-            case .outdated, .invalid:
-                Button(L("重新安装…")) { thermal.installHelper(model: model) }
-                    .buttonStyle(SoftButtonStyle(prominent: true))
                     .disabled(thermal.busy || thermal.isPreview)
             }
-        }
-        .card(padding: 14)
-        .accessibilityElement(children: .contain)
-    }
-
-    private var icon: String {
-        switch thermal.helperState {
-        case .ready: return "lock.open.fill"
-        case .notInstalled: return "lock.fill"
-        case .outdated, .invalid: return "exclamationmark.lock.fill"
-        }
-    }
-
-    private var tint: Color {
-        switch thermal.helperState {
-        case .ready: return Theme.diskRead
-        case .notInstalled: return Theme.users
-        case .outdated, .invalid: return .orange
+            .card(padding: 12)
+            .accessibilityElement(children: .contain)
         }
     }
 
     private var title: String {
         switch thermal.helperState {
-        case .ready: return L("已开启免密码调节")
-        case .notInstalled: return L("每次调节都需要管理员密码")
+        case .ready, .notInstalled: return L("免密码调节风扇")
         case .outdated: return L("免密码助手需要更新")
         case .invalid: return L("免密码助手的权限不正确")
-        }
-    }
-
-    private var detail: String {
-        switch thermal.helperState {
-        case .ready:
-            return L("助手位于 /Library/PrivilegedHelperTools，只接受风扇命令，只有管理员账户可以使用。")
-        case .notInstalled:
-            return L("macOS 只允许 root 调节风扇。开启后授权一次，安装一个只接受风扇命令的助手，之后不再询问密码。")
-        case .outdated:
-            return L("Runvitra 更新后助手也需要更新，授权一次即可。更新前仍会每次询问密码。")
-        case .invalid:
-            return L("已安装的助手不是 root 所有，或可以被其他用户修改，Runvitra 不会使用它。")
         }
     }
 }

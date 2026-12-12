@@ -39,8 +39,7 @@ final class DiagnosticsController: ObservableObject {
         panel.nameFieldStringValue = Self.spindumpFileName(target: target)
         panel.allowedContentTypes = [.plainText]
         panel.canCreateDirectories = true
-        panel.message = target.map { L("对「\($0.name)」（PID \(String($0.pid))）取样 \(Self.spindumpSeconds) 秒。spindump 需要管理员权限，下一步系统会请你输入密码。") }
-            ?? L("对所有进程取样 \(Self.spindumpSeconds) 秒。spindump 需要管理员权限，下一步系统会请你输入密码。")
+        panel.message = L("需要管理员密码")
         present(panel, model: model) { [weak self] url in
             self?.runSpindump(target: target, destination: url, model: model) { _ in }
         }
@@ -55,7 +54,7 @@ final class DiagnosticsController: ObservableObject {
         panel.canCreateDirectories = true
         panel.prompt = L("选取")
         panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-        panel.message = L("选择保存系统诊断归档的文件夹。收集通常需要 2–10 分钟，归档约 100–500 MB，包含系统日志和配置信息，分享前请注意隐私。需要管理员权限。")
+        panel.message = L("选择保存位置（需要管理员密码，约需 2–10 分钟）")
         present(panel, model: model) { [weak self] url in
             self?.runSysdiagnose(directory: url, model: model) { _ in }
         }

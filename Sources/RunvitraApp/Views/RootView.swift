@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import RunvitraCore
 
-/// 主窗口：自绘侧栏 + 与内容同一网格的页眉（隐藏系统标题栏，红绿灯浮在侧栏上）。
+/// 主窗口：浮在左侧的玻璃侧栏（红绿灯在它顶端）+ 页眉 + 页面。macOS 26 上侧栏和页眉控件用 Liquid Glass。
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
@@ -13,9 +13,10 @@ struct RootView: View {
         HStack(spacing: 0) {
             // 换强调色或语言时重建侧栏和页面，让自绘控件重新取色、文字换成新语言（窗口本身不重建）。
             Sidebar(performance: model.performance, diagnostics: model.diagnostics, thermal: model.thermal)
-                .frame(width: 212)
+                .frame(width: Layout.sidebarWidth)
+                .glassPanel(cornerRadius: Layout.panelRadius)
+                .padding([.top, .leading, .bottom], Theme.panelInset)
                 .id(ViewIdentity(accent: settings.accent, language: settings.language))
-            Rectangle().fill(Theme.hairline).frame(width: 1)
             VStack(spacing: 0) {
                 PageHeader()
                 PageContainer(page: model.page)
@@ -25,7 +26,6 @@ struct RootView: View {
             // 不会把整个窗口（包括侧栏）挤出屏幕。
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .clipped()
-            .background(Theme.canvas)
             .id(ViewIdentity(accent: settings.accent, language: settings.language))
         }
         .ignoresSafeArea(.container, edges: .top)
@@ -33,9 +33,6 @@ struct RootView: View {
         .sheet(isPresented: $model.showRunTask) {
             RunTaskSheet()
                 .environmentObject(model)
-        }
-        .sheet(isPresented: $model.showLicense) {
-            LicenseSheet()
         }
         .confirmationDialog(
             model.signalRequest?.title ?? "",
@@ -96,20 +93,19 @@ private struct Sidebar: View {
             column(showsPulse: false)
             ScrollView(.vertical, showsIndicators: false) { column(showsPulse: false) }
         }
-        .background(Theme.sidebar)
     }
 
     private func column(showsPulse: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 与页眉同高：红绿灯在这一行，导航的第一项与内容区顶端对齐。
-            Color.clear.frame(height: Layout.headerHeight - 8)
+            // 红绿灯所在的一行。
+            Color.clear.frame(height: Layout.trafficLightsHeight)
 
             ForEach(Page.SidebarGroup.allCases) { group in
                 Text(group.title)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 18)
+                    .padding(.top, group == Page.SidebarGroup.allCases.first ? 6 : 14)
                     .padding(.bottom, 4)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(group.pages) { page in
@@ -119,7 +115,7 @@ private struct Sidebar: View {
 
             Spacer(minLength: 12)
 
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 if let job = diagnostics.job {
                     DiagnosticsProgress(job: job, startedAt: diagnostics.startedAt)
                 }
@@ -129,7 +125,7 @@ private struct Sidebar: View {
                 }
                 VersionTag(updates: model.updates) { model.page = .about }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.bottom, 10)
         }
     }
@@ -212,11 +208,11 @@ private struct SidebarItem: View {
             HStack(spacing: 10) {
                 Image(systemName: page.systemImage)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(selected ? page.tint : Color.secondary)
+                    .foregroundStyle(selected ? Theme.accent : Color.secondary)
                     .frame(width: 18)
                 Text(page.title)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.8))
+                    .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.85))
                 Spacer()
                 if hovering && !selected {
                     Text("⌘\(String(page.shortcut.character))")
@@ -225,22 +221,16 @@ private struct SidebarItem: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(height: 32)
+            .frame(height: 30)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? Theme.surface : (hovering ? Theme.hover : Color.clear))
-                    .shadow(color: .black.opacity(selected ? 0.06 : 0), radius: 2, y: 1)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(selected ? Theme.accent.opacity(0.15) : (hovering ? Theme.hover : Color.clear))
             )
-            .overlay(alignment: .leading) {
-                if selected {
-                    Capsule().fill(page.tint).frame(width: 3, height: 14).offset(x: 1)
-                }
-            }
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         .accessibilityLabel(page.title)
         .accessibilityAddTraits(selected ? AccessibilityTraits([.isButton, .isSelected]) : AccessibilityTraits.isButton)
         .help(L("\(page.title)（⌘\(String(page.shortcut.character))）"))
@@ -271,9 +261,8 @@ private struct PulseCard: View {
                 }
                 .font(.system(size: 11))
             }
-            .padding(10)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -330,17 +319,18 @@ private struct PageHeader: View {
     var body: some View {
         let _ = RenderCounter.hit("PageHeader")
         HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(model.page.title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle = model.pageSubtitle {
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: 16)
             if settings.updateSpeed == .paused {
                 Button {
@@ -351,13 +341,16 @@ private struct PageHeader: View {
                 .buttonStyle(SoftButtonStyle())
                 .help(L("实时更新已暂停，点按刷新一次（⌘R）"))
             }
-            if let prompt = model.page.searchPrompt {
-                SearchField(text: $model.searchText, prompt: prompt, focus: $searchFocused)
-                    .frame(minWidth: 150, idealWidth: 250, maxWidth: 250)
+            HStack(spacing: 8) {
+                if let prompt = model.page.searchPrompt {
+                    SearchField(text: $model.searchText, prompt: prompt, focus: $searchFocused)
+                        .frame(minWidth: 150, idealWidth: 260, maxWidth: 260)
+                }
+                if model.page == .processes {
+                    ProcessActions()
+                }
             }
-            if model.page == .processes {
-                ProcessActions()
-            }
+            .glassGroup()
         }
         .padding(.horizontal, Theme.pagePadding)
         .frame(height: Layout.headerHeight)
@@ -378,7 +371,7 @@ private struct ProcessActions: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             Button {
                 model.showRunTask = true
             } label: {
@@ -445,14 +438,21 @@ private struct ProcessActions: View {
             .help(L("更多"))
             .accessibilityLabel(L("更多"))
         }
+        .padding(.horizontal, 3)
+        .frame(height: 32)
+        .glassCapsule()
     }
 }
 
 // MARK: - 页面
 
 enum Layout {
-    /// 页眉高度：页眉内容的中线在 y = 31，按钮（28 高）在标题栏拖动区（28）之下大半部分。
-    static let headerHeight: CGFloat = 62
+    /// 页眉高度：内容中线在 y = 30，按钮（32 高）大半在标题栏拖动区（28）之下。
+    static let headerHeight: CGFloat = 60
+    static let sidebarWidth: CGFloat = 208
+    static let panelRadius: CGFloat = 18
+    /// 侧栏顶端留给红绿灯的高度。
+    static let trafficLightsHeight: CGFloat = 34
 }
 
 private struct PageContainer: View {
@@ -476,8 +476,6 @@ private struct PageContainer: View {
             ServicesView(store: model.services).pageCard()
         case .settings:
             SettingsPage().pageCard()
-        case .repository:
-            RepositoryPage()
         case .about:
             AboutPage()
         }
@@ -491,6 +489,6 @@ private extension View {
             .scrollContentBackground(.hidden)
             .cardContainer()
             .padding(.horizontal, Theme.pagePadding)
-            .padding(.bottom, Theme.pagePadding)
+            .padding(.bottom, Theme.panelInset)
     }
 }

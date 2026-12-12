@@ -117,7 +117,7 @@ def build(d):
     card([load(d, "filter-recent-apps-light.png")], "light", (1280, 800), "recent-apps.png")
     card([load(d, "processes-port-search-light.png")], "light", (1280, 800), "ports.png")
     card([load(d, "settings-appearance-light.png")], "light", (1280, 800), "settings.png")
-    card([load(d, "repository-dark.png")], "dark", (1280, 800), "repository.png")
+    card([load(d, "about-dark.png")], "dark", (1280, 800), "about.png")
     # 风扇截图只用真机数据；CI 虚拟机上的预览数据不放进 README。
     if os.path.exists(os.path.join(d, "performance-fans-dark.png")) and FALLBACK is None:
         card([load(d, "performance-fans-dark.png")], "dark", (1280, 800), "fans.png")

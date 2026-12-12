@@ -163,7 +163,7 @@ private struct GPUHistoryList: View {
                             .frame(height: 60)
                             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 4))
                     } else {
-                        Text(L("驱动没有报告利用率（\(gpu.utilization.status.shortLabel)）。Runvitra 不用估算值代替。"))
+                        Text(gpu.utilization.status.shortLabel)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

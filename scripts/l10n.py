@@ -9,6 +9,7 @@ Sources/RunvitraCore/Translations.swift。
   scripts/l10n.py wrap <文件…>    把含中文的字符串字面量包进 L(…)（一次性迁移用）
   scripts/l10n.py generate <json> 由 {键: 译文} 的 JSON 生成 Translations.swift
   scripts/l10n.py add <键> <译文>  添加或修改一条译文
+  scripts/l10n.py prune            删除源代码里已不再使用的译文
 """
 import json
 import os
@@ -249,6 +250,10 @@ if __name__ == "__main__":
         wrap(sys.argv[2:] or list(swift_files()))
     elif cmd == "generate":
         generate(sys.argv[2])
+    elif cmd == "prune":
+        keys = wrapped_keys()
+        table = load_translations()
+        generate(table={k: v for k, v in table.items() if k in keys})
     elif cmd == "add":
         table = load_translations()
         for k, v in zip(sys.argv[2::2], sys.argv[3::2]):

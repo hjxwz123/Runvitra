@@ -31,7 +31,7 @@ jobs:
 
   macos:
     name: Build & test (macOS)
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: write
     steps:

@@ -5,7 +5,7 @@ import SwiftUI
 import RunvitraCore
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case processes, performance, appHistory, startup, services, users, settings, repository, about
+    case processes, performance, appHistory, startup, services, users, settings, about
 
     var id: String { rawValue }
 
@@ -18,7 +18,6 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .services: return L("服务")
         case .users: return L("用户@@页面")
         case .settings: return L("设置")
-        case .repository: return L("仓库")
         case .about: return L("关于")
         }
     }
@@ -32,7 +31,6 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .services: return "gearshape.2"
         case .users: return "person.2"
         case .settings: return "slider.horizontal.3"
-        case .repository: return "shippingbox"
         case .about: return "info.circle"
         }
     }
@@ -46,7 +44,6 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .services: return Theme.services
         case .users: return Theme.users
         case .settings: return Theme.accent
-        case .repository: return Theme.diskRead
         case .about: return Theme.memory
         }
     }
@@ -66,7 +63,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
             switch self {
             case .monitor: return [.processes, .performance, .appHistory]
             case .system: return [.startup, .services, .users]
-            case .app: return [.settings, .repository, .about]
+            case .app: return [.settings, .about]
             }
         }
     }
@@ -80,8 +77,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .services: return "5"
         case .users: return "6"
         case .settings: return ","
-        case .repository: return "7"
-        case .about: return "8"
+        case .about: return "7"
         }
     }
 
@@ -93,7 +89,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .startup: return L("搜索启动项")
         case .services: return L("搜索服务")
         case .users: return L("搜索用户")
-        case .settings, .repository, .about: return nil
+        case .settings, .about: return nil
         }
     }
 }

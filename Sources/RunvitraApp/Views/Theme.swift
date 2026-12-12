@@ -31,13 +31,17 @@ enum Theme {
     static let sidebar = dynamic(light: (0.925, 0.929, 0.945), dark: (0.090, 0.094, 0.110))
     static let surface = Color(nsColor: surfaceNSColor)
     static let surfaceNSColor = dynamicNS(light: (1, 1, 1), dark: (0.106, 0.110, 0.129))
+    /// 没有 Liquid Glass 的系统上，浮层面板的底色。
+    static let glassFallback = dynamic(light: (0.985, 0.987, 0.992), dark: (0.125, 0.129, 0.149))
     static let raised = dynamic(light: (0.965, 0.969, 0.980), dark: (0.141, 0.145, 0.169))
     static let hairline = Color.primary.opacity(0.075)
     static let groupFill = Color.primary.opacity(0.04)
     static let hover = Color.primary.opacity(0.055)
 
-    static let cornerRadius: CGFloat = 10
-    static let pagePadding: CGFloat = 16
+    static let cornerRadius: CGFloat = 12
+    static let pagePadding: CGFloat = 14
+    /// 侧栏浮层离窗口边缘的距离。
+    static let panelInset: CGFloat = 10
 
     private static func dynamic(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
         Color(nsColor: dynamicNS(light: light, dark: dark))
@@ -49,6 +53,71 @@ enum Theme {
             let c = isDark ? dark : light
             return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
         }
+    }
+}
+
+// MARK: - 玻璃
+
+/// macOS 26 起用系统的 Liquid Glass；更早的系统用半透明底色 + 细描边代替。
+/// 只用在浮在内容之上的一层（侧栏、页眉控件），内容本身（表格、图表）保持不透明，便于阅读。
+extension View {
+    /// 浮层面板（侧栏）。
+    @ViewBuilder
+    func glassPanel(cornerRadius: CGFloat) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+        } else {
+            legacyGlass(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), shadow: true)
+        }
+        #else
+        legacyGlass(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), shadow: true)
+        #endif
+    }
+
+    /// 胶囊控件（搜索框、页眉按钮组）。`interactive` 时按下会有玻璃的形变反馈。
+    @ViewBuilder
+    func glassCapsule(interactive: Bool = false) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
+        } else {
+            legacyGlass(Capsule(), shadow: false)
+        }
+        #else
+        legacyGlass(Capsule(), shadow: false)
+        #endif
+    }
+
+    /// 一组相邻的玻璃控件：macOS 26 上它们共用一次采样，靠近时会融合。
+    @ViewBuilder
+    func glassGroup(spacing: CGFloat = 8) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { self }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    private func legacyGlass<S: InsettableShape>(_ shape: S, shadow: Bool) -> some View {
+        self
+            .background(Theme.glassFallback, in: shape)
+            .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
+            .shadow(color: .black.opacity(shadow ? 0.06 : 0), radius: 8, y: 2)
+    }
+}
+
+/// 是否在用 Liquid Glass（macOS 26 及以后）。
+enum LiquidGlass {
+    static var isAvailable: Bool {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) { return true }
+        #endif
+        return false
     }
 }
 
@@ -328,12 +397,11 @@ struct SearchField: View {
                 .accessibilityLabel(L("清除搜索"))
             }
         }
-        .padding(.horizontal, 9)
-        .frame(height: 28)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 11)
+        .frame(height: 32)
+        .glassCapsule()
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(focus.wrappedValue ? Theme.accent.opacity(0.7) : Theme.hairline, lineWidth: focus.wrappedValue ? 1.5 : 1)
+            Capsule().strokeBorder(Theme.accent.opacity(focus.wrappedValue ? 0.65 : 0), lineWidth: 1.5)
         )
     }
 }

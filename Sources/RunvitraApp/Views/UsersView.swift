@@ -122,7 +122,7 @@ private struct SessionsPanel: View {
                     }
                 }
                 if s.deniedProcessCount > 0 {
-                    Text(L("\(s.deniedProcessCount) 个进程无权限读取，标 * 的为部分合计"))
+                    Text(L("* 有 \(s.deniedProcessCount) 个进程无权限读取"))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             } else {

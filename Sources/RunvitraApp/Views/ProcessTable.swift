@@ -712,6 +712,8 @@ private enum CellStyle {
     static let portLabel = NSFont.systemFont(ofSize: 10, weight: .semibold)
     static let section = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
     static let badge = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+    static let lock = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 9, weight: .medium))
 
     static func paragraph(_ alignment: NSTextAlignment, _ mode: NSLineBreakMode) -> NSParagraphStyle {
         let p = NSMutableParagraphStyle()
@@ -790,20 +792,53 @@ final class ProcCellView: NSTableCellView {
     }
 
     private func drawMetric(_ m: MetricDisplay, bar: NSColor?) {
-        let measured = m.status == .measured
-        if let bar, m.heat > 0.01 {
-            // 数据条：从右往左按用量占比铺一条浅色底。
-            let heat = CGFloat(m.heat)
-            let width = bounds.width * max(0.04, heat)
-            let rect = NSRect(x: bounds.maxX - width, y: 4, width: width, height: bounds.height - 8)
-            (emphasized ? NSColor.white.withAlphaComponent(0.16 + heat * 0.18) : bar.withAlphaComponent(0.10 + heat * 0.22)).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
+        guard m.status == .measured else {
+            drawStatus(m.status, alignment: .right)
+            return
         }
-        let color: NSColor = emphasized ? .alternateSelectedControlTextColor : (measured ? .labelColor : .secondaryLabelColor)
+        if let bar, m.heat > 0.01 {
+            // 数据条：单元格底部一条细线，从右往左按用量占比伸长。
+            let heat = CGFloat(m.heat)
+            let width = (bounds.width - 8) * max(0.06, heat)
+            let rect = NSRect(x: bounds.maxX - 4 - width, y: bounds.height - 5, width: width, height: 2.5)
+            (emphasized ? NSColor.white.withAlphaComponent(0.7) : bar.withAlphaComponent(0.45 + heat * 0.45)).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 1.25, yRadius: 1.25).fill()
+        }
+        let color: NSColor = emphasized ? .alternateSelectedControlTextColor : .labelColor
         let string = NSAttributedString(string: m.text, attributes: [
-            .font: measured ? CellStyle.metric : CellStyle.status,
+            .font: CellStyle.metric,
             .foregroundColor: color,
             .paragraphStyle: CellStyle.paragraph(.right, .byTruncatingTail),
+        ])
+        CellStyle.draw(string, in: bounds.insetBy(dx: 4, dy: 0))
+    }
+
+    /// 读不到的值：不支持「—」，无权限画一把小锁，等待采样「…」，读取失败「!」。悬停有完整说明。
+    private func drawStatus(_ status: MeasurementStatus, alignment: NSTextAlignment) {
+        let color: NSColor = emphasized ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.7) : .tertiaryLabelColor
+        if status == .denied, let image = CellStyle.lock {
+            let size = image.size
+            let x = alignment == .right ? bounds.maxX - 5 - size.width : bounds.minX + 3
+            let rect = NSRect(x: x, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+            let tinted = NSImage(size: size, flipped: false) { r in
+                image.draw(in: r)
+                color.set()
+                r.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            return
+        }
+        let glyph: String
+        switch status {
+        case .pending: glyph = "…"
+        case .unavailable: glyph = "!"
+        default: glyph = "—"
+        }
+        let string = NSAttributedString(string: glyph, attributes: [
+            .font: CellStyle.metric,
+            .foregroundColor: color,
+            .paragraphStyle: CellStyle.paragraph(alignment, .byClipping),
         ])
         CellStyle.draw(string, in: bounds.insetBy(dx: 4, dy: 0))
     }
@@ -837,7 +872,8 @@ final class ProcCellView: NSTableCellView {
                 out.append(NSAttributedString(string: "*", attributes: [.font: CellStyle.textMono, .foregroundColor: secondary]))
             }
         } else {
-            out.append(NSAttributedString(string: display.status.shortLabel, attributes: [.font: CellStyle.status, .foregroundColor: secondary]))
+            drawStatus(display.status, alignment: .left)
+            return
         }
         guard out.length > 0 else { return }
         out.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: out.length))

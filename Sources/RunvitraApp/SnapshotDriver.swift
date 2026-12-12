@@ -91,14 +91,6 @@ final class SnapshotDriver {
                 shot(model.window, "\(page.rawValue)-\(suffix)")
             }
 
-            // 关于页滚动到许可证声明。
-            model.page = .about
-            await sleep(1.0)
-            model.aboutScrollTarget = "license"
-            await sleep(1.2)
-            shot(model.window, "about-license-\(suffix)")
-            model.aboutScrollTarget = nil
-
             // 设置页的每个分类。
             model.page = .settings
             for category in SettingsCategory.allCases {
@@ -211,14 +203,6 @@ final class SnapshotDriver {
         model.showRunTask = false
         await sleep(0.8)
 
-        // 许可证全文。
-        model.page = .repository
-        model.showLicense = true
-        await sleep(1.5)
-        shot(model.window?.attachedSheet ?? model.window, "license-sheet-dark")
-        model.showLicense = false
-        await sleep(0.8)
-
         await layoutSweep(model)
         await floatingWindows(model)
         await menuBarLabels(model)
@@ -315,8 +299,8 @@ final class SnapshotDriver {
         model.searchText = ""
         await sleep(1.0)
         let size = window.contentView?.bounds.size ?? .zero
-        // 页眉右侧依次是：…菜单（30）、停止（32）、+（32），间距 2，右边距 16。
-        let x = size.width - Theme.pagePadding - 30 - 2 - 32 - 2 - 16
+        // 页眉右侧的玻璃胶囊（内边距 3）里依次是：…菜单（30）、停止（32）、+（32）。
+        let x = size.width - Theme.pagePadding - 3 - 30 - 32 - 16
         for (label, yFromTop) in [("按钮中部", Layout.headerHeight / 2), ("按钮上部（与标题栏重叠）", Layout.headerHeight / 2 - 9)] {
             model.showRunTask = false
             await sleep(0.4)
@@ -411,12 +395,17 @@ final class SnapshotDriver {
               memory.prefix(3).map { Format.bytes($0) }.joined(separator: ", "))
 
         // 点按一行：选中它，检查器跟着它。
+        // 按内存排序时行序会随刷新变化：点按前记下这一行是谁，点按后核对选中的就是它
+        //（刷新恰好发生在两者之间时，退而核对表格选中行与模型选中项一致）。
         let target = min(4, table.numberOfRows - 1)
         let rowRect = table.rect(ofRow: target)
+        let clickedID = controller.row(at: target)?.id
         trackedClick(window, at: table.convert(NSPoint(x: rowRect.minX + 60, y: rowRect.midY), to: nil))
         await sleep(0.6)
-        let clickedID = controller.row(at: target)?.id
-        check("进程表：点按一行选中它", clickedID != nil && model.processSelection == [clickedID!], "\(model.processSelection.count) 项")
+        let selectedRowID = table.selectedRowIndexes.count == 1 ? controller.row(at: table.selectedRow)?.id : nil
+        let exact = clickedID != nil && model.processSelection == [clickedID!]
+        let consistent = model.processSelection.count == 1 && selectedRowID != nil && model.processSelection == [selectedRowID!]
+        check("进程表：点按一行选中它", exact || consistent, "\(model.processSelection.count) 项\(exact ? "" : "（点按后行序已变）")")
 
         // 刷新几次后，滚动位置和选中项不变（行会按 CPU 重新排序，选中项跟着进程走）。
         model.processLayout = .grouped

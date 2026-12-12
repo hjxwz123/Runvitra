@@ -6,7 +6,7 @@ import RunvitraMac
 // 设置页（在主窗口里，⌘,）：左侧分类，右侧卡片。原来的设置窗口合并到这里。
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, appearance, menuBar, history, alerts, privacy, updates
+    case general, appearance, menuBar, history, alerts, updates
 
     var id: String { rawValue }
 
@@ -17,7 +17,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .menuBar: return L("菜单栏与程序坞")
         case .history: return L("应用历史")
         case .alerts: return L("提醒")
-        case .privacy: return L("隐私")
         case .updates: return L("更新")
         }
     }
@@ -29,7 +28,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .menuBar: return "menubar.rectangle"
         case .history: return "clock.arrow.circlepath"
         case .alerts: return "bell.badge"
-        case .privacy: return "hand.raised"
         case .updates: return "arrow.triangle.2.circlepath"
         }
     }
@@ -41,7 +39,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .menuBar: return Theme.cpu
         case .history: return Theme.history
         case .alerts: return Theme.netSend
-        case .privacy: return Theme.diskRead
         case .updates: return Theme.accent
         }
     }
@@ -62,7 +59,7 @@ struct SettingsPage: View {
                 Spacer()
             }
             .padding(10)
-            .frame(width: 190)
+            .frame(width: 180)
             .background(Theme.raised.opacity(0.5))
             Rectangle().fill(Theme.hairline).frame(width: 1)
             ScrollView {
@@ -73,12 +70,10 @@ struct SettingsPage: View {
                     case .menuBar: MenuBarSettings()
                     case .history: HistorySettings()
                     case .alerts: AlertSettingsView()
-                    case .privacy: PrivacySettings()
                     case .updates: UpdateCard(updates: model.updates, showAutoToggle: true)
                     }
                 }
                 .padding(20)
-                .frame(maxWidth: 680, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -95,20 +90,18 @@ private struct CategoryButton: View {
         Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: category.symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 22, height: 22)
-                    .background(category.tint, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(selected ? Theme.accent : Color.secondary)
+                    .frame(width: 18)
                 Text(category.title)
                     .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
                 Spacer()
             }
-            .padding(.horizontal, 8)
-            .frame(height: 34)
+            .padding(.horizontal, 9)
+            .frame(height: 30)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? Theme.surface : (hovering ? Theme.hover : .clear))
-                    .shadow(color: .black.opacity(selected ? 0.06 : 0), radius: 2, y: 1)
+                    .fill(selected ? Theme.accent.opacity(0.14) : (hovering ? Theme.hover : .clear))
             )
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
@@ -223,13 +216,11 @@ private struct GeneralSettings: View {
         }
         SettingsSection(L("启动与退出")) {
             LaunchAtLoginRow(startup: model.startup)
-            SettingRow(title: L("登录时只在菜单栏运行"), detail: L("开机后不打开主窗口")) {
+            SettingRow(title: L("登录时只在菜单栏运行")) {
                 SwitchControl(isOn: $settings.launchHiddenAtLogin, label: L("登录时只在菜单栏运行"))
                     .disabled(!showMenuBarExtra)
             }
-            SettingRow(title: L("关闭窗口后在后台运行"), detail: keepRunning && showMenuBarExtra
-                       ? L("点关闭按钮只关窗口；从菜单栏图标或 ⌘Q 退出")
-                       : L("点关闭按钮即退出 Runvitra")) {
+            SettingRow(title: L("关闭窗口后在后台运行")) {
                 SwitchControl(isOn: $keepRunning, label: L("关闭窗口后在后台运行"))
                     .disabled(!showMenuBarExtra)
             }
@@ -250,6 +241,9 @@ private struct GeneralSettings: View {
                 SwitchControl(isOn: $settings.alwaysOnTop, label: L("窗口置顶"))
             }
         }
+        SettingsSection(L("风扇")) {
+            FanHelperRow(thermal: model.thermal)
+        }
     }
 }
 
@@ -257,9 +251,8 @@ extension GeneralSettings {
     /// 系统提供的菜单项（编辑、窗口等）要重新打开后才切换语言。
     fileprivate var needsRelaunch: Bool { settings.language.resolved != launchedLanguage }
 
-    fileprivate var languageDetail: String {
-        if needsRelaunch { return L("菜单栏里的系统菜单项会在重新打开 Runvitra 后切换") }
-        return settings.language == .system ? L("跟随 macOS 的首选语言") : L("不跟随系统")
+    fileprivate var languageDetail: String? {
+        needsRelaunch ? L("系统菜单在重新打开后切换") : nil
     }
 }
 
@@ -439,7 +432,7 @@ private struct MenuBarSettings: View {
 
     var body: some View {
         SettingsSection(L("菜单栏图标")) {
-            SettingRow(title: L("显示菜单栏图标"), detail: showMenuBarExtra ? nil : L("隐藏后，关闭窗口即退出 Runvitra")) {
+            SettingRow(title: L("显示菜单栏图标")) {
                 SwitchControl(isOn: $showMenuBarExtra, label: L("显示菜单栏图标"))
             }
             SettingRow(title: L("图标内容")) {
@@ -448,7 +441,7 @@ private struct MenuBarSettings: View {
             }
         }
         SettingsSection(L("程序坞")) {
-            SettingRow(title: L("程序坞图标"), detail: L("后台运行时不显示程序坞图标")) {
+            SettingRow(title: L("程序坞图标")) {
                 MenuControl(label: L("程序坞图标"), selection: $settings.dockIconMode, options: DockIconMode.allCases, title: \.title)
             }
         }
@@ -515,7 +508,7 @@ private struct AlertSettingsView: View {
 
     var body: some View {
         SettingsSection {
-            SettingRow(title: L("CPU 或内存持续过高时提醒"), detail: L("通知：\(model.alerts.notificationStatus.title)")) {
+            SettingRow(title: L("CPU 或内存持续过高时提醒"), detail: notificationDetail) {
                 SwitchControl(isOn: $settings.alerts.enabled, label: L("提醒"))
             }
         }
@@ -551,6 +544,11 @@ private struct AlertSettingsView: View {
         }
     }
 
+    /// 只在通知没有被允许时提示。
+    private var notificationDetail: String? {
+        model.alerts.notificationStatus == .granted ? nil : L("通知：\(model.alerts.notificationStatus.title)")
+    }
+
     private var memoryGB: Binding<Double> {
         Binding(
             get: { Double(settings.alerts.processMemoryBytes) / 1_073_741_824 },
@@ -559,28 +557,7 @@ private struct AlertSettingsView: View {
     }
 }
 
-// MARK: - 隐私
-
-private struct PrivacySettings: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        SettingsSection {
-            SettingRow(title: L("数据只保存在本机"), detail: L("历史记录、设置和诊断报告都不会上传")) {
-                Image(systemName: "checkmark.shield.fill").foregroundStyle(Theme.diskRead).font(.system(size: 18))
-            }
-            SettingRow(title: L("检查更新"), detail: L("只在检查时向 GitHub 请求一次最新版本信息，不发送本机数据")) {
-                Image(systemName: "network").foregroundStyle(.secondary).font(.system(size: 16))
-            }
-            SettingRow(title: L("管理员权限"), detail: L("Spindump 和系统诊断每次都由 macOS 请求密码，不常驻")) {
-                Image(systemName: "lock.shield").foregroundStyle(.secondary).font(.system(size: 16))
-            }
-        }
-        SettingsSection(L("风扇")) {
-            FanHelperRow(thermal: model.thermal)
-        }
-    }
-}
+// MARK: - 风扇助手
 
 private struct FanHelperRow: View {
     @EnvironmentObject private var model: AppModel
@@ -606,19 +583,19 @@ private struct FanHelperRow: View {
         .onAppear { thermal.refreshHelperState() }
     }
 
-    private var detail: String {
+    private var detail: String? {
         switch thermal.helperState {
-        case .ready: return L("已开启：只接受风扇命令的助手，只有管理员账户可以使用")
-        case .notInstalled: return L("未开启：每次调节都请求管理员密码")
-        case .outdated: return L("需要更新：授权一次即可")
-        case .invalid: return L("已安装的助手权限不正确，不会使用")
+        case .ready: return L("已开启")
+        case .notInstalled: return nil
+        case .outdated: return L("需要更新")
+        case .invalid: return L("助手权限不正确")
         }
     }
 }
 
 // MARK: - 更新
 
-/// 版本、检查更新按钮和结果。设置页「更新」、关于页和仓库页共用。
+/// 设置页「更新」：版本、检查更新按钮和结果。
 struct UpdateCard: View {
     @EnvironmentObject private var settings: AppSettings
     @ObservedObject var updates: UpdateChecker
@@ -643,19 +620,19 @@ struct UpdateCard: View {
                 ReleaseRow(release: release, updates: updates)
             }
             if showAutoToggle {
-                SettingRow(title: L("启动时自动检查"), detail: L("每天最多一次")) {
+                SettingRow(title: L("启动时自动检查")) {
                     SwitchControl(isOn: $settings.autoCheckUpdates, label: L("启动时自动检查"))
                 }
             }
         }
     }
 
-    private var statusText: String {
+    private var statusText: String? {
         switch updates.verdict {
-        case .none: return L("构建 \(UpdateChecker.buildNumber)")
-        case .upToDate(let latest)?: return L("已是最新版本（GitHub 最新 \(latest)）")
+        case .none: return nil
+        case .upToDate?: return L("已是最新版本")
         case .available(let r)?: return L("有新版本 \(r.version?.description ?? r.tagName)")
-        case .noReleases?: return L("仓库还没有发布版本")
+        case .noReleases?: return L("还没有发布版本")
         case .failed(let message)?: return L("检查失败：\(message)")
         }
     }

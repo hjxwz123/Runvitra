@@ -41,7 +41,7 @@ struct RunTaskSheet: View {
 
             if mode == .application {
                 HStack {
-                    TextField(L("应用名称或 Bundle ID，例如 Safari 或 com.apple.Safari"), text: $appQuery)
+                    TextField(L("应用名称或 Bundle ID"), text: $appQuery)
                         .textFieldStyle(.roundedBorder)
                     Button(L("选择应用…"), action: chooseApplication)
                 }
@@ -72,7 +72,7 @@ struct RunTaskSheet: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(L("参数（每行一个，按原样传递）")).font(.callout)
+                    Text(L("参数")).font(.callout)
                     Spacer()
                     Button {
                         arguments.append(Argument(value: ""))
@@ -96,19 +96,14 @@ struct RunTaskSheet: View {
                     }
                 }
                 HStack {
-                    TextField(L("或粘贴一行参数，按引号拆分（不展开变量、通配符）"), text: $pasteLine)
+                    TextField(L("粘贴一行参数"), text: $pasteLine)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption.monospaced())
-                    Button(L("拆分并添加")) { splitPasteLine() }
+                    Button(L("添加@@参数")) { splitPasteLine() }
                         .controlSize(.small)
                         .disabled(pasteLine.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-
-            Text(L("参数以数组形式直接交给程序，不经过 shell：不会执行管道、重定向、变量替换或通配符。Runvitra 不以管理员身份运行任务。"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
 
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -190,7 +185,7 @@ struct RunTaskSheet: View {
         switch mode {
         case .application:
             guard let url = chosenAppURL ?? TaskLauncher.findApplication(named: appQuery) else {
-                error = L("找不到名为「\(appQuery)」的应用。可以点「选择应用…」手动选择。")
+                error = L("找不到「\(appQuery)」")
                 return
             }
             running = true
@@ -209,7 +204,7 @@ struct RunTaskSheet: View {
             guard let url = executableURL else { return }
             do {
                 let pid = try TaskLauncher.runExecutable(at: url, arguments: argumentValues, workingDirectory: workingDirectory)
-                model.show(L("已运行「\(url.lastPathComponent)」（PID \(pid)）。输出已丢弃。"))
+                model.show(L("已运行「\(url.lastPathComponent)」（PID \(pid)）"))
                 model.refreshNow()
                 dismiss()
             } catch {

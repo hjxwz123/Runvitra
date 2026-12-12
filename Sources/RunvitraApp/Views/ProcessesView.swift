@@ -111,7 +111,10 @@ struct ProcRow: Identifiable {
         if let first = values.first(where: { $0.value == nil }), values.allSatisfy({ $0.value == nil }) {
             return .make(title, first) { _ in no }
         }
-        return .make(title, Measured<Bool>.value(false)) { _ in no }
+        // 「否」留空：整列重复的「否」只是噪音，悬停和辅助功能仍读出「否」。
+        var display = MetricDisplay.make(title, Measured<Bool>.value(false)) { _ in no }
+        display.text = ""
+        return display
     }
 
     var cpu: MetricDisplay {
@@ -233,7 +236,7 @@ struct ProcessesView: View {
             }
         }
         .padding(.horizontal, Theme.pagePadding)
-        .padding(.bottom, Theme.pagePadding)
+        .padding(.bottom, Theme.panelInset)
         .background(GeometryReader { geo in
             Color.clear
                 .onAppear { pageSize = geo.size }
@@ -414,7 +417,7 @@ struct ProcessesView: View {
     }
 
     private var stopMessage: String {
-        var lines = [L("「退出」让进程正常退出，应用可以先保存；「强制退出」立即结束，未保存的数据会丢失。")]
+        var lines = [L("强制退出会丢失未保存的数据。")]
         for r in model.selectedRecords {
             if case .critical(let warning) = TerminationGuard.protection(pid: r.pid, name: r.name, ownPID: ProcessControl.ownPID) {
                 lines.append("⚠️ " + warning)
@@ -484,6 +487,8 @@ struct LiveTile: View {
     var yMax: Double? = nil
     let selected: Bool
     var large = false
+    /// 性能页一行放得下时铺满整行，否则（横向滚动时）保持固定宽度。
+    var fill = false
     /// 能耗磁贴：数值旁显示电池图标。
     var battery: BatteryStatus? = nil
     let action: () -> Void
@@ -525,7 +530,7 @@ struct LiveTile: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, large ? 9 : 7)
-            .frame(minWidth: large ? 150 : 84, maxWidth: large ? 176 : .infinity, alignment: .leading)
+            .frame(minWidth: large ? 150 : 84, maxWidth: large && !fill ? 176 : .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                     .fill(selected ? color.opacity(0.11) : (hovering ? Theme.raised : Theme.surface))
