@@ -69,48 +69,38 @@ enum Theme {
 /// 只用在浮在内容之上的一层（侧栏、页眉控件），内容本身（表格、图表）保持不透明，便于阅读。
 /// 玻璃画在内容背后：内容不受玻璃的「鲜明度」处理影响（否则图标和次要文字会忽浓忽淡）；
 /// 玻璃下面垫一层很淡的底色、外面一圈细描边，背景是纯色时面板也看得清。
+/// 玻璃用 AppKit 的 NSGlassEffectView，并让它不接收鼠标事件：SwiftUI 的 glassEffect 放在背景里时，
+/// 它的玻璃视图会接住点按，上面的按钮和侧栏项就点不动了。
 extension View {
     /// 浮层面板（侧栏）。
     func glassPanel(cornerRadius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return self
-            .background { GlassLayer(shape: shape) }
-            .overlay(shape.strokeBorder(Theme.glassEdge, lineWidth: 1))
+            .background { GlassLayer(shape: shape, cornerRadius: cornerRadius) }
+            .overlay(shape.strokeBorder(Theme.glassEdge, lineWidth: 1).allowsHitTesting(false))
             .shadow(color: .black.opacity(LiquidGlass.isAvailable ? 0 : 0.06), radius: 8, y: 2)
     }
 
     /// 胶囊控件（搜索框、页眉按钮组）。
     func glassCapsule() -> some View {
         self
-            .background { GlassLayer(shape: Capsule()) }
-            .overlay(Capsule().strokeBorder(Theme.glassEdge, lineWidth: 1))
-    }
-
-    /// 一组相邻的玻璃控件：macOS 26 上它们共用一次采样，靠近时会融合。
-    @ViewBuilder
-    func glassGroup(spacing: CGFloat = 8) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { self }
-        } else {
-            self
-        }
-        #else
-        self
-        #endif
+            .background { GlassLayer(shape: Capsule(), cornerRadius: nil) }
+            .overlay(Capsule().strokeBorder(Theme.glassEdge, lineWidth: 1).allowsHitTesting(false))
     }
 }
 
 /// 玻璃底：一层淡底色，macOS 26 上再叠系统的 Liquid Glass。
 private struct GlassLayer<S: Shape>: View {
     let shape: S
+    /// nil：胶囊（圆角随高度变化）。
+    let cornerRadius: CGFloat?
 
     var body: some View {
         ZStack {
             shape.fill(LiquidGlass.isAvailable ? Theme.glassTint : Theme.glassFallback)
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
-                Color.clear.glassEffect(.regular, in: shape)
+                GlassBackdrop(cornerRadius: cornerRadius)
             }
             #endif
         }
@@ -118,6 +108,41 @@ private struct GlassLayer<S: Shape>: View {
         .accessibilityHidden(true)
     }
 }
+
+#if compiler(>=6.2)
+/// 不接收鼠标事件的 NSGlassEffectView。
+@available(macOS 26.0, *)
+private struct GlassBackdrop: NSViewRepresentable {
+    let cornerRadius: CGFloat?
+
+    func makeNSView(context: Context) -> PassthroughGlassView {
+        let view = PassthroughGlassView()
+        view.style = .regular
+        update(view)
+        return view
+    }
+
+    func updateNSView(_ view: PassthroughGlassView, context: Context) { update(view) }
+
+    private func update(_ view: PassthroughGlassView) {
+        view.isCapsule = cornerRadius == nil
+        if let cornerRadius, view.cornerRadius != cornerRadius { view.cornerRadius = cornerRadius }
+        view.needsLayout = true
+    }
+}
+
+@available(macOS 26.0, *)
+final class PassthroughGlassView: NSGlassEffectView {
+    var isCapsule = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        if isCapsule, cornerRadius != bounds.height / 2 { cornerRadius = bounds.height / 2 }
+    }
+}
+#endif
 
 /// 是否在用 Liquid Glass（macOS 26 及以后）。
 enum LiquidGlass {

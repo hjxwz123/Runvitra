@@ -355,7 +355,6 @@ private struct PageHeader: View {
                     ProcessActions()
                 }
             }
-            .glassGroup()
         }
         .padding(.horizontal, Theme.pagePadding)
         .frame(height: Layout.headerHeight)

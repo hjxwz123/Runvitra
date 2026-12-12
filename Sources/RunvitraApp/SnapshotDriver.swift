@@ -315,6 +315,21 @@ final class SnapshotDriver {
             model.showRunTask = false
             await sleep(0.6)
         }
+        // 搜索框：点按后获得键盘焦点。
+        let searchX = size.width - Theme.pagePadding - 3 - 30 - 32 - 32 - 3 - 8 - 130
+        click(window, at: NSPoint(x: searchX, y: size.height - Layout.headerHeight / 2))
+        await sleep(0.6)
+        let editing = window.firstResponder is NSTextView
+        check("页眉：点按搜索框获得焦点", editing, "x=\(Int(searchX))")
+        window.makeFirstResponder(nil)
+
+        // 侧栏：真实点按导航项（玻璃背景不能接住点按）。
+        let itemX = Theme.panelInset + Layout.sidebarWidth / 2
+        for (page, yFromTop) in [(Page.performance, 113.0), (Page.processes, 83.0)] {
+            click(window, at: NSPoint(x: itemX, y: size.height - yFromTop))
+            await sleep(0.8)
+            check("侧栏：点按「\(page.title)」切换页面", model.page == page, "y=\(Int(yFromTop))，当前 \(model.page.rawValue)")
+        }
     }
 
     /// 进程表：真实点按表头排序、点按选中、方向键展开、右键菜单、透镜换列；刷新时保持滚动位置和选中项。
@@ -1285,9 +1300,11 @@ final class SnapshotDriver {
             await sleep(1.0)
             // 窗口整体大小（隐藏了标题栏，内容延伸到红绿灯下方；最小尺寸约束的是标题栏以下的区域，最多相差一个标题栏高度）。
             let actual = model.window?.frame.size ?? .zero
+            // 标题栏高度随系统变化（macOS 15 为 28，macOS 26 为 32）。
+            let titlebar = model.window.map { $0.frame.height - $0.contentLayoutRect.height } ?? 28
             check("窗口：可以缩到 \(Int(size.width))×\(Int(size.height))",
-                  abs(actual.width - size.width) < 2 && actual.height >= size.height - 2 && actual.height <= size.height + 30,
-                  "窗口 \(Int(actual.width))×\(Int(actual.height))")
+                  abs(actual.width - size.width) < 2 && actual.height >= size.height - 2 && actual.height <= size.height + max(30, titlebar + 2),
+                  "窗口 \(Int(actual.width))×\(Int(actual.height))，标题栏 \(Int(titlebar))")
             let tag = "\(Int(size.width))x\(Int(size.height))"
             for page in Page.allCases {
                 model.page = page
