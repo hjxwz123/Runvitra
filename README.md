@@ -31,7 +31,7 @@
 - **Stays out of the way.** The close button only closes the window: Runvitra keeps working in the menu bar, and you quit it from the menu bar icon. The expensive sources (`top`, `nettop`, the port scan, fan sensors) are read only when the page you're looking at uses them, and with the window closed or covered only whole-system numbers are sampled. The process table is a native AppKit table that only redraws the cells whose value changed. It updates every 2 seconds by default; change that in Settings.
 - **Safe by default.** No kernel extension, and nothing privileged keeps running in the background. Spindump and System Diagnostics ask for your administrator password through the standard macOS dialog every time. Fan control does too, unless you turn on *Passwordless Fan Control*: you authorize once, and Runvitra installs a small helper that accepts only fan commands and only from administrator accounts. Quit and Force Quit are separate actions, and the PID and start time are checked again before any signal is sent.
 - **Your data stays on your Mac.** No analytics. History lives in `~/Library/Application Support/Runvitra`. The only network request is *Check for Updates*: when you click it (or turn on automatic checks) Runvitra asks GitHub once for the latest version, and sends nothing about your Mac.
-- **Matches your Mac.** On macOS 26 the sidebar and the header controls are Liquid Glass; earlier systems get a frosted fallback. Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick. The interface is in English and Simplified Chinese: it follows your macOS language, or you can choose one in Settings.
+- **Matches your Mac.** It uses the system sidebar and toolbar: on macOS 26 they are Liquid Glass, with the traffic lights inside the sidebar and nothing underneath them; earlier systems get the standard sidebar. Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick. The interface is in English and Simplified Chinese: it follows your macOS language, or you can choose one in Settings.
 
 ## Features
 
@@ -113,7 +113,7 @@ Runvitra can't run in the App Sandbox: the sandbox blocks reading other processe
 
 ## Build from source
 
-Requires macOS 14 or later and Xcode 15 or later (Swift 5.9+). Build with Xcode 26 to get Liquid Glass on macOS 26; older Xcode versions build the frosted fallback.
+Requires macOS 14 or later and Xcode 15 or later (Swift 5.9+). Build with Xcode 26 to get Liquid Glass on macOS 26; older Xcode versions build the standard sidebar style.
 
 ```bash
 swift test                          # unit and integration tests
