@@ -519,13 +519,16 @@ final class SnapshotDriver {
         return nil
     }
 
+    /// 合成一次点按。松开事件先放进事件队列：文本框等控件在按下后会自己跑一个跟踪循环，
+    /// 从队列里等松开事件；直接 sendEvent 松开会让那个循环永远等下去。
     private func click(_ window: NSWindow, at point: NSPoint) {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-                window.sendEvent(event)
-            }
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
         }
+        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
+        NSApp.postEvent(up, atStart: false)
+        window.sendEvent(down)
     }
 
     // MARK: CPU 与能耗

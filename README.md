@@ -134,7 +134,7 @@ swift test   # RunvitraCore only: CPU deltas, grouping, search and sort, ports, 
 
 | Keys | Action |
 | --- | --- |
-| <kbd>⌘1</kbd> … <kbd>⌘8</kbd> | Switch pages (⌘7 Repository, ⌘8 About) |
+| <kbd>⌘1</kbd> … <kbd>⌘7</kbd> | Switch pages (⌘7 About) |
 | <kbd>⌘,</kbd> | Settings |
 | <kbd>⌘F</kbd> | Search |
 | <kbd>⌘N</kbd> | Run new task |

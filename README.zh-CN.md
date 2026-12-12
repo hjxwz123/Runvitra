@@ -133,7 +133,7 @@ swift test   # 只包含 RunvitraCore：CPU 差值、分组、搜索排序、端
 
 | 按键 | 作用 |
 | --- | --- |
-| <kbd>⌘1</kbd> … <kbd>⌘8</kbd> | 切换页面（⌘7 仓库，⌘8 关于） |
+| <kbd>⌘1</kbd> … <kbd>⌘7</kbd> | 切换页面（⌘7 关于） |
 | <kbd>⌘,</kbd> | 设置 |
 | <kbd>⌘F</kbd> | 搜索 |
 | <kbd>⌘N</kbd> | 运行新任务 |
