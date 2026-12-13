@@ -255,7 +255,7 @@ html[lang="zh-CN"] .hl-line { letter-spacing: 0; }
 .chip-hist .bars i { width: 5px; }
 .chip-hist .bars i:nth-child(1) { height: 30%; } .chip-hist .bars i:nth-child(2) { height: 55%; } .chip-hist .bars i:nth-child(3) { height: 40%; } .chip-hist .bars i:nth-child(4) { height: 90%; }
 .chip-hist .bars i:nth-child(5) { height: 65%; } .chip-hist .bars i:nth-child(6) { height: 100%; } .chip-hist .bars i:nth-child(7) { height: 50%; }
-.hl-go { position: absolute; display: inline-block; margin-left: 0.35em; color: var(--accent); opacity: 0; transform: translateX(-8px); transition: opacity 300ms ease, transform 420ms var(--ease-out); }
+.hl-go { display: inline-block; width: 0; white-space: nowrap; text-indent: 0.35em; color: var(--accent); opacity: 0; transform: translateX(-8px); transition: opacity 300ms ease, transform 420ms var(--ease-out); }
 .hl-line.is-lit .hl-go { opacity: 1; transform: none; }
 .hl-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 6px; }
 
