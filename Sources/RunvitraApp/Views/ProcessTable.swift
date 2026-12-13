@@ -125,12 +125,14 @@ extension ProcColumns {
 
 struct ProcessTable: NSViewRepresentable {
     let rows: [ProcRow]
+    let rowRevision: UUID
     let model: AppModel
     let lens: ProcessLens
     let layout: ProcessLayout
     let heat: Bool
     let resetToken: Int
     let selection: Set<String>
+    let selectedIndexes: IndexSet
     @Binding var sortOrder: [ProcSort]
 
     func makeCoordinator() -> ProcessTableController { ProcessTableController(model: model) }
@@ -141,8 +143,8 @@ struct ProcessTable: NSViewRepresentable {
         let controller = context.coordinator
         let binding = $sortOrder
         controller.onSort = { binding.wrappedValue = [$0] }
-        controller.update(rows: rows, lens: lens, layout: layout, heat: heat, resetToken: resetToken,
-                          sort: sortOrder.first, selection: selection)
+        controller.update(rows: rows, revision: rowRevision, lens: lens, layout: layout, heat: heat, resetToken: resetToken,
+                          sort: sortOrder.first, selection: selection, selectedIndexes: selectedIndexes)
     }
 }
 
@@ -158,6 +160,7 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
     private let specs: [ProcColumnSpec]
     private let specIndex: [String: Int]
     private var rows: [ProcRow] = []
+    private var rowRevision: UUID?
     private var layout: ProcessLayout?
     private var lens: ProcessLens?
     private var resetToken = 0
@@ -169,6 +172,8 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
     private var knownSelection: Set<String> = []
     private var applying = false
     private var applyingColumns = false
+    private var columnFitScheduled = false
+    private var pendingColumnFit: DispatchWorkItem?
     private let rowMenu = NSMenu()
     private let headerMenu = NSMenu()
 
@@ -225,7 +230,7 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         headerMenu.autoenablesItems = false
         tv.headerView?.menu = headerMenu
 
-        scrollView.onWidthChange = { [weak self] in self?.fitColumns() }
+        scrollView.onWidthChange = { [weak self] in self?.scheduleColumnFit() }
         scrollView.documentView = tv
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
@@ -239,10 +244,11 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
 
     // MARK: 更新
 
-    func update(rows new: [ProcRow], lens: ProcessLens, layout: ProcessLayout, heat: Bool, resetToken: Int,
-                sort: ProcSort?, selection: Set<String>) {
+    func update(rows new: [ProcRow], revision: UUID, lens: ProcessLens, layout: ProcessLayout, heat: Bool, resetToken: Int,
+                sort: ProcSort?, selection: Set<String>, selectedIndexes: IndexSet) {
         RenderCounter.measure("tableUpdate") {
-            if lens != self.lens || resetToken != self.resetToken {
+            let columnsChanged = lens != self.lens || resetToken != self.resetToken
+            if columnsChanged {
                 self.lens = lens
                 self.resetToken = resetToken
                 applyColumnLayout(loadLayout(lens))
@@ -252,18 +258,21 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
                 self.sort = sort
                 updateSortIndicators()
             }
-            let structural = new.count != rows.count || layout != self.layout
-                || zip(new, rows).contains { $0.isSection != $1.isSection }
+            let rowsChanged = rowRevision != revision
+            let structural = layout != self.layout || (rowsChanged && (new.count != rows.count
+                || zip(new, rows).contains { $0.isSection != $1.isSection }))
+            let refreshCells = rowsChanged || columnsChanged || self.heat != heat
             self.layout = layout
             self.heat = heat
+            rowRevision = revision
             rows = new
             applying = true
             if structural {
                 tableView.reloadData()
-            } else {
+            } else if refreshCells {
                 refreshVisibleCells()
             }
-            applySelection(selection)
+            applySelection(selection, indexes: selectedIndexes)
             applying = false
         }
     }
@@ -296,13 +305,18 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         }
     }
 
-    private func applySelection(_ ids: Set<String>) {
-        var indexes = IndexSet()
-        if !ids.isEmpty {
-            for (i, row) in rows.enumerated() where ids.contains(row.id) { indexes.insert(i) }
+    private func applySelection(_ ids: Set<String>, indexes: IndexSet) {
+        let visible = indexes.count == ids.count ? ids : Set(indexes.map { rows[$0].id })
+        let external = visible != knownSelection
+        knownSelection = visible
+        if visible != ids {
+            // updateNSView 中不能发布变化；下一轮只清理这一版丢失的行，不覆盖之后的点选或跳转。
+            let revision = rowRevision
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.rowRevision == revision, self.model.processSelection == ids else { return }
+                self.model.processSelection = visible
+            }
         }
-        let external = ids != knownSelection
-        knownSelection = ids
         if indexes != tableView.selectedRowIndexes {
             tableView.selectRowIndexes(indexes, byExtendingSelection: false)
         }
@@ -379,9 +393,32 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         min(spec.maxWidth, max(spec.minWidth, preferredWidths[spec.id] ?? spec.idealWidth))
     }
 
+    private func scheduleColumnFit() {
+        pendingColumnFit?.cancel()
+        pendingColumnFit = nil
+        // 原生侧栏动画会连续改变内容宽度。把调整列宽留到宽度稳定后，避免每帧重排可见的单元格。
+        if scrollView.window?.inLiveResize != true {
+            let fit = DispatchWorkItem { [weak self] in
+                self?.pendingColumnFit = nil
+                self?.fitColumns()
+            }
+            pendingColumnFit = fit
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80), execute: fit)
+            return
+        }
+        // 拖动窗口时保持列宽跟随，合并同一轮布局中的变化，并避开 tile() 内嵌套布局。
+        guard !columnFitScheduled else { return }
+        columnFitScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.columnFitScheduled = false
+            self.fitColumns()
+        }
+    }
+
     /// 按表格当前宽度分配列宽：各列先取想要的宽度；有富余时给名称和路径列，不够时按比例缩到最小宽度，
     /// 再不够才出现横向滚动条。
-    func fitColumns() {
+    private func fitColumns() {
         let available = scrollView.contentView.bounds.width
         guard available > 0 else { return }
         let columns = tableView.tableColumns.filter { !$0.isHidden }
@@ -508,7 +545,8 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         guard index >= 0, index < rows.count else { return }
         switch rows[index].kind {
         case .group(let g):
-            if model.expandedGroups.contains(g.id) { model.expandedGroups.remove(g.id) } else { model.expandedGroups.insert(g.id) }
+            let id = g.expansionID
+            if model.expandedGroups.contains(id) { model.expandedGroups.remove(id) } else { model.expandedGroups.insert(id) }
         case .process(let r):
             if model.collapsedTree.contains(r.identity) { model.collapsedTree.remove(r.identity) } else { model.collapsedTree.insert(r.identity) }
         case .section:
@@ -526,19 +564,17 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     func inspectSelection() {
-        if let r = model.records(forRowIDs: Set(tableView.selectedRowIndexes.compactMap { $0 < rows.count ? rows[$0].id : nil })).first {
-            model.inspect(r.identity)
-        }
+        if let first = tableView.selectedRowIndexes.first, let item = row(at: first)?.item { model.inspect(item) }
     }
 
     func deleteSelection() {
-        if model.canTerminateSelection { model.showStopDialog = true }
+        let ids = Set(tableView.selectedRowIndexes.compactMap { row(at: $0)?.id })
+        guard !ids.isEmpty, ids == model.processSelection else { return }
+        model.showStopDialog = true
     }
 
     @objc private func doubleClicked() {
-        let row = tableView.clickedRow
-        guard row >= 0, row < rows.count, !rows[row].isSection else { return }
-        if let r = model.records(forRowIDs: [rows[row].id]).first { model.inspect(r.identity) }
+        if let item = row(at: tableView.clickedRow)?.item { model.inspect(item) }
     }
 
     // MARK: 菜单
@@ -565,17 +601,17 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         let clicked = tableView.clickedRow
         guard clicked >= 0, clicked < rows.count, !rows[clicked].isSection else { return }
         let selected = tableView.selectedRowIndexes
-        let ids: Set<String> = selected.contains(clicked)
-            ? Set(selected.compactMap { $0 < rows.count ? rows[$0].id : nil })
-            : [rows[clicked].id]
+        // 菜单跟踪期间表格仍可刷新、重排。冻结实际点到的行，尤其不能在点击命令时重新查组。
+        let indexes = selected.contains(clicked) ? selected : IndexSet(integer: clicked)
+        let items = indexes.compactMap { row(at: $0)?.item }
         let model = self.model
-        let records = model.records(forRowIDs: ids)
+        let records = items.compactMap(\.primary)
         let usable = !records.isEmpty
 
-        menu.addItem(ActionMenuItem(L("检查"), enabled: records.count == 1) { if let r = records.first { model.inspect(r.identity) } })
+        menu.addItem(ActionMenuItem(L("检查"), enabled: records.count == 1) { if let item = items.first { model.inspect(item) } })
         menu.addItem(.separator())
-        menu.addItem(ActionMenuItem(L("退出"), enabled: usable) { model.requestTermination(kind: .quit, rowIDs: ids) })
-        menu.addItem(ActionMenuItem(L("强制退出…"), enabled: usable) { model.requestTermination(kind: .forceKill, rowIDs: ids) })
+        menu.addItem(ActionMenuItem(L("退出"), enabled: usable) { model.requestTermination(kind: .quit, items: items) })
+        menu.addItem(ActionMenuItem(L("强制退出…"), enabled: usable) { model.requestTermination(kind: .forceKill, items: items) })
         let signals = NSMenu()
         signals.autoenablesItems = false
         let identities = Set(records.map(\.identity))
@@ -589,7 +625,7 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem(L("在访达中显示"), enabled: usable) { model.revealInFinder(records) })
         menu.addItem(ActionMenuItem(L("只显示所选进程"), enabled: usable) {
-            model.processSelection = ids
+            model.processSelection = Set(items.map(\.id))
             model.processFilter = .selected
         })
         menu.addItem(.separator())
@@ -944,7 +980,12 @@ final class NameCellView: NSTableCellView {
 
     func configure(_ row: ProcRow, layout: ProcessLayout) {
         let newBadge: String?
-        if case .group(let g) = row.kind, g.members.count > 1 { newBadge = "\(g.members.count)" } else { newBadge = nil }
+        if case .group(let group) = row.kind {
+            let count = group.visibleMembers.count
+            newBadge = count > 1 ? String(count) : nil
+        } else {
+            newBadge = nil
+        }
         let changed = name != row.name || iconPath != row.iconPath || depth != row.depth || expandable != (row.childCount > 0)
             || reserveDisclosure != (layout != .flat) || expanded != row.isExpanded || context != row.isContext || badge != newBadge
         guard changed || icon == nil else { return }

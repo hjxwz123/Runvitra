@@ -12,7 +12,7 @@ struct ProcRowContext {
     let cpuMode: CPUPercentMode
     let cores: Int
     let totalMemory: UInt64
-    let parentNames: [Int32: String]
+    let recordIndex: ProcessRecordIndex
     let trends: [ProcessIdentity: [UInt8]]
 }
 
@@ -46,11 +46,20 @@ struct ProcRow: Identifiable {
         }
     }
 
-    /// 非汇总列（PID、用户、路径……）使用的进程：应用组取主进程。
+    /// 操作只从实际展示的行取目标，不通过应用 PID 恢复整组。
+    var item: ProcessItem? {
+        switch kind {
+        case .section: return nil
+        case .group(let g): return .group(g)
+        case .process(let r): return .single(r)
+        }
+    }
+
+    /// 非汇总列和检查器使用同一可见进程。
     var primary: ProcessRecord? {
         switch kind {
         case .section: return nil
-        case .group(let g): return g.main ?? g.helpers.first
+        case .group(let g): return g.primary
         case .process(let r): return r
         }
     }
@@ -76,12 +85,14 @@ struct ProcRow: Identifiable {
     var kindText: String { primary?.architecture.label ?? "" }
     var statusText: String { primary?.runState.label ?? "" }
     var path: String {
-        if case .group(let g) = kind { return g.app.bundlePath ?? g.app.executablePath ?? "" }
+        if case .group(let g) = kind, let main = g.main, main.identity == g.primary?.identity {
+            return g.app.bundlePath ?? g.app.executablePath ?? main.executablePath ?? ""
+        }
         return primary?.executablePath ?? ""
     }
     var parentText: String {
         guard let r = primary else { return "" }
-        return "\(ctx.parentNames[r.parentPID] ?? "—") (\(String(r.parentPID)))"
+        return "\(ctx.recordIndex.parent(of: r)?.name ?? "—") (\(String(r.parentPID)))"
     }
     var trend: [UInt8] {
         guard case .process(let r) = kind else { return [] }
@@ -194,19 +205,68 @@ struct ProcessesView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
     @ObservedObject var store: ProcessStore
-    @ObservedObject var performance: PerformanceStore
+    let performance: PerformanceStore
 
     @State private var sortOrder: [ProcSort] = [ProcSort(.cpu, order: .reverse)]
     @State private var loadedLens: ProcessLens?
-    /// 页面可用大小：窗口小时收窄检查器、压矮汇总面板。
-    @State private var pageSize: CGSize = .zero
+    @State private var pageLayout = PageLayout(size: .zero)
+    @State private var rowCache = RowCache()
 
-    private var compactWidth: Bool { pageSize.width > 0 && pageSize.width < 860 }
-    private var summaryHeight: CGFloat? {
-        guard pageSize.height > 0 else { return 150 }
-        // 窗口较矮时把空间留给进程表：汇总区先变矮，再隐藏（「显示汇总」仍保持开启）。
-        if pageSize.height < 600 { return nil }
-        return pageSize.height < 700 ? 118 : 150
+    final class RowCache {
+        struct Key: Equatable {
+            let sequence: Int
+            let search: String
+            let filter: ProcessViewFilter
+            let frozenSelection: Set<ProcessIdentity>
+            let layout: ProcessLayout
+            let expandedGroups: Set<String>
+            let collapsedTree: Set<ProcessIdentity>
+            let sort: ProcessSort
+            let cpuMode: CPUPercentMode
+            let totalMemory: UInt64
+        }
+
+        var revision = UUID()
+        var sectionOrders: [ProcessCategory: ProcessItemOrder] = [:]
+        var key: Key?
+        var rows: [ProcRow] = [] { didSet { cachedSelection = nil } }
+
+        // 表格、检查器和命令共用选中行下标。只在行版本或选择变化时扫描，不建立第二份全表索引。
+        private var cachedSelection: Set<String>?
+        private var indexes = IndexSet()
+
+        func selectedIndexes(for ids: Set<String>) -> IndexSet {
+            if cachedSelection != ids {
+                cachedSelection = ids
+                indexes = []
+                if !ids.isEmpty {
+                    for i in rows.indices where ids.contains(rows[i].id) && !rows[i].isSection {
+                        indexes.insert(i)
+                        if indexes.count == ids.count { break }
+                    }
+                }
+            }
+            return indexes
+        }
+
+        func items(for ids: Set<String>) -> [ProcessItem] {
+            selectedIndexes(for: ids).compactMap { rows[$0].item }
+        }
+    }
+
+    private struct PageLayout: Equatable {
+        let compactWidth: Bool
+        let summaryHeight: CGFloat?
+
+        init(size: CGSize) {
+            compactWidth = size.width > 0 && size.width < 860
+            // 窗口较矮时汇总区先变矮，再隐藏（「显示汇总」仍保持开启）。
+            if size.height > 0 && size.height < 600 {
+                summaryHeight = nil
+            } else {
+                summaryHeight = size.height >= 600 && size.height < 700 ? 118 : 150
+            }
+        }
     }
 
     var body: some View {
@@ -221,7 +281,7 @@ struct ProcessesView: View {
                         Rectangle().fill(Theme.hairline).frame(height: 1)
                         RecentQuitAppsStrip(history: model.history, store: store)
                     }
-                    if model.showSummary && model.processLens != .overview, let height = summaryHeight {
+                    if model.showSummary && model.processLens != .overview, let height = pageLayout.summaryHeight {
                         Rectangle().fill(Theme.hairline).frame(height: 1)
                         LensSummary(lens: model.processLens, performance: performance, thermal: model.thermal, height: height)
                     }
@@ -229,7 +289,7 @@ struct ProcessesView: View {
                 .cardContainer()
                 if model.showInspector {
                     ProcessInspector(store: store, identity: model.inspectedIdentity)
-                        .frame(width: compactWidth ? 290 : 330)
+                        .frame(width: pageLayout.compactWidth ? 290 : 330)
                         .cardContainer()
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
@@ -237,17 +297,18 @@ struct ProcessesView: View {
         }
         .padding(.horizontal, Theme.pagePadding)
         .padding(.bottom, Theme.panelInset)
-        .background(GeometryReader { geo in
-            Color.clear
-                .onAppear { pageSize = geo.size }
-                .onChange(of: geo.size) { _, size in pageSize = size }
-        })
-        .confirmationDialog(stopTitle, isPresented: $model.showStopDialog, titleVisibility: .visible) {
-            Button(L("退出")) { model.requestTermination(kind: .quit, confirmed: true) }
-            Button(L("强制退出"), role: .destructive) { model.requestTermination(kind: .forceKill, confirmed: true) }
+        // 侧栏动画逐帧改变页面宽度。只在跨过布局阈值时更新状态，避免每帧重排进程数据。
+        .onGeometryChange(for: PageLayout.self) { proxy in
+            PageLayout(size: proxy.size)
+        } action: { layout in
+            pageLayout = layout
+        }
+        .confirmationDialog(stopTitle, isPresented: $model.showStopDialog, titleVisibility: .visible, presenting: model.stopSelection) { items in
+            Button(L("退出")) { model.requestTermination(kind: .quit, items: items, confirmed: true) }
+            Button(L("强制退出"), role: .destructive) { model.requestTermination(kind: .forceKill, items: items, confirmed: true) }
             Button(L("取消"), role: .cancel) {}
-        } message: {
-            Text(stopMessage)
+        } message: { items in
+            Text(stopMessage(items))
         }
         .onAppear { switchLens(to: model.processLens) }
         .onChange(of: model.processLens) { _, lens in switchLens(to: lens) }
@@ -311,7 +372,6 @@ struct ProcessesView: View {
 
     @ViewBuilder
     private var tableArea: some View {
-        let rows = RenderCounter.measure("buildRows") { buildRows() }
         if RenderCounter.hideProcessTable {
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if store.result == nil {
@@ -321,9 +381,10 @@ struct ProcessesView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ProcessTable(rows: rows, model: model, lens: model.processLens, layout: model.processLayout,
+            let rows = currentRows()
+            ProcessTable(rows: rows, rowRevision: rowCache.revision, model: model, lens: model.processLens, layout: model.processLayout,
                          heat: settings.heatColoring, resetToken: model.columnsResetToken,
-                         selection: model.processSelection, sortOrder: $sortOrder)
+                         selection: model.processSelection, selectedIndexes: rowCache.selectedIndexes(for: model.processSelection), sortOrder: $sortOrder)
                 .overlay {
                     if rows.isEmpty {
                         if model.searchText.isEmpty {
@@ -338,26 +399,43 @@ struct ProcessesView: View {
 
     // MARK: 行
 
-    private func buildRows() -> [ProcRow] {
+    private func currentRows() -> [ProcRow] {
         guard let result = store.result else { return [] }
+        let key = RowCache.Key(
+            sequence: result.sequence, search: model.searchText, filter: model.processFilter,
+            frozenSelection: model.frozenSelection, layout: model.processLayout,
+            expandedGroups: model.expandedGroups, collapsedTree: model.collapsedTree,
+            sort: sortOrder.first?.processSort ?? .default, cpuMode: settings.cpuMode,
+            totalMemory: result.system.memory.value?.totalBytes ?? 0
+        )
+        if rowCache.key != key {
+            rowCache.rows = RenderCounter.measure("buildRows") { buildRows(result, key: key) }
+            rowCache.key = key
+            rowCache.revision = UUID()
+        }
+        if model.processRows !== rowCache { model.processRows = rowCache }
+        return rowCache.rows
+    }
+
+    private func buildRows(_ result: SamplingResult, key: RowCache.Key) -> [ProcRow] {
         let records = result.processes
-        let search = ProcessSearch(model.searchText)
-        let searching = !model.searchText.trimmingCharacters(in: .whitespaces).isEmpty
-        let filter = model.processFilter
-        let selected = model.frozenSelection
+        let search = ProcessSearch(key.search)
+        let searching = !key.search.trimmingCharacters(in: .whitespaces).isEmpty
+        let filter = key.filter
+        let selected = key.frozenSelection
         let uid = getuid()
-        let sort = sortOrder.first?.processSort ?? ProcessSort.default
+        let sort = key.sort
         let ctx = ProcRowContext(
-            cpuMode: settings.cpuMode,
+            cpuMode: key.cpuMode,
             cores: store.logicalCores,
-            totalMemory: performance.system.memory.value?.totalBytes ?? 0,
-            parentNames: model.processLayout == .flat ? store.parentNames : [:],
+            totalMemory: key.totalMemory,
+            recordIndex: store.recordIndex,
             trends: store.trends
         )
-        let appPIDs = Set(result.apps.filter(\.isRegular).map(\.pid))
+        let appPIDs: Set<Int32> = filter == .recentApps ? Set(result.apps.filter(\.isRegular).map(\.pid)) : []
         let passes: (ProcessRecord) -> Bool = { filter.includes($0, currentUID: uid, selected: selected, appPIDs: appPIDs) }
 
-        switch model.processLayout {
+        switch key.layout {
         case .flat:
             return records.filter { passes($0) && search.matches($0) }.sorted(by: sort.areInIncreasingOrder).map {
                 ProcRow(id: AppModel.rowID(for: $0.identity), kind: .process($0), depth: 0, childCount: 0, isExpanded: false, isContext: false, ctx: ctx)
@@ -365,7 +443,7 @@ struct ProcessesView: View {
 
         case .tree:
             var out: [ProcRow] = []
-            let collapsed = model.collapsedTree
+            let collapsed = key.collapsedTree
             func visit(_ n: ProcessTreeNode, depth: Int) {
                 let expanded = !collapsed.contains(n.record.identity)
                 out.append(ProcRow(id: AppModel.rowID(for: n.record.identity), kind: .process(n.record), depth: depth,
@@ -376,22 +454,24 @@ struct ProcessesView: View {
             return out
 
         case .grouped:
-            var sections = filter == .all ? store.sections : ProcessGrouper.group(records: records.filter(passes), apps: result.apps)
+            var sections = filter == .all ? store.sections : ProcessGrouper.filter(store.sections, including: passes)
             if searching { sections = search.filter(sections) }
             var out: [ProcRow] = []
-            for section in sort.sort(sections) where !section.items.isEmpty {
+            for section in sections where !section.items.isEmpty {
                 out.append(ProcRow(id: "section:" + section.category.rawValue, kind: .section(section.category, section.processCount),
                                    depth: 0, childCount: 0, isExpanded: false, isContext: false, ctx: ctx))
-                for item in section.items {
+                let indices = rowCache.sectionOrders[section.category, default: ProcessItemOrder()].indices(for: section.items, sort: sort)
+                for index in indices {
+                    let item = section.items[index]
                     switch item {
                     case .single(let r):
                         out.append(ProcRow(id: AppModel.rowID(for: r.identity), kind: .process(r), depth: 0, childCount: 0, isExpanded: false, isContext: false, ctx: ctx))
                     case .group(let g):
-                        let members = g.visibleMembers.sorted(by: sort.areInIncreasingOrder)
-                        let expanded = searching || model.expandedGroups.contains(g.id)
-                        out.append(ProcRow(id: g.id, kind: .group(g), depth: 0, childCount: members.count, isExpanded: expanded, isContext: false, ctx: ctx))
+                        let id = g.id
+                        let expanded = searching || (!key.expandedGroups.isEmpty && key.expandedGroups.contains(g.expansionID))
+                        out.append(ProcRow(id: id, kind: .group(g), depth: 0, childCount: g.visibleMembers.count, isExpanded: expanded, isContext: false, ctx: ctx))
                         if expanded {
-                            for r in members {
+                            for r in g.visibleMembers.sorted(by: sort.areInIncreasingOrder) {
                                 out.append(ProcRow(id: AppModel.rowID(for: r.identity), kind: .process(r), depth: 1, childCount: 0, isExpanded: false, isContext: false, ctx: ctx))
                             }
                         }
@@ -411,14 +491,19 @@ struct ProcessesView: View {
     // MARK: 停止
 
     private var stopTitle: String {
-        let records = model.selectedRecords
+        guard let items = model.stopSelection else { return "" }
+        let records = items.compactMap(\.primary)
         if records.count == 1 { return L("要退出「\(records[0].name)」吗？") }
         return L("要退出 \(records.count) 个进程吗？")
     }
 
-    private var stopMessage: String {
+    private func stopMessage(_ items: [ProcessItem]) -> String {
         var lines = [L("强制退出会丢失未保存的数据。")]
-        for r in model.selectedRecords {
+        var seen = Set<ProcessIdentity>()
+        let targets = items.flatMap(\.records).filter { seen.insert($0.identity).inserted }
+        lines += targets.prefix(6).map { L("· \($0.name)（PID \($0.pid)）") }
+        if targets.count > 6 { lines.append(L("· 以及另外 \(targets.count - 6) 个进程")) }
+        for r in targets {
             if case .critical(let warning) = TerminationGuard.protection(pid: r.pid, name: r.name, ownPID: ProcessControl.ownPID) {
                 lines.append("⚠️ " + warning)
             }

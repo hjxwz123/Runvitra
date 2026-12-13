@@ -19,11 +19,8 @@ final class ProcessStore: ObservableObject {
     }
     /// 分组后的完整快照（未搜索、未排序）。
     private(set) var sections: [ProcessSection] = []
-    private(set) var recordsByIdentity: [ProcessIdentity: ProcessRecord] = [:]
-    private(set) var recordsByPID: [Int32: ProcessRecord] = [:]
+    private(set) var recordIndex = ProcessRecordIndex([])
     private(set) var appPIDs: Set<Int32> = []
-    /// PID → 名称（「父进程」列）。
-    private(set) var parentNames: [Int32: String] = [:]
     /// 每个进程最近的 CPU 占用（单核 = 100，最多 100），用于表格里的趋势小图。
     private(set) var trends: [ProcessIdentity: [UInt8]] = [:]
     static let trendCapacity = 30
@@ -35,19 +32,11 @@ final class ProcessStore: ObservableObject {
 
     func update(_ r: SamplingResult) {
         if publishes { objectWillChange.send() }
-        sections = ProcessGrouper.group(records: r.processes, apps: r.apps)
-        var byID: [ProcessIdentity: ProcessRecord] = [:]
-        var byPID: [Int32: ProcessRecord] = [:]
-        var names: [Int32: String] = [:]
+        recordIndex = ProcessRecordIndex(r.processes)
+        sections = ProcessGrouper.group(index: recordIndex, apps: r.apps)
         var nextTrends: [ProcessIdentity: [UInt8]] = [:]
-        byID.reserveCapacity(r.processes.count)
-        byPID.reserveCapacity(r.processes.count)
-        names.reserveCapacity(r.processes.count)
         nextTrends.reserveCapacity(r.processes.count)
         for p in r.processes {
-            byID[p.identity] = p
-            byPID[p.pid] = p
-            names[p.pid] = p.name
             var t = trends[p.identity] ?? []
             if let v = p.cpuCorePercent.value {
                 t.append(UInt8(min(100, max(0, v.rounded()))))
@@ -55,9 +44,6 @@ final class ProcessStore: ObservableObject {
             }
             nextTrends[p.identity] = t
         }
-        recordsByIdentity = byID
-        recordsByPID = byPID
-        parentNames = names
         trends = nextTrends
         appPIDs = Set(r.apps.map(\.pid))
         result = r
@@ -76,10 +62,6 @@ final class ProcessStore: ObservableObject {
             }
         }
         return nil
-    }
-
-    func parentName(of record: ProcessRecord) -> String? {
-        recordsByPID[record.parentPID]?.name
     }
 }
 
@@ -590,6 +572,7 @@ final class StartupStore: ObservableObject {
     @Published var message: String?
 
     private var loaded = false
+    private(set) var hasSnapshot = false
 
     func loadIfNeeded() {
         guard !loaded else { return }
@@ -603,6 +586,7 @@ final class StartupStore: ObservableObject {
         Task.detached(priority: .userInitiated) {
             let list = StartupItemsReader.launchdItems()
             await MainActor.run { [weak self] in
+                self?.hasSnapshot = true
                 self?.items = list
                 self?.isLoading = false
             }
@@ -659,6 +643,7 @@ final class ServicesStore: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var loadedAt: Date?
 
+    private var request = 0
     private var plists: [LaunchdPlistItem]?
     private var loaded = false
 
@@ -677,22 +662,25 @@ final class ServicesStore: ObservableObject {
         isLoading = true
         error = nil
         let domain = self.domain
+        request += 1
+        let current = request
         let cached = plists
         Task.detached(priority: .userInitiated) {
             let plists = cached ?? LaunchdReader.plists(includeSystem: true)
             do {
+                let started = Date()
                 let list = try LaunchdReader.services(domain: domain, plists: plists)
                 await MainActor.run { [weak self] in
-                    guard let self, self.domain == domain else { return }
+                    guard let self, self.request == current, self.domain == domain else { return }
                     self.plists = plists
                     self.services = list
                     self.isLoading = false
-                    self.loadedAt = Date()
+                    self.loadedAt = started
                 }
             } catch {
                 let message = error.localizedDescription
                 await MainActor.run { [weak self] in
-                    guard let self else { return }
+                    guard let self, self.request == current, self.domain == domain else { return }
                     self.plists = plists
                     self.services = []
                     self.error = message

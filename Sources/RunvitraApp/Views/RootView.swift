@@ -23,7 +23,6 @@ struct RootView: View {
                 // 内容区始终等于窗口剩余的宽度：即使某个页面的最小宽度超出，也只在内容区右侧被裁掉。
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .clipped()
-                .background(Theme.canvas)
                 .navigationTitle(model.page.title)
                 .navigationSubtitle(model.pageSubtitle ?? "")
                 .modifier(PageSearch(prompt: model.page.searchPrompt, text: $model.searchText))
@@ -38,6 +37,7 @@ struct RootView: View {
                 .id(ViewIdentity(accent: settings.accent, language: settings.language))
         }
         .frame(minWidth: 960, minHeight: 600)
+        .mainWindowBackground()
         .sheet(isPresented: $model.showRunTask) {
             RunTaskSheet()
                 .environmentObject(model)
@@ -458,6 +458,17 @@ private struct PageContainer: View {
 }
 
 private extension View {
+    /// 工具栏和两栏共用窗口底色，避免详情背景在侧栏边缘形成一块矩形色差。
+    @ViewBuilder
+    func mainWindowBackground() -> some View {
+        if #available(macOS 26, *) {
+            containerBackground(Theme.canvas, for: .window)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            background(Theme.canvas)
+        }
+    }
+
     /// 普通页面：整页内容放进一张卡片，与进程页同一网格。
     func pageCard() -> some View {
         self

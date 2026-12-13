@@ -27,6 +27,7 @@ struct ServicesView: View {
 
     var body: some View {
         let search = model.searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        let listedAt = store.loadedAt
         let rows = store.services
             .map(ServiceTableRow.init)
             .filter { !runningOnly || $0.service.status.isRunning }
@@ -83,6 +84,8 @@ struct ServicesView: View {
                     }
                     .width(min: 120, ideal: 204)
                 }
+                // 仅跨越首次加载时切换表格，后续刷新保留列宽、滚动位置和选择。
+                .id(listedAt != nil)
                 .contextMenu(forSelectionType: String.self) { ids in
                     let selected = rows.filter { ids.contains($0.id) }
                     Button(L("拷贝标签")) { model.copyToPasteboard(selected.map(\.label).joined(separator: "\n")) }
@@ -91,8 +94,8 @@ struct ServicesView: View {
                     }
                     .disabled(selected.allSatisfy { $0.plist.isEmpty })
                     Button(L("检查进程")) {
-                        if let pid = selected.first?.service.status.pid, let record = model.store.recordsByPID[pid] {
-                            model.showDetails(for: record)
+                        if let pid = selected.first?.service.status.pid {
+                            model.inspectService(pid: pid, listedAt: listedAt)
                         }
                     }
                     .disabled(selected.count != 1 || selected.first?.service.status.pid == nil)

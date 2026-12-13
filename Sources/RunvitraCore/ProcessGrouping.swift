@@ -44,7 +44,21 @@ public enum ProcessCategory: String, Sendable, CaseIterable, Codable {
 
 /// 一个应用及能可靠归属于它的辅助进程。
 public struct ProcessGroup: Sendable, Identifiable {
-    public var id: String { "app:\(app.pid)" }
+    /// 表头的 PID、行身份和操作目标必须来自同一个可见成员。辅助进程表头与展开的子行分开标识。
+    public var id: String { rowID(for: primary) }
+
+    private func rowID(for record: ProcessRecord?) -> String {
+        guard let record else { return "empty" } // 空组不生成表格行，也没有操作目标。
+        let prefix = record.identity == main?.identity ? "app" : "helper"
+        return "\(prefix):\(record.pid):\(record.identity.startMicroseconds)"
+    }
+
+    /// 筛选、搜索不改变展开状态（包括「展开所有应用」），但不能把这个键用作操作目标。
+    fileprivate var originalID: String?
+    public var expansionID: String {
+        originalID ?? rowID(for: main ?? helpers.min { $0.pid < $1.pid })
+    }
+
     public var app: AppDescriptor
     /// 应用主进程（可能因为竞态暂时缺失）。
     public var main: ProcessRecord?
@@ -61,6 +75,12 @@ public struct ProcessGroup: Sendable, Identifiable {
     }
 
     public var members: [ProcessRecord] { (main.map { [$0] } ?? []) + helpers }
+
+    public var primary: ProcessRecord? {
+        if let main, visibleMembers.contains(where: { $0.identity == main.identity }) { return main }
+        // 成员排序不应改变表头指代的辅助进程。
+        return visibleMembers.min { $0.pid < $1.pid }
+    }
 
     public var cpu: MeasuredSum<Double> { MeasuredSum.sum(members.map(\.cpuCorePercent)) }
     public var memory: MeasuredSum<UInt64> { MeasuredSum.sum(members.map(\.memoryFootprint)) }
@@ -92,24 +112,43 @@ public enum ProcessItem: Sendable, Identifiable {
         }
     }
 
+    public var primary: ProcessRecord? {
+        switch self {
+        case .group(let g): return g.primary
+        case .single(let r): return r
+        }
+    }
+
     public var pid: Int32 {
         switch self {
-        case .group(let g): return g.app.pid
+        case .group(let g): return g.primary?.pid ?? -1
         case .single(let r): return r.pid
         }
     }
 
     public var userName: String {
         switch self {
-        case .group(let g): return g.main?.userName ?? g.helpers.first?.userName ?? ""
+        case .group(let g): return g.primary?.userName ?? ""
         case .single(let r): return r.userName
         }
     }
 
+    /// 搜索结果只列出匹配的进程，代表进程在前。资源汇总仍按组的 members 计算。
     public var records: [ProcessRecord] {
         switch self {
-        case .group(let g): return g.members
+        case .group(let g):
+            guard let primary = g.primary, primary.identity != g.visibleMembers.first?.identity else { return g.visibleMembers }
+            return [primary] + g.visibleMembers.filter { $0.identity != primary.identity }
         case .single(let r): return [r]
+        }
+    }
+
+    /// 用操作发起时的行快照限定范围，绝不按 PID 重新查组。代表进程已退出时整行失效。
+    public func terminationRecords(for kind: TerminationKind, in index: ProcessRecordIndex) -> [ProcessRecord] {
+        guard let primary, let current = index[primary.identity] else { return [] }
+        guard kind == .forceKill, case .group(let group) = self else { return [current] }
+        return [current] + group.visibleMembers.compactMap { member in
+            member.identity == current.identity ? nil : index[member.identity]
         }
     }
 
@@ -188,7 +227,14 @@ public struct ProcessSection: Sendable, Identifiable {
         self.items = items
     }
 
-    public var processCount: Int { items.reduce(0) { $0 + $1.records.count } }
+    public var processCount: Int {
+        items.reduce(0) { count, item in
+            switch item {
+            case .single: return count + 1
+            case .group(let group): return count + group.visibleMembers.count
+            }
+        }
+    }
 }
 
 // MARK: - 路径工具
@@ -219,6 +265,36 @@ public enum BundlePath {
 
 // MARK: - 分组
 
+/// 共用快照的数组存储，字典只保存下标。按身份查询时仍核对启动时间。
+public struct ProcessRecordIndex: Sendable {
+    fileprivate let records: [ProcessRecord]
+    private let positions: [Int32: Int]
+
+    public init(_ records: [ProcessRecord]) {
+        self.records = records
+        var positions: [Int32: Int] = [:]
+        positions.reserveCapacity(records.count)
+        for i in records.indices.reversed() { positions[records[i].pid] = i }
+        self.positions = positions
+    }
+
+    public subscript(pid: Int32) -> ProcessRecord? {
+        positions[pid].map { records[$0] }
+    }
+
+    public subscript(identity: ProcessIdentity) -> ProcessRecord? {
+        guard let row = self[identity.pid], row.identity == identity else { return nil }
+        return row
+    }
+
+    /// PPID 不带启动时间。与进程树一致，晚于子进程启动的同号进程不可能是其父进程。
+    public func parent(of child: ProcessRecord) -> ProcessRecord? {
+        guard child.parentPID != child.pid, let parent = self[child.parentPID],
+              parent.identity.startMicroseconds <= child.identity.startMicroseconds else { return nil }
+        return parent
+    }
+}
+
 public enum ProcessGrouper {
     /// 系统账号的 uid 上限（macOS 普通用户从 501 开始）。
     public static let firstRegularUID: UInt32 = 501
@@ -231,15 +307,26 @@ public enum ProcessGrouper {
     /// 3. 如果同一个包有多个运行实例，必须能通过父进程链确认属于哪一个，否则不聚合。
     /// 应用主进程本身永远不会被聚到别的应用下面。
     public static func group(records: [ProcessRecord], apps: [AppDescriptor]) -> [ProcessSection] {
-        let byPID = Dictionary(records.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+        group(index: ProcessRecordIndex(records), apps: apps)
+    }
+
+    public static func group(index byPID: ProcessRecordIndex, apps: [AppDescriptor]) -> [ProcessSection] {
+        let records = byPID.records
         let appPIDs = Set(apps.map(\.pid))
         let liveApps = apps.filter { byPID[$0.pid] != nil || $0.bundlePath != nil }
+        // 一轮只索引一次应用包。保留目录分隔符，避免把 Foo.appx 误归到 Foo.app。
+        var bundles: [Substring: [Int32]] = [:]
+        for app in liveApps {
+            guard let path = app.bundlePath else { continue }
+            let directory = path.hasSuffix("/") ? path : path + "/"
+            bundles[directory[...], default: []].append(app.pid)
+        }
 
         var helpersByApp: [Int32: [ProcessRecord]] = [:]
         var ungrouped: [ProcessRecord] = []
 
         for record in records where !appPIDs.contains(record.pid) {
-            if let owner = owningApp(of: record, apps: liveApps, byPID: byPID) {
+            if let owner = owningApp(of: record, bundles: bundles, byPID: byPID) {
                 helpersByApp[owner, default: []].append(record)
             } else {
                 ungrouped.append(record)
@@ -264,6 +351,27 @@ public enum ProcessGrouper {
         }
     }
 
+    /// 在完整快照确定归属后再筛选，避免丢掉主进程或祖先后把辅助进程错归到其他实例。
+    public static func filter(_ sections: [ProcessSection], including passes: (ProcessRecord) -> Bool) -> [ProcessSection] {
+        sections.compactMap { section in
+            let items = section.items.compactMap { item -> ProcessItem? in
+                switch item {
+                case .single(let record): return passes(record) ? item : nil
+                case .group(let group):
+                    let visible = group.visibleMembers.filter(passes)
+                    guard !visible.isEmpty else { return nil }
+                    if visible.count == group.visibleMembers.count { return item }
+                    let main = visible.first { $0.identity == group.main?.identity }
+                    let helpers = visible.filter { $0.identity != main?.identity }
+                    var filtered = ProcessGroup(app: group.app, main: main, helpers: helpers)
+                    filtered.originalID = group.expansionID
+                    return .group(filtered)
+                }
+            }
+            return items.isEmpty ? nil : ProcessSection(category: section.category, items: items)
+        }
+    }
+
     static func category(of app: AppDescriptor) -> ProcessCategory {
         if app.isRegular { return .apps }
         if let p = app.bundlePath ?? app.executablePath, BundlePath.isSystemLocation(p) { return .system }
@@ -279,40 +387,38 @@ public enum ProcessGrouper {
         return record.uid < firstRegularUID ? .system : .background
     }
 
-    static func owningApp(of record: ProcessRecord, apps: [AppDescriptor], byPID: [Int32: ProcessRecord]) -> Int32? {
-        guard let path = record.executablePath else { return nil }
-        var candidates: [AppDescriptor] = []
-        var bestLength = 0
-        for app in apps {
-            guard let bundle = app.bundlePath, BundlePath.isInside(path, bundle: bundle) else { continue }
-            // 同一用户才聚合。
-            if let main = byPID[app.pid], main.uid != record.uid { continue }
-            if bundle.count > bestLength {
-                bestLength = bundle.count
-                candidates = [app]
-            } else if bundle.count == bestLength {
-                candidates.append(app)
+    private static func owningApp(of record: ProcessRecord, bundles: [Substring: [Int32]], byPID: ProcessRecordIndex) -> Int32? {
+        guard let path = record.executablePath, !bundles.isEmpty else { return nil }
+        // 从最近的目录开始，内层包优先；若同一个包的多个实例有歧义，不退回外层包。
+        var remaining = path.dropLast()
+        while let slash = remaining.lastIndex(of: "/") {
+            let directory = remaining[...slash]
+            remaining = remaining[..<slash]
+            guard let pids = bundles[directory] else { continue }
+            let candidates = pids.filter { pid in
+                guard let main = byPID[pid] else { return true }
+                return main.uid == record.uid
             }
-        }
-        if candidates.count == 1 { return candidates[0].pid }
-        if candidates.count > 1 {
-            // 同一个包的多个实例：用父进程链区分。
+            if candidates.isEmpty { continue }
+            // 不能先按启动时间删掉候选再把多实例当作单实例：剩下的实例不一定就是父进程。
+            if candidates.count == 1 {
+                let pid = candidates[0]
+                if let main = byPID[pid], main.identity.startMicroseconds > record.identity.startMicroseconds { return nil }
+                return pid
+            }
             let ancestors = ancestorPIDs(of: record, byPID: byPID)
-            let matches = candidates.filter { ancestors.contains($0.pid) }
-            if matches.count == 1 { return matches[0].pid }
+            let matches = candidates.filter { ancestors.contains($0) }
+            return matches.count == 1 ? matches[0] : nil
         }
         return nil
     }
 
-    static func ancestorPIDs(of record: ProcessRecord, byPID: [Int32: ProcessRecord]) -> Set<Int32> {
+    static func ancestorPIDs(of record: ProcessRecord, byPID: ProcessRecordIndex) -> Set<Int32> {
         var result = Set<Int32>()
-        var current = record.parentPID
-        var depth = 0
-        while current > 1, depth < 64, !result.contains(current) {
-            result.insert(current)
-            guard let parent = byPID[current] else { break }
-            current = parent.parentPID
-            depth += 1
+        var child = record
+        while child.parentPID > 1, result.count < 64, let parent = byPID.parent(of: child),
+              parent.pid != record.pid, result.insert(parent.pid).inserted {
+            child = parent
         }
         return result
     }

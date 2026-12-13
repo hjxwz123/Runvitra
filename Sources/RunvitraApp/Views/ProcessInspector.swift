@@ -35,7 +35,7 @@ struct ProcessInspector: View {
     var body: some View {
         let _ = RenderCounter.hit("ProcessInspector")
         VStack(spacing: 0) {
-            if let identity, let r = store.recordsByIdentity[identity] {
+            if let identity, let r = store.recordIndex[identity] {
                 header(r)
                 SegmentedPills(options: Tab.allCases, selection: $model.inspectorTab, title: { $0.title })
                     .padding(.horizontal, 12)
@@ -114,11 +114,12 @@ struct ProcessInspector: View {
         VStack(alignment: .leading, spacing: 14) {
             Section2(L("基本信息")) {
                 Row(L("父进程")) {
-                    Button(L("\(store.parentName(of: r) ?? "—")（\(String(r.parentPID))）")) {
-                        if let parent = store.recordsByPID[r.parentPID] { select(parent.identity) }
+                    let parent = store.recordIndex.parent(of: r)
+                    Button(L("\(parent?.name ?? "—")（\(String(r.parentPID))）")) {
+                        if let parent { select(parent.identity) }
                     }
                     .buttonStyle(.link)
-                    .disabled(store.recordsByPID[r.parentPID] == nil)
+                    .disabled(parent == nil)
                 }
                 Row(L("进程组"), a.processGroupID.map(String.init) ?? "—")
                 Row(L("用户"), L("\(r.userName)（uid \(r.uid)）"))

@@ -94,6 +94,8 @@ struct StartupView: View {
                 }
                 .width(min: 140, ideal: 255)
             }
+            // 首次异步装载完成时以完整数据建立表格，避免空表在 AppKit 布局回调内重载。
+            .id(store.hasSnapshot)
             .contextMenu(forSelectionType: String.self) { ids in
                 let items = rows.filter { ids.contains($0.id) }.map(\.item)
                 Button(L("在访达中显示定义文件")) {

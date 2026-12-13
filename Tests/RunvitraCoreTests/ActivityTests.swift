@@ -186,6 +186,136 @@ final class ActivityMetricsTests: XCTestCase {
     }
 }
 
+final class GroupActivitySortTests: XCTestCase {
+    private var order = ProcessItemOrder()
+
+    private func group(_ main: ProcessRecord, _ helpers: [ProcessRecord]) -> ProcessGroup {
+        ProcessGroup(app: Fixtures.app(pid: main.pid, name: "App", bundle: nil), main: main, helpers: helpers)
+    }
+
+    /// 分别核对表格使用的下标排序和直接比较，期望值不从比较器推导。
+    private func check(_ key: ProcessSortKey, _ items: [ProcessItem], ascending: [Int32], descending: [Int32], line: UInt = #line) {
+        for up in [true, false] {
+            let sort = ProcessSort(key: key, ascending: up)
+            let expected = up ? ascending : descending
+            let indices = order.indices(for: items, sort: sort)
+            XCTAssertEqual(indices.map { items[$0].pid }, expected, key.rawValue, line: line)
+            XCTAssertEqual(items.sorted(by: sort.areInIncreasingOrder).map(\.pid), expected, key.rawValue, line: line)
+        }
+    }
+
+    func testTotalsIncludeHiddenHelpersAndSkipMissingMembers() {
+        func total<V: ExpressibleByIntegerLiteral>(_ key: ProcessSortKey, _ field: WritableKeyPath<ProcessRecord, Measured<V>>) {
+            func record(_ pid: Int32, _ value: Measured<V>) -> ProcessRecord {
+                var r = Fixtures.record(pid: pid)
+                r[keyPath: field] = value
+                return r
+            }
+            let main = record(10, .value(6))
+            var app = group(main, [record(11, .value(5)), record(12, .denied)])
+            app.visibleMembers = [main] // 搜索只命中主进程，组行仍显示 6 + 5 = 11。
+            let items: [ProcessItem] = [.single(record(30, .value(12))), .group(app), .single(record(20, .value(10)))]
+            check(key, items, ascending: [20, 10, 30], descending: [30, 10, 20])
+        }
+        total(.cpu, \.cpuCorePercent)
+        total(.cpuTime, \.cpuTimeTotal)
+        total(.threads, \.threadCount)
+        total(.runningThreads, \.activity.runningThreads)
+        total(.idleWakeups, \.activity.idleWakeupsRate)
+        total(.memory, \.memoryFootprint)
+        total(.realMemory, \.residentMemory)
+        total(.peakMemory, \.activity.peakFootprint)
+        total(.compressedMemory, \.activity.compressedMemory)
+        total(.purgeableMemory, \.activity.purgeableMemory)
+        total(.machPorts, \.activity.machPorts)
+        total(.powerScore, \.activity.powerScore)
+        total(.power, \.activity.cpuPowerMilliwatts)
+        total(.energy, \.activity.energyTotalJoules)
+        total(.diskRead, \.diskReadRate)
+        total(.diskWrite, \.diskWriteRate)
+        total(.diskReadTotal, \.diskReadTotal)
+        total(.diskWriteTotal, \.diskWriteTotal)
+        total(.network, \.activity.networkReceiveRate)
+        total(.networkReceive, \.activity.networkReceiveRate)
+        total(.networkSend, \.activity.networkSendRate)
+        total(.networkReceivedTotal, \.activity.networkReceivedTotal)
+        total(.networkSentTotal, \.activity.networkSentTotal)
+        total(.packetsIn, \.activity.networkPacketsInTotal)
+        total(.packetsOut, \.activity.networkPacketsOutTotal)
+        total(.gpu, \.activity.gpuPercent)
+        total(.gpuTime, \.activity.gpuTimeTotal)
+    }
+
+    func testPowerScoreRefreshesWithStableNameAndPIDTies() {
+        func record(_ pid: Int32, _ name: String, _ score: Measured<Double>) -> ProcessRecord {
+            var r = Fixtures.record(pid: pid, name: name)
+            r.activity.powerScore = score
+            return r
+        }
+        var app = group(record(10, "Z", .denied), [record(11, "Helper", .value(0))])
+        let pending = group(record(30, "A", .denied), [record(31, "Helper", .pending)])
+        var items: [ProcessItem] {
+            [.single(record(40, "App", .value(0))), .group(pending), .group(app),
+             .single(record(20, "A", .value(0))), .single(record(1, "A", .unavailable))]
+        }
+        check(.powerScore, items, ascending: [20, 10, 40, 30, 1], descending: [20, 10, 40, 30, 1])
+        app.helpers[0].activity.powerScore = .value(3)
+        check(.powerScore, items, ascending: [20, 40, 10, 30, 1], descending: [10, 20, 40, 30, 1])
+    }
+
+    func testGroupFlagsUseAnyTrueThenAnyFalseThenFirstStatus() {
+        func record(_ pid: Int32, _ flag: Measured<Bool>) -> ProcessRecord {
+            var r = Fixtures.record(pid: pid, name: "App")
+            r.activity.hasWindows = flag
+            r.activity.sandboxed = flag
+            r.activity.sleepAssertions = flag.map { $0 ? ["assertion"] : [] }
+            return r
+        }
+        let items: [ProcessItem] = [
+            .group(group(record(10, .value(false)), [record(11, .value(true)), record(12, .value(true))])),
+            .group(group(record(20, .denied), [record(21, .value(false))])),
+            .group(group(record(30, .denied), [record(31, .pending)])),
+            .single(record(40, .unavailable)), .single(record(5, .value(true))),
+        ]
+        for key in [ProcessSortKey.preventingSleep, .sandbox, .windowed] {
+            check(key, items, ascending: [20, 5, 10, 40, 30], descending: [5, 10, 20, 40, 30])
+        }
+    }
+
+    func testDiskRequiresBothRatesPerMember() {
+        let partial = Fixtures.record(pid: 10, readRate: .value(100), writeRate: .denied)
+        let complete = Fixtures.record(pid: 11, readRate: .value(2), writeRate: .value(3))
+        let other = Fixtures.record(pid: 20, readRate: .value(6))
+        let pending = Fixtures.record(pid: 30, readRate: .pending, writeRate: .value(100))
+        check(.disk, [.group(group(partial, [complete])), .single(pending), .single(other)],
+              ascending: [10, 20, 30], descending: [20, 10, 30])
+        XCTAssertTrue(ProcessSort(key: .disk, ascending: false).areInIncreasingOrder(complete, partial))
+    }
+
+    func testByteCountersKeepIntegerPrecision() {
+        var main = Fixtures.record(pid: 10), helper = Fixtures.record(pid: 11), other = Fixtures.record(pid: 20)
+        main.activity.networkSentTotal = .value(1 << 53)
+        other.activity.networkSentTotal = main.activity.networkSentTotal
+        helper.activity.networkSentTotal = .value(1)
+        check(.networkSentTotal, [.single(other), .group(group(main, [helper]))], ascending: [20, 10], descending: [10, 20])
+    }
+
+    func testGroupMetadataUsesDisplayedPathAndFallbackProcess() {
+        let app = Fixtures.app(pid: 10, name: "App", bundle: "/A.app")
+        var helper = Fixtures.record(pid: 90, path: "/Z"), other = Fixtures.record(pid: 50, path: "/M")
+        helper.nice = nil
+        other.activity.processGroupID = 50
+        var row = ProcessGroup(app: app, main: Fixtures.record(pid: 10, path: "/Y"), helpers: [helper])
+        check(.path, [.group(row), .single(other)], ascending: [10, 50], descending: [50, 10])
+        row.visibleMembers = [helper]
+        let items: [ProcessItem] = [.group(row), .single(other)]
+        check(.path, items, ascending: [50, 90], descending: [90, 50])
+        check(.pid, items, ascending: [50, 90], descending: [90, 50])
+        check(.nice, items, ascending: [50, 90], descending: [50, 90])
+        check(.processGroup, items, ascending: [50, 90], descending: [50, 90])
+    }
+}
+
 final class ViewFilterTreeTests: XCTestCase {
     func testFilters() {
         var mine = Fixtures.record(pid: 10, uid: 501, user: "alice", cpu: .value(3))

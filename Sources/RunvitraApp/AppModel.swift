@@ -35,7 +35,7 @@ struct TerminationRequest: Identifiable, Equatable {
     var message: String {
         var lines: [String] = []
         if kind == .forceKill { lines.append(L("未保存的数据会丢失。")) }
-        let names = (targets.count > 1 ? targets.prefix(6) : []).map { L("· \($0.name)（PID \($0.identity.pid)）") }
+        let names = targets.prefix(6).map { L("· \($0.name)（PID \($0.identity.pid)）") }
         lines.append(contentsOf: names)
         if targets.count > 6 { lines.append(L("· 以及另外 \(targets.count - 6) 个进程")) }
         for t in targets {
@@ -78,8 +78,10 @@ final class AppModel: ObservableObject {
     @Published var searchText = ""
     /// 性能页选中的设备（PerfDevice.id）。
     @Published var performanceDevice: String = PerfDevice.cpu.id
-    /// 进程表选中的行（进程行为 proc:pid:启动时间，应用组为 app:pid）。
+    /// 进程表选中的行：proc / app / helper，均带 PID 和启动时间。
     @Published var processSelection: Set<String> = []
+    /// 只引用进程页现有的行缓存，页面销毁时不保留快照。
+    weak var processRows: ProcessesView.RowCache?
     @Published var processLens: ProcessLens = ProcessLens(rawValue: UserDefaults.standard.string(forKey: SettingsKeys.processLens) ?? "") ?? .overview {
         didSet { UserDefaults.standard.set(processLens.rawValue, forKey: SettingsKeys.processLens) }
     }
@@ -105,7 +107,18 @@ final class AppModel: ObservableObject {
     @Published var showSummary = UserDefaults.standard.object(forKey: SettingsKeys.showSummary) as? Bool ?? true {
         didSet { UserDefaults.standard.set(showSummary, forKey: SettingsKeys.showSummary) }
     }
-    @Published var showStopDialog = false
+    /// 打开对话框时冻结整行（包括当时可见的辅助进程），不能在确认时重新读取选择。
+    @Published private(set) var stopSelection: [ProcessItem]?
+    var showStopDialog: Bool {
+        get { stopSelection != nil }
+        set {
+            if !newValue { stopSelection = nil }
+            else if stopSelection == nil {
+                let items = selectedItems
+                if !items.isEmpty { stopSelection = items }
+            }
+        }
+    }
     /// 递增时进程页把当前透镜的列恢复为默认。
     @Published private(set) var columnsResetToken = 0
     @Published var inspectorTab: ProcessInspector.Tab = .overview
@@ -528,26 +541,22 @@ final class AppModel: ObservableObject {
 
     // MARK: 选中项
 
-    /// 进程页选中的进程记录（应用组取主进程）。
-    var selectedRecords: [ProcessRecord] {
-        page == .processes ? records(forRowIDs: processSelection) : []
+    /// 搜索、切换排列、折叠后不可见的行不能参与命令，即使 AppKit 还没同步选择。
+    private var selectedItems: [ProcessItem] {
+        guard page == .processes, !processSelection.isEmpty, let processRows else { return [] }
+        return processRows.items(for: processSelection).filter { item in
+            guard let primary = item.primary else { return false }
+            return store.recordIndex[primary.identity] != nil
+        }
     }
 
-    /// 检查器显示的进程：只选中一行时的那个进程（应用组取主进程）。
+    var selectedRecords: [ProcessRecord] {
+        selectedItems.compactMap { $0.primary }.compactMap { store.recordIndex[$0.identity] }
+    }
+
     var inspectedIdentity: ProcessIdentity? {
         guard processSelection.count == 1 else { return nil }
-        return records(forRowIDs: processSelection).first?.identity
-    }
-
-    /// 表格行 ID → 进程记录（应用组取主进程；分段标题忽略）。
-    func records(forRowIDs ids: Set<String>) -> [ProcessRecord] {
-        ids.sorted().compactMap { id -> ProcessRecord? in
-            if id.hasPrefix("app:"), let pid = Int32(id.dropFirst(4)) {
-                return store.group(appPID: pid)?.main ?? store.recordsByPID[pid]
-            }
-            if let identity = Self.identity(fromRowID: id) { return store.recordsByIdentity[identity] }
-            return nil
-        }
+        return selectedItems.first?.primary?.identity
     }
 
     var canTerminateSelection: Bool {
@@ -559,16 +568,30 @@ final class AppModel: ObservableObject {
     }
 
     nonisolated static func identity(fromRowID id: String) -> ProcessIdentity? {
-        let parts = id.split(separator: ":")
+        let parts = id.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "proc", let pid = Int32(parts[1]), let start = UInt64(parts[2]) else { return nil }
         return ProcessIdentity(pid: pid, startMicroseconds: start)
     }
 
     // MARK: 结束进程
 
-    /// 收集要结束的目标。应用组：正常退出只请求应用主进程；强制结束包含全部成员。
-    /// - Parameter confirmed: 用户已经在活动监视器风格的「退出 / 强制退出」对话框中确认过。
     func requestTermination(kind: TerminationKind, rowIDs: Set<String>? = nil, confirmed: Bool = false) {
+        guard let rowIDs else {
+            requestTermination(kind: kind, items: selectedItems, confirmed: confirmed)
+            return
+        }
+        // 检查器和自检显式指定的单进程不依赖当前页面、选中项或应用组是否展开。
+        let singles = rowIDs.compactMap { id -> ProcessItem? in
+            guard let identity = Self.identity(fromRowID: id), let record = store.recordIndex[identity] else { return nil }
+            return .single(record)
+        }
+        let groups = rowIDs.filter { $0.hasPrefix("app:") || $0.hasPrefix("helper:") }
+        let items = groups.isEmpty ? [] : processRows?.items(for: groups) ?? []
+        requestTermination(kind: kind, items: items + singles, confirmed: confirmed)
+    }
+
+    /// 正常退出只请求代表进程；强制退出仅包含发起操作时该行可见的成员。
+    func requestTermination(kind: TerminationKind, items: [ProcessItem], confirmed: Bool = false) {
         var targets: [TerminationTarget] = []
         var seen = Set<ProcessIdentity>()
         var blocked: [String] = []
@@ -586,14 +609,13 @@ final class AppModel: ObservableObject {
             targets.append(TerminationTarget(identity: r.identity, name: display, protection: protection, isApp: store.appPIDs.contains(r.pid)))
         }
 
-        let ids = rowIDs ?? processSelection
-
-        for id in ids {
-            if id.hasPrefix("app:"), let pid = Int32(id.dropFirst(4)), let group = store.group(appPID: pid) {
-                if let main = group.main { add(main, name: group.app.name) }
-                if kind == .forceKill { group.helpers.forEach { add($0) } }
-            } else if let identity = Self.identity(fromRowID: id), let r = store.recordsByIdentity[identity] {
-                add(r)
+        for item in items {
+            for record in item.terminationRecords(for: kind, in: store.recordIndex) {
+                if case .group(let group) = item, group.main?.identity == record.identity {
+                    add(record, name: group.app.name)
+                } else {
+                    add(record)
+                }
             }
         }
 
@@ -641,7 +663,7 @@ final class AppModel: ObservableObject {
         var blocked: [String] = []
         let own = ProcessControl.ownPID
         for id in ids.sorted(by: { $0.pid < $1.pid }) {
-            guard let r = store.recordsByIdentity[id] else { continue }
+            guard let r = store.recordIndex[id] else { continue }
             let protection = TerminationGuard.protection(pid: r.pid, name: r.name, ownPID: signal == .resume ? -1 : own)
             if case .blocked(let reason) = protection {
                 blocked.append(L("\(r.name)：\(reason)"))
@@ -677,15 +699,62 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 在检查器中查看进程。
+    /// 表格上的检查保留原行，不能把展开的主进程子行提升成「整组」。
+    func inspect(_ item: ProcessItem) {
+        guard page == .processes, let primary = item.primary, store.recordIndex[primary.identity] != nil,
+              processRows?.items(for: [item.id]).first != nil else { return }
+        processSelection = [item.id]
+        showInspector = true
+    }
+
+    /// 服务列表和进程列表独立刷新。PID 已复用则拒绝跳转；新进程尚未进入快照时只补一轮。
+    func inspectService(pid: Int32, listedAt: Date?) {
+        guard case .found(let target) = ProcessSampler.lookupIdentity(pid: pid) else {
+            show(L("PID \(pid) 已退出"), isError: true)
+            return
+        }
+        guard listedAt.map({ target.startDate <= $0 }) ?? true else {
+            show(TerminationCheck.identityChanged.message, isError: true)
+            return
+        }
+        if store.recordIndex[target] != nil { inspect(target); return }
+        sampler?.sampleOnce { [weak self] in
+            guard let self, self.page == .services else { return }
+            guard self.store.recordIndex[target] != nil, ProcessSampler.lookupIdentity(pid: pid) == .found(target) else {
+                self.show(L("PID \(pid) 已退出"), isError: true)
+                return
+            }
+            self.inspect(target)
+        }
+    }
+
+    /// 从检查器的父进程链接或其他页面跳转。
     func inspect(_ identity: ProcessIdentity) {
+        guard let record = store.recordIndex[identity] else { return }
+        if !searchText.isEmpty && (page != .processes || !ProcessSearch(searchText).matches(record)) { searchText = "" }
+        if processFilter != .all {
+            let apps = Set((store.result?.apps ?? []).filter(\.isRegular).map(\.pid))
+            if !processFilter.includes(record, currentUID: getuid(), selected: frozenSelection, appPIDs: apps) {
+                processFilter = .all
+            }
+        }
         page = .processes
         var row = Self.rowID(for: identity)
         if processLayout == .grouped {
-            // 分组排列：应用主进程选中应用组那一行；辅助进程展开所在的应用组。
-            for case .group(let g) in store.sections.flatMap(\.items) where g.members.contains(where: { $0.identity == identity }) {
-                if g.main?.identity == identity { row = g.id } else { expandedGroups.insert(g.id) }
+            for section in store.sections {
+                guard let group = section.items.first(where: { item in
+                    guard case .group(let g) = item else { return false }
+                    return g.main?.identity == identity || g.helpers.contains { $0.identity == identity }
+                }), case .group(let g) = group else { continue }
+                if g.main?.identity == identity { row = g.id } else { expandedGroups.insert(g.expansionID) }
                 break
+            }
+        } else if processLayout == .tree, !collapsedTree.isEmpty {
+            var child = record
+            var seen = Set<Int32>()
+            while let parent = store.recordIndex.parent(of: child), seen.insert(parent.pid).inserted {
+                collapsedTree.remove(parent.identity)
+                child = parent
             }
         }
         processSelection = [row]
