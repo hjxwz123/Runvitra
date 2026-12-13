@@ -526,7 +526,7 @@ struct LensBar: View {
             ForEach(ProcessLens.allCases) { lens in
                 let info = summary(lens)
                 LiveTile(title: lens.title, symbol: lens.symbol, color: lens.color, value: info.value,
-                         values: info.values, yMax: info.yMax, selected: model.processLens == lens,
+                         axis: performance.axis, values: info.values, yMax: info.yMax, selected: model.processLens == lens,
                          battery: lens == .energy ? performance.system.battery.value : nil) {
                     model.processLens = lens
                 }
@@ -568,6 +568,7 @@ struct LiveTile: View {
     let color: Color
     let value: String
     var detail: String? = nil
+    let axis: SampleTimeline.Axis
     var values: [Double?] = []
     var yMax: Double? = nil
     let selected: Bool
@@ -609,7 +610,7 @@ struct LiveTile: View {
                         .monospacedDigit()
                         .lineLimit(1)
                 }
-                Sparkline(values: values, color: color, yMax: yMax)
+                Sparkline(values: values, color: color, yMax: yMax, axis: axis)
                     .frame(height: large ? 24 : 14)
                     .opacity(values.isEmpty ? 0 : 1)
             }

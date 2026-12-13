@@ -115,7 +115,7 @@ private struct CPUHistoryGrid: View {
                 ForEach(Array(cores.enumerated()), id: \.offset) { index, series in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L("核心 \(index + 1)")).font(.caption2).foregroundStyle(.secondary)
-                        Sparkline(values: series.values, color: .green, yMax: 100)
+                        Sparkline(values: series.values, color: .green, yMax: 100, axis: performance.axis)
                             .frame(height: 44)
                             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 4))
                     }
@@ -159,7 +159,7 @@ private struct GPUHistoryList: View {
                             .foregroundStyle(.secondary)
                     }
                     if gpu.utilization.isMeasured {
-                        Sparkline(values: performance.gpuUtilization[gpu.id]?.values ?? [], color: .cyan, yMax: 100)
+                        Sparkline(values: performance.gpuUtilization[gpu.id]?.values ?? [], color: .cyan, yMax: 100, axis: performance.axis)
                             .frame(height: 60)
                             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 4))
                     } else {

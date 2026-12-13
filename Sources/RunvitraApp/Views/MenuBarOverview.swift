@@ -176,13 +176,13 @@ private struct MenuBarContent: View {
             }
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                MiniTile(title: "CPU", value: Format.measured(s.cpu) { Format.percent($0.busy * 100, digits: 0) },
+                MiniTile(axis: performance.axis, title: "CPU", value: Format.measured(s.cpu) { Format.percent($0.busy * 100, digits: 0) },
                          values: performance.cpu.values, color: Theme.cpu, yMax: 100) { open(.performance) }
-                MiniTile(title: L("内存"), value: Format.measured(s.memory) { Format.bytes($0.usedBytes) },
+                MiniTile(axis: performance.axis, title: L("内存"), value: Format.measured(s.memory) { Format.bytes($0.usedBytes) },
                          values: performance.memory.values, color: Theme.memory, yMax: 100) { open(.performance) }
-                MiniTile(title: L("网络"), value: "↓" + Format.measured(s.totalReceiveRate) { Format.bitRate($0) },
+                MiniTile(axis: performance.axis, title: L("网络"), value: "↓" + Format.measured(s.totalReceiveRate) { Format.bitRate($0) },
                          values: performance.netReceiveTotal.values, color: Theme.netReceive, yMax: nil) { open(.performance) }
-                MiniTile(title: L("磁盘"), value: Format.measured(s.totalDiskReadRate) { Format.byteRate($0) },
+                MiniTile(axis: performance.axis, title: L("磁盘"), value: Format.measured(s.totalDiskReadRate) { Format.byteRate($0) },
                          values: performance.diskReadTotal.values, color: Theme.diskRead, yMax: nil) { open(.performance) }
             }
 
@@ -261,6 +261,7 @@ private struct MenuBarContent: View {
 }
 
 private struct MiniTile: View {
+    let axis: SampleTimeline.Axis
     let title: String
     let value: String
     let values: [Double?]
@@ -276,7 +277,7 @@ private struct MiniTile: View {
                     Spacer()
                 }
                 Text(value).font(.system(size: 13, weight: .semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
-                Sparkline(values: values, color: color, yMax: yMax).frame(height: 18)
+                Sparkline(values: values, color: color, yMax: yMax, axis: axis).frame(height: 18)
             }
             .padding(8)
             .background(Theme.groupFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

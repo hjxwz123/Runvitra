@@ -54,7 +54,7 @@ extension PerformanceView {
             ForEach(devices) { device in
                 let info = DeviceSummary.make(device, performance, thermal)
                 LiveTile(title: info.title, symbol: info.symbol, color: info.color, value: info.value, detail: info.subtitle,
-                         values: info.values, yMax: info.yMax, selected: device.id == selected.id, large: true, fill: fill) {
+                         axis: device == .thermal ? thermal.axis : performance.axis, values: info.values, yMax: info.yMax, selected: device.id == selected.id, large: true, fill: fill) {
                     model.performanceDevice = device.id
                 }
                 .id(device.id)
@@ -188,7 +188,7 @@ private struct CPUDetail: View {
                                     Text(series.latest.flatMap { $0 }.map { Format.percent($0, digits: 0) } ?? "—")
                                         .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                                 }
-                                Sparkline(values: series.values, color: Theme.cpu, yMax: 100)
+                                Sparkline(values: series.values, color: Theme.cpu, yMax: 100, axis: performance.axis)
                                     .frame(height: 46)
                                     .background(Theme.groupFill, in: RoundedRectangle(cornerRadius: 5))
                             }
@@ -203,7 +203,7 @@ private struct CPUDetail: View {
                             ChartSeries(id: "cpu", name: L("总利用率"), color: Theme.cpu, values: performance.cpu.values),
                             ChartSeries(id: "kernel", name: L("内核"), color: Theme.netSend, values: performance.cpuSystem.values),
                         ],
-                        interval: performance.interval,
+                        axis: performance.axis,
                         yMax: 100,
                         accessibilityTitle: L("CPU 利用率"),
                         format: { Format.percent($0, digits: 0) }
@@ -238,7 +238,7 @@ private struct MemoryDetail: View {
             } content: {
                 UsageChart(
                     series: [ChartSeries(id: "mem", name: L("已使用"), color: Theme.memory, values: performance.memory.values)],
-                    interval: performance.interval,
+                    axis: performance.axis,
                     yMax: 100,
                     accessibilityTitle: L("内存使用率"),
                     format: { Format.percent($0, digits: 0) }
@@ -320,7 +320,7 @@ private struct DiskDetail: View {
                         ChartSeries(id: "read", name: L("读取"), color: Theme.diskRead, values: performance.diskRead[id]?.values ?? []),
                         ChartSeries(id: "write", name: L("写入"), color: Theme.diskWrite, values: performance.diskWrite[id]?.values ?? []),
                     ],
-                    interval: performance.interval,
+                    axis: performance.axis,
                     accessibilityTitle: L("磁盘传输速率"),
                     format: { Format.byteRate($0) }
                 )
@@ -388,7 +388,7 @@ private struct NetworkDetail: View {
                         ChartSeries(id: "rx", name: L("接收"), color: Theme.netReceive, values: performance.netReceive[id]?.values ?? []),
                         ChartSeries(id: "tx", name: L("发送"), color: Theme.netSend, values: performance.netSend[id]?.values ?? []),
                     ],
-                    interval: performance.interval,
+                    axis: performance.axis,
                     accessibilityTitle: L("网络吞吐量"),
                     format: { Format.bitRate($0) }
                 )
@@ -424,7 +424,7 @@ private struct GPUDetail: View {
                 } content: {
                     UsageChart(
                         series: [ChartSeries(id: "gpu", name: L("利用率"), color: Theme.gpu, values: performance.gpuUtilization[id]?.values ?? [])],
-                        interval: performance.interval,
+                        axis: performance.axis,
                         yMax: 100,
                         accessibilityTitle: L("GPU 利用率"),
                         format: { Format.percent($0, digits: 0) }
@@ -469,7 +469,7 @@ private struct ThermalDetail: View {
                             series: snap.fans.map { fan in
                                 ChartSeries(id: "fan\(fan.index)", name: fan.name, color: color(fan.index), values: thermal.fanHistory[fan.index]?.values ?? [])
                             },
-                            interval: 2,
+                            axis: thermal.axis,
                             yMax: snap.fans.compactMap(\.maximumRPM).max().map { ($0 / 1000).rounded(.up) * 1000 },
                             accessibilityTitle: L("风扇转速"),
                             format: { "\(Int($0))" }
@@ -495,7 +495,7 @@ private struct ThermalDetail: View {
                     } content: {
                         UsageChart(
                             series: [ChartSeries(id: "temp", name: L("最高温度"), color: Theme.heat, values: thermal.temperatureHistory.values)],
-                            interval: 2,
+                            axis: thermal.axis,
                             yMax: 100,
                             accessibilityTitle: L("最高温度"),
                             format: { "\(Int($0))°" }

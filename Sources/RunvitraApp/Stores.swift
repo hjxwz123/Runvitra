@@ -150,7 +150,9 @@ final class PerformanceStore: ObservableObject {
     /// 可读进程的线程合计与读不到的进程数。
     private(set) var threadTotal: MeasuredSum<Int> = MeasuredSum(total: .pending, missingCount: 0)
     private(set) var powerTotal: MeasuredSum<Double> = MeasuredSum(total: .pending, missingCount: 0)
-    private(set) var interval: TimeInterval = 1
+    private var timestamps = SampleTimeline(capacity: capacity)
+    private(set) var axis = SampleTimeline(capacity: capacity).axis()
+    var sidebarAxis: SampleTimeline.Axis { timestamps.axis(limit: 40) }
     private var lastVolumeRefresh: Date?
 
     let cpuInfo: CPUInfo
@@ -159,18 +161,29 @@ final class PerformanceStore: ObservableObject {
         cpuInfo = SystemSampler.cpuInfo()
     }
 
-    func append(_ m: SystemMetrics, interval: TimeInterval, processCount: Int) {
+    func append(_ m: SystemMetrics, sampledAt: TimeInterval, processCount: Int) {
         if publishes { objectWillChange.send() }
-        if interval > 0 { self.interval = interval }
+        timestamps.append(sampledAt)
+        axis = timestamps.axis()
         cpu.append(m.cpu.value.map { $0.busy * 100 })
         cpuSystem.append(m.cpu.value.map { $0.system * 100 })
         if perCore.count != m.perCore.count && !m.perCore.isEmpty {
             perCore = m.perCore.map { _ in TimeSeries<Double?>(capacity: Self.capacity) }
         }
-        for (i, core) in m.perCore.enumerated() where i < perCore.count {
-            perCore[i].append(core.busy * 100)
+        for i in perCore.indices {
+            perCore[i].append(i < m.perCore.count ? m.perCore[i].busy * 100 : nil)
         }
         memory.append(m.memory.value.map { $0.usedFraction * 100 })
+        // 某一轮设备缺席要留下空点，重新接入时不能把旧值移到新时间上。
+        for id in diskRead.keys where !m.disks.contains(where: { $0.id == id }) {
+            diskRead[id]?.append(nil); diskWrite[id]?.append(nil)
+        }
+        for id in netReceive.keys where !m.interfaces.contains(where: { $0.id == id }) {
+            netReceive[id]?.append(nil); netSend[id]?.append(nil)
+        }
+        for id in gpuUtilization.keys where !m.gpus.contains(where: { $0.id == id }) {
+            gpuUtilization[id]?.append(nil)
+        }
         for d in m.disks {
             diskRead[d.id, default: TimeSeries(capacity: Self.capacity)].append(d.readRate.value)
             diskWrite[d.id, default: TimeSeries(capacity: Self.capacity)].append(d.writeRate.value)
@@ -256,6 +269,7 @@ final class PerformanceStore: ObservableObject {
 
     func reset() {
         objectWillChange.send()
+        timestamps.removeAll(); axis = timestamps.axis()
         cpu.removeAll(); cpuSystem.removeAll(); memory.removeAll()
         perCore = []
         diskRead = [:]; diskWrite = [:]; netReceive = [:]; netSend = [:]; gpuUtilization = [:]

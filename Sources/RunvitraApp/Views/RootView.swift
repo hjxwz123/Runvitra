@@ -282,7 +282,7 @@ private struct PulseCard: View {
                 Spacer()
                 Text(value).font(.system(size: 11.5, weight: .semibold).monospacedDigit())
             }
-            Sparkline(values: Array(values.suffix(40)), color: color, yMax: 100, capacity: 40)
+            Sparkline(values: Array(values.suffix(40)), color: color, yMax: 100, capacity: 40, axis: performance.sidebarAxis)
                 .frame(height: 18)
         }
     }

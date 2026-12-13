@@ -826,7 +826,11 @@ final class SnapshotDriver {
         info("逐进程 GPU 时间", gpuCount > 0 ? "\(gpuCount) 个进程有值" : "不支持（本机驱动没有报告逐客户端 GPU 时间）")
         let sleepers = records.filter { $0.activity.preventsSleep.value == true }.map(\.name)
         info("阻止睡眠的进程", sleepers.isEmpty ? "无" : sleepers.prefix(5).joined(separator: "、"))
-        let windowed = records.filter { $0.activity.hasWindows.value == true }.count
+        // 冷启动的第一份窗口缓存可能早于应用窗口上屏，等下一轮详情采样再断言。
+        await waitUntil(10) {
+            model.store.result?.processes.contains { $0.activity.hasWindows.value == true } == true
+        }
+        let windowed = model.store.result?.processes.filter { $0.activity.hasWindows.value == true }.count ?? 0
         check("窗口归属（CGWindowList）", windowed > 0, "\(windowed) 个进程有窗口")
 
         // 4. 搜索

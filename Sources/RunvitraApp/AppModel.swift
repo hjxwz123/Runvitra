@@ -362,7 +362,7 @@ final class AppModel: ObservableObject {
         if result.processesSampled {
             store.update(result)
         }
-        performance.append(result.system, interval: result.interval, processCount: store.processCount)
+        performance.append(result.system, sampledAt: result.sampledAt, processCount: store.processCount)
         performance.appendProcessTotals(result.processesSampled ? result.processes : nil)
         dockTile.update(model: self)
         updateHistoryState(samplingPaused: settings.updateSpeed == .paused)

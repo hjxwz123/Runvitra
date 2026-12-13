@@ -215,6 +215,21 @@ final class SystemMetricsEngineTests: XCTestCase {
 }
 
 final class TimeSeriesTests: XCTestCase {
+    func testTimelineUsesActualTimesAcrossSpeedChangesAndPause() {
+        var timeline = SampleTimeline(capacity: 5)
+        for t in [10.0, 12, 14, 14.5, 14.7] { timeline.append(t) }
+        let axis = timeline.axis()
+        XCTAssertEqual(axis.span, 4.7, accuracy: 0.0001)
+        XCTAssertEqual(axis.ages[2], 0.7, accuracy: 0.0001)
+        XCTAssertEqual(timeline.axis(limit: 2).span, 0.2, accuracy: 0.0001)
+        timeline.append(80)
+        XCTAssertEqual(timeline.axis().span, 68)
+        XCTAssertTrue(timeline.axis().breaksBefore(4))
+        XCTAssertFalse(timeline.axis().breaksBefore(2))
+        timeline.removeAll()
+        XCTAssertTrue(timeline.axis().ages.isEmpty)
+    }
+
     func testRingBufferOrder() {
         var s = TimeSeries<Double>(capacity: 3)
         XCTAssertNil(s.latest)

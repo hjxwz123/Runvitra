@@ -16,6 +16,8 @@ final class ThermalStore: ObservableObject {
     @Published private(set) var busy = false
     /// 仅用于界面自检截图的模拟数据（界面上会标明「预览」）。
     @Published private(set) var isPreview = false
+    private var timestamps = SampleTimeline(capacity: PerformanceStore.capacity, gapLimit: 30)
+    var axis: SampleTimeline.Axis { timestamps.axis() }
     private(set) var fanHistory: [Int: TimeSeries<Double?>] = [:]
     private(set) var temperatureHistory = TimeSeries<Double?>(capacity: PerformanceStore.capacity)
 
@@ -65,6 +67,8 @@ final class ThermalStore: ObservableObject {
         snapshot = s
         // 没有 SMC（虚拟机）：不再定时读取。
         if !s.available { unavailable = true; timer?.invalidate(); timer = nil; return }
+        timestamps.append(ProcessInfo.processInfo.systemUptime)
+        for id in fanHistory.keys where !s.fans.contains(where: { $0.index == id }) { fanHistory[id]?.append(nil) }
         for fan in s.fans {
             fanHistory[fan.index, default: TimeSeries(capacity: PerformanceStore.capacity)].append(fan.currentRPM)
         }
@@ -176,6 +180,7 @@ final class ThermalStore: ObservableObject {
             FanReading(index: 1, currentRPM: 1310, minimumRPM: 1200, maximumRPM: 6241, targetRPM: 1300, mode: .automatic),
         ]
         for i in 0..<PerformanceStore.capacity {
+            timestamps.append(Double(i) * 2)
             let wobble = sin(Double(i) / 6)
             fanHistory[0, default: TimeSeries(capacity: PerformanceStore.capacity)].append(2380 + wobble * 60)
             fanHistory[1, default: TimeSeries(capacity: PerformanceStore.capacity)].append(1310 + wobble * 30)
@@ -187,6 +192,7 @@ final class ThermalStore: ObservableObject {
     func endPreview() {
         isPreview = false
         fanHistory = [:]
+        timestamps.removeAll()
         temperatureHistory.removeAll()
         snapshot = nil
         start()

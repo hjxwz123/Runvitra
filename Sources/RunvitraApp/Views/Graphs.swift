@@ -22,12 +22,13 @@ enum GraphMath {
     }
 
     /// 一条曲线的路径（nil 断开）。最新的点贴在右边缘。
-    static func path(_ values: [Double?], in rect: CGRect, capacity: Int, top: Double) -> (line: Path, area: Path) {
+    static func path(_ values: [Double?], in rect: CGRect, capacity: Int, top: Double, axis: SampleTimeline.Axis? = nil) -> (line: Path, area: Path) {
         var line = Path()
         var area = Path()
         let n = values.count
         guard n > 0, top > 0 else { return (line, area) }
         let step = rect.width / CGFloat(max(1, capacity - 1))
+        let offset = (axis?.ages.count ?? 0) - n
         var runStart: CGPoint?
         var last: CGPoint?
         func closeRun() {
@@ -41,7 +42,13 @@ enum GraphMath {
         }
         for (i, v) in values.enumerated() {
             guard let v, v.isFinite else { closeRun(); continue }
-            let x = rect.maxX - CGFloat(n - 1 - i) * step
+            let x: CGFloat
+            if let axis, offset >= 0, axis.span > 0 {
+                if axis.breaksBefore(offset + i) { closeRun() }
+                x = rect.maxX - rect.width * CGFloat(axis.ages[offset + i] / axis.span)
+            } else {
+                x = rect.maxX - CGFloat(n - 1 - i) * step
+            }
             let y = rect.maxY - rect.height * CGFloat(min(1, max(0, v / top)))
             let p = CGPoint(x: x, y: y)
             if runStart == nil {
@@ -63,7 +70,7 @@ enum GraphMath {
 /// 最近 N 次采样的折线图：右侧纵轴刻度，底部「N 秒前」。
 struct UsageChart: View {
     let series: [ChartSeries]
-    let interval: TimeInterval
+    let axis: SampleTimeline.Axis
     /// 固定纵轴上限（百分比用 100）；nil 时按数据自动取整。
     var yMax: Double?
     var capacity = PerformanceStore.capacity
@@ -94,8 +101,8 @@ struct UsageChart: View {
                                  at: CGPoint(x: plot.maxX + 6, y: y), anchor: .leading)
                 }
             }
-            if showAxes {
-                let span = Double(capacity - 1) * interval
+            if showAxes && axis.span >= 3 {
+                let span = axis.span
                 for f in [1.0 / 3, 2.0 / 3] {
                     let x = plot.minX + plot.width * f
                     var p = Path()
@@ -108,7 +115,7 @@ struct UsageChart: View {
                 }
             }
             for (index, s) in series.enumerated() {
-                let paths = GraphMath.path(s.values, in: plot, capacity: capacity, top: top)
+                let paths = GraphMath.path(s.values, in: plot, capacity: capacity, top: top, axis: axis)
                 if index == 0 {
                     context.fill(paths.area, with: .linearGradient(
                         Gradient(colors: [s.color.opacity(0.24), s.color.opacity(0.02)]),
@@ -132,12 +139,13 @@ struct Sparkline: View {
     var yMax: Double?
     var capacity = PerformanceStore.capacity
     var lineWidth: CGFloat = 1.2
+    let axis: SampleTimeline.Axis
 
     var body: some View {
         Canvas { context, size in
             let top = yMax ?? GraphMath.niceCeiling(values.compactMap { $0 }.max() ?? 0)
             let rect = CGRect(x: 0, y: 1, width: size.width, height: max(1, size.height - 1))
-            let paths = GraphMath.path(Array(values.suffix(capacity)), in: rect, capacity: capacity, top: top)
+            let paths = GraphMath.path(values, in: rect, capacity: capacity, top: top, axis: axis)
             context.fill(paths.area, with: .linearGradient(
                 Gradient(colors: [color.opacity(0.28), color.opacity(0.03)]),
                 startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: size.height)))

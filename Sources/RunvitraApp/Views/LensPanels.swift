@@ -54,7 +54,7 @@ struct LensSummary: View {
         SummaryChart(title: L("CPU 负载"), series: [
             ChartSeries(id: "user", name: L("用户"), color: Theme.cpu, values: performance.cpuUser.values),
             ChartSeries(id: "system", name: L("系统"), color: Theme.netSend, values: performance.cpuSystem.values),
-        ], interval: performance.interval, yMax: 100) { Format.percent($0, digits: 0) }
+        ], axis: performance.axis, yMax: 100) { Format.percent($0, digits: 0) }
         SummaryColumn(rows: [
             (L("线程"), partial(performance.threadTotal) { String($0) }, nil),
             (L("进程"), String(performance.processCount), nil),
@@ -66,7 +66,7 @@ struct LensSummary: View {
         let m = s.memory.value
         SummaryChart(title: L("内存压力") + (m?.pressure.value.map { L("：") + $0.label } ?? ""), series: [
             ChartSeries(id: "pressure", name: L("已用"), color: pressureColor(m?.pressure.value), values: performance.memoryPressure.values),
-        ], interval: performance.interval, yMax: 100) { Format.percent($0, digits: 0) }
+        ], axis: performance.axis, yMax: 100) { Format.percent($0, digits: 0) }
         SummaryColumn(rows: [
             (L("物理内存"), m.map { Format.bytes($0.totalBytes) } ?? "—", nil),
             (L("已使用内存"), m.map { Format.bytes($0.usedBytes) } ?? "—", nil),
@@ -83,7 +83,7 @@ struct LensSummary: View {
     @ViewBuilder private var energyPanel: some View {
         SummaryChart(title: L("CPU 功耗"), series: [
             ChartSeries(id: "power", name: L("功耗"), color: Theme.energy, values: performance.processPower.values),
-        ], interval: performance.interval, yMax: nil) { Format.power(milliwatts: $0) }
+        ], axis: performance.axis, yMax: nil) { Format.power(milliwatts: $0) }
         SummaryColumn(rows: [
             (L("合计"), partial(performance.powerTotal) { Format.power(milliwatts: $0) }, nil),
         ])
@@ -115,12 +115,12 @@ struct LensSummary: View {
                 SummaryChart(title: nil, series: [
                     ChartSeries(id: "r", name: L("读取"), color: Theme.diskRead, values: performance.diskReadTotal.values),
                     ChartSeries(id: "w", name: L("写入"), color: Theme.diskWrite, values: performance.diskWriteTotal.values),
-                ], interval: performance.interval, yMax: nil) { Format.byteRate($0) }
+                ], axis: performance.axis, yMax: nil) { Format.byteRate($0) }
             } else {
                 SummaryChart(title: nil, series: [
                     ChartSeries(id: "r", name: L("读取"), color: Theme.diskRead, values: performance.diskReadOps.values),
                     ChartSeries(id: "w", name: L("写入"), color: Theme.diskWrite, values: performance.diskWriteOps.values),
-                ], interval: performance.interval, yMax: nil) { Format.fixed($0, 0) + L("/秒") }
+                ], axis: performance.axis, yMax: nil) { Format.fixed($0, 0) + L("/秒") }
             }
         }
         SummaryColumn(rows: [
@@ -144,12 +144,12 @@ struct LensSummary: View {
                 SummaryChart(title: nil, series: [
                     ChartSeries(id: "in", name: L("接收"), color: Theme.netReceive, values: performance.netReceiveTotal.values),
                     ChartSeries(id: "out", name: L("发送"), color: Theme.netSend, values: performance.netSendTotal.values),
-                ], interval: performance.interval, yMax: nil) { Format.byteRate($0) }
+                ], axis: performance.axis, yMax: nil) { Format.byteRate($0) }
             } else {
                 SummaryChart(title: nil, series: [
                     ChartSeries(id: "in", name: L("接收"), color: Theme.netReceive, values: performance.netPacketsIn.values),
                     ChartSeries(id: "out", name: L("发送"), color: Theme.netSend, values: performance.netPacketsOut.values),
-                ], interval: performance.interval, yMax: nil) { Format.fixed($0, 0) + L("/秒") }
+                ], axis: performance.axis, yMax: nil) { Format.fixed($0, 0) + L("/秒") }
             }
         }
         SummaryColumn(rows: [
@@ -164,7 +164,7 @@ struct LensSummary: View {
         if let gpu = s.gpus.first {
             SummaryChart(title: gpu.name, series: [
                 ChartSeries(id: gpu.id, name: L("利用率"), color: Theme.gpu, values: performance.gpuUtilization[gpu.id]?.values ?? []),
-            ], interval: performance.interval, yMax: 100) { Format.percent($0, digits: 0) }
+            ], axis: performance.axis, yMax: 100) { Format.percent($0, digits: 0) }
             SummaryColumn(rows: [
                 (L("利用率"), Format.measured(gpu.utilization) { Format.percent($0, digits: 0) }, nil),
                 (L("渲染器"), Format.measured(gpu.rendererUtilization) { Format.percent($0, digits: 0) }, nil),
@@ -270,7 +270,7 @@ extension EnvironmentValues {
 private struct SummaryChart: View {
     let title: String?
     let series: [ChartSeries]
-    let interval: TimeInterval
+    let axis: SampleTimeline.Axis
     let yMax: Double?
     let format: (Double) -> String
     @Environment(\.summaryChartsHidden) private var hidden
@@ -284,7 +284,7 @@ private struct SummaryChart: View {
             if let title {
                 Text(title).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
-            UsageChart(series: series, interval: interval, yMax: yMax, accessibilityTitle: title ?? series.map(\.name).joined(separator: L("、")), format: format)
+            UsageChart(series: series, axis: axis, yMax: yMax, accessibilityTitle: title ?? series.map(\.name).joined(separator: L("、")), format: format)
                 .frame(minWidth: 180, maxWidth: .infinity)
                 .overlay {
                     if series.allSatisfy({ $0.values.allSatisfy { $0 == nil } }) {
