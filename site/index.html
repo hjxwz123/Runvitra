@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Runvitra：macOS 任务管理器</title>
+<meta name="description" content="Runvitra 是免费开源的 macOS 任务管理器：进程、端口、GPU 和风扇，在一个窗口里看清。">
+<meta name="theme-color" content="#080a18">
+<link rel="canonical" href="https://hjxwz123.github.io/Runvitra/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Runvitra">
+<meta property="og:description" content="A free, open-source task manager for macOS: processes, ports, GPU and fans in one window.">
+<meta property="og:url" content="https://hjxwz123.github.io/Runvitra/">
+<meta property="og:image" content="https://hjxwz123.github.io/Runvitra/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preload" href="fonts/StackSansHeadline-300.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/StackSansText.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=51">
+<script>
+  // 先定语言和脚本标记，避免首屏闪一下另一种语言。
+  (function () {
+    var d = document.documentElement, saved = null
+    try { saved = localStorage.getItem('runvitra-lang') } catch (e) {}
+    var param = (location.search.match(/[?&]lang=(zh|en)/) || [])[1]
+    var lang = param ? (param === 'zh' ? 'zh-CN' : 'en') : saved || ((navigator.language || 'zh').toLowerCase().indexOf('zh') === 0 ? 'zh-CN' : 'en')
+    d.lang = lang
+    d.classList.add('js')
+  })()
+</script>
+</head>
+<body>
+<a class="skip" href="#main"><span class="l-zh">跳到正文</span><span class="l-en">Skip to content</span></a>
+
+<header class="nav">
+  <a class="wordmark" href="#top" aria-label="Runvitra">
+    <img class="mark" src="img/icon-small.svg" width="32" height="32" alt="">
+    <span>Runvitra</span>
+  </a>
+  <nav aria-label="页面">
+    <a href="#highlights"><span class="l-zh">特色</span><span class="l-en">Highlights</span></a>
+    <a href="#window"><span class="l-zh">界面</span><span class="l-en">Tour</span></a>
+    <a href="#table"><span class="l-zh">透镜</span><span class="l-en">Lenses</span></a>
+    <a href="#extras"><span class="l-zh">演示</span><span class="l-en">Demos</span></a>
+    <a href="https://github.com/hjxwz123/Runvitra">GitHub</a>
+    <button class="lang" type="button" data-lang-toggle>
+      <span class="l-zh" lang="en">English</span><span class="l-en" lang="zh-CN">中文</span>
+    </button>
+    <a class="button button-small" href="#download"><span class="l-zh">下载</span><span class="l-en">Download</span></a>
+  </nav>
+</header>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- Runvitra 的菜单栏图标：和应用里画的模板图像同一造型（四段镜圈、手柄、脉搏线），单色 -->
+    <symbol id="tray" viewBox="0 0 18 18"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12.05 10.83A5.5 5.5 0 0 0 10.99 3.27 M10.35 2.84A5.5 5.5 0 0 0 4.21 3.27 M3.64 3.78A5.5 5.5 0 0 0 3.04 10.68 M3.51 11.28A5.5 5.5 0 0 0 11.56 11.42" stroke-width="1.7" stroke-linecap="butt"/><path d="M12.48 12.48L16.4 16.4" stroke-width="2.6"/><path d="M3.90 7.80L5.90 7.80L6.90 4.90L8.20 10.30L9.20 7.20L11.30 7.20" stroke-width="1.25"/></g></symbol>
+  </defs>
+</svg>
+
+<main id="main">
+
+<!-- 首屏：标题在左，右侧是 Runvitra 的镜头，透过它看一张实时刷新的示例进程表 -->
+<section class="hero" id="top">
+  <div class="hero-copy">
+    <h1>
+      <span class="l-zh"><span class="ln"><span>每个进程，</span></span><span class="ln"><span>都看得清</span></span></span>
+      <span class="l-en"><span class="ln"><span>Every process,</span></span><span class="ln"><span>in focus</span></span></span>
+    </h1>
+    <p class="lede">
+      <span class="l-zh">免费开源的 macOS 任务管理器。进程、端口、GPU 和风扇，在一个窗口里看清。</span>
+      <span class="l-en">A free, open-source task manager for macOS. Processes, ports, GPU and fans, clear in one window.</span>
+    </p>
+    <div class="actions">
+      <a class="button" href="https://github.com/hjxwz123/Runvitra/releases/latest/download/Runvitra.zip"><span class="l-zh">下载 Runvitra</span><span class="l-en">Download for Mac</span></a>
+      <a class="link" href="https://github.com/hjxwz123/Runvitra"><span class="l-zh">在 GitHub 查看源代码</span><span class="l-en">Source on GitHub</span></a>
+    </div>
+
+    <div class="demo" data-ui>
+      <div class="search">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.4 10.4 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input id="lens-search" type="search" autocomplete="off" spellcheck="false" placeholder="在镜头里搜：名称、PID 或 :端口" data-placeholder-en="Search the lens: name, PID or :port" aria-label="在镜头里找一个进程" data-label-en="Find a process in the lens">
+      </div>
+      <div class="tokens">
+        <button type="button" data-q=":3000">:3000</button>
+        <button type="button" data-q="WindowServer">WindowServer</button>
+        <button type="button" data-q="Safari">Safari</button>
+      </div>
+      <p class="demo-status" id="lens-status" aria-live="polite"></p>
+    </div>
+  </div>
+
+  <div class="lens" id="lens">
+    <div class="lens-box">
+    <div class="lens-glass">
+      <img class="lens-fallback" src="img/table-zh.webp?v=4" data-src-en="img/table-en.webp?v=4" width="1180" height="677" alt="Runvitra 的进程表" data-alt-en="Runvitra's process table">
+      <canvas id="lens-canvas" role="img" aria-label="放大镜下的示例进程表，每 2 秒刷新" data-label-en="Sample process table under the lens, refreshed every 2 seconds"></canvas>
+    </div>
+    <svg class="lens-ring" id="lens-ring" aria-hidden="true"></svg>
+    </div>
+  </div>
+</section>
+
+<!-- 特色：六行字，每行嵌着一小块 Runvitra 的界面；读到哪一行，哪一行亮起来、动起来。点一行跳到它的演示 -->
+<section class="highlights" id="highlights" aria-labelledby="highlights-title">
+  <h2 id="highlights-title" data-reveal><span class="l-zh">特色功能</span><span class="l-en">Highlights</span></h2>
+  <div class="hl-grid">
+  <ul class="hl" id="hl">
+    <li data-reveal><a class="hl-line" href="#x-ports" data-hl="ports"><span class="l-zh">搜</span><span class="l-en">Search</span> <span class="chip chip-search" data-ui><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.4 10.4 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="chip-q">:3000</span><i class="chip-caret" aria-hidden="true"></i><span class="chip-hit" aria-hidden="true">node · 4127</span></span><span class="l-zh">，找到占着端口的进程。</span><span class="l-en"> to find what holds the port.</span><span class="hl-go" aria-hidden="true">→</span></a></li>
+    <li data-reveal><a class="hl-line" href="#table" data-hl="gpu"><span class="l-zh">每个进程的</span><span class="l-en">Every process’s</span> <span class="chip chip-gpu" data-ui><b>GPU</b><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="chip-num">18.2%</span></span><span class="l-zh">、网络和能耗，都在一张表里。</span><span class="l-en">, network and energy, in one table.</span><span class="hl-go" aria-hidden="true">→</span></a></li>
+    <li data-reveal><a class="hl-line" href="#x-fans" data-hl="fans"><span class="l-zh">风扇</span><span class="l-en">Set the fans</span> <span class="chip chip-fan" data-ui><svg viewBox="0 0 20 20" aria-hidden="true"><g fill="currentColor"><path d="M10 10C9 6.5 9.4 2.6 11.6 2.2c2.3-.4 2.4 3.6-1.6 7.8Z"/><path d="M10 10c3.5-1 7.4-.6 7.8 1.6.4 2.3-3.6 2.4-7.8-1.6Z"/><path d="M10 10c1 3.5.6 7.4-1.6 7.8-2.3.4-2.4-3.6 1.6-7.8Z"/><path d="M10 10c-3.5 1-7.4.6-7.8-1.6C1.8 6.1 5.8 6 10 10Z"/></g><circle cx="10" cy="10" r="1.6" fill="var(--surface-2)"/></svg><span class="chip-num">1,840</span><small>rpm</small></span><span class="l-zh">由你来定，温度一起看。</span><span class="l-en"> yourself, with the temperatures.</span><span class="hl-go" aria-hidden="true">→</span></a></li>
+    <li data-reveal><a class="hl-line" href="#x-menubar" data-hl="menubar"><span class="l-zh">菜单栏里的</span><span class="l-en">The menu bar icon</span> <span class="chip chip-tray" data-ui><svg viewBox="0 0 18 18" aria-hidden="true"><use href="#tray"/></svg><span class="chip-num">12%</span></span><span class="l-zh">，点开就是概览。</span><span class="l-en"> opens an overview.</span><span class="hl-go" aria-hidden="true">→</span></a></li>
+    <li data-reveal><a class="hl-line" href="#x-services" data-hl="services"><span class="l-zh">启动项和 launchd 服务</span><span class="l-en">Login items and launchd services</span> <span class="chip chip-svc" data-ui><i class="dot" aria-hidden="true"></i><span class="l-zh">运行中</span><span class="l-en">Running</span></span><span class="l-zh">，各有一页。</span><span class="l-en">, each on its own page.</span><span class="hl-go" aria-hidden="true">→</span></a></li>
+    <li data-reveal><a class="hl-line" href="#x-history" data-hl="history"><span class="l-zh">应用历史</span><span class="l-en">App history</span> <span class="chip chip-hist" data-ui aria-hidden="true"><span class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span><span class="l-zh">按小时记下，只存在你的 Mac 上。</span><span class="l-en"> hour by hour, kept on your Mac.</span><span class="hl-go" aria-hidden="true">→</span></a></li>
+  </ul>
+  <figure class="hl-stage" data-reveal>
+    <div class="hl-view" id="hl-view">
+      <div class="hl-base">
+      <img class="is-on" data-k="ports" src="img/hl-ports-zh.webp?v=3" data-src-en="img/hl-ports-en.webp?v=3" width="1180" height="677" alt="进程页：搜索 :3000，找到占着端口的 nc" data-alt-en="Processes: searching :3000 finds nc, which holds the port">
+      <img data-k="gpu" src="img/hl-gpu-zh.webp?v=3" data-src-en="img/hl-gpu-en.webp?v=3" width="1180" height="677" alt="进程页的 GPU 透镜：每个进程的 GPU 占用和 GPU 时间" data-alt-en="The GPU lens: GPU use and GPU time for every process" loading="lazy">
+      <img data-k="fans" src="img/hl-fans-zh.webp?v=3" data-src-en="img/hl-fans-en.webp?v=3" width="1180" height="677" alt="性能页的风扇：转速曲线、手动和自动模式" data-alt-en="Fans on the Performance page: speed graph, manual and automatic modes" loading="lazy">
+      <img data-k="menubar" src="img/hl-menubar-zh.webp?v=3" data-src-en="img/hl-menubar-en.webp?v=3" width="1180" height="677" alt="菜单栏面板：CPU、内存、网络、磁盘和 CPU 占用最高的进程" data-alt-en="The menu bar panel: CPU, memory, network, disk and the top processes" loading="lazy">
+      <img data-k="services" src="img/services-zh.webp?v=4" data-src-en="img/services-en.webp?v=4" width="1180" height="677" alt="服务页：launchd 服务的 PID、状态和上次退出" data-alt-en="Services: PID, state and last exit of each launchd service" loading="lazy">
+      <img data-k="history" src="img/history-zh.webp?v=4" data-src-en="img/history-en.webp?v=4" width="1180" height="677" alt="应用历史：最近 24 小时里每个应用的 CPU 时间和磁盘读写" data-alt-en="App History: CPU time and disk reads and writes per app over 24 hours" loading="lazy">
+      </div>
+      <div class="hl-loupe" aria-hidden="true">
+        <div class="hl-glass"><div class="hl-native">
+          <img class="is-on" data-k="ports" src="img/hl-ports-zh.webp?v=3" data-src-en="img/hl-ports-en.webp?v=3" width="1180" height="677" alt="">
+          <img data-k="gpu" src="img/hl-gpu-zh.webp?v=3" data-src-en="img/hl-gpu-en.webp?v=3" width="1180" height="677" alt="" loading="lazy">
+          <img data-k="fans" src="img/hl-fans-zh.webp?v=3" data-src-en="img/hl-fans-en.webp?v=3" width="1180" height="677" alt="" loading="lazy">
+          <img data-k="menubar" src="img/hl-menubar-zh.webp?v=3" data-src-en="img/hl-menubar-en.webp?v=3" width="1180" height="677" alt="" loading="lazy">
+          <img data-k="services" src="img/services-zh.webp?v=4" data-src-en="img/services-en.webp?v=4" width="1180" height="677" alt="" loading="lazy">
+          <img data-k="history" src="img/history-zh.webp?v=4" data-src-en="img/history-en.webp?v=4" width="1180" height="677" alt="" loading="lazy">
+        </div></div>
+        <svg class="hl-ring" viewBox="0 0 100 100"><g fill="none" stroke-width="3" stroke-linecap="round"><circle cx="50" cy="50" r="48.5" pathLength="100" stroke-dasharray="23.4 76.6" stroke-dashoffset="-75.8" stroke="var(--cpu)"/><circle cx="50" cy="50" r="48.5" pathLength="100" stroke-dasharray="23.4 76.6" stroke-dashoffset="-0.8" stroke="var(--mem)"/><circle cx="50" cy="50" r="48.5" pathLength="100" stroke-dasharray="23.4 76.6" stroke-dashoffset="-25.8" stroke="var(--disk)"/><circle cx="50" cy="50" r="48.5" pathLength="100" stroke-dasharray="23.4 76.6" stroke-dashoffset="-50.8" stroke="var(--net)"/></g><path class="hl-handle" d="M87.5 87.5 103 103"/></svg>
+      </div>
+    </div>
+    <figcaption class="hl-cap">
+      <span class="is-on" data-k="ports"><span class="l-zh">进程 · 搜索 :3000</span><span class="l-en">Processes · searching :3000</span></span>
+      <span data-k="gpu"><span class="l-zh">进程 · GPU 透镜</span><span class="l-en">Processes · GPU lens</span></span>
+      <span data-k="fans"><span class="l-zh">性能 · 风扇（预览数据）</span><span class="l-en">Performance · Fans (preview data)</span></span>
+      <span data-k="menubar"><span class="l-zh">菜单栏面板</span><span class="l-en">Menu bar panel</span></span>
+      <span data-k="services"><span class="l-zh">服务</span><span class="l-en">Services</span></span>
+      <span data-k="history"><span class="l-zh">应用历史 · 最近 24 小时</span><span class="l-en">App History · last 24 hours</span></span>
+    </figcaption>
+  </figure>
+  </div>
+</section>
+
+<!-- 一个窗口：左边是 Runvitra 自己的侧栏，往下滚就一页一页换过去 -->
+<section class="showcase" id="window" aria-labelledby="window-title">
+  <div class="scene-head">
+    <h2 id="window-title" data-reveal><span class="l-zh">一个窗口，七个页面</span><span class="l-en">One window, seven pages</span></h2>
+  </div>
+  <div class="scene">
+    <div class="scene-stick">
+      <div class="scene-side">
+        <nav class="side" aria-label="Runvitra 的页面" data-label-en="Runvitra pages" data-reveal>
+      <p class="side-group"><span class="l-zh">监视</span><span class="l-en">Monitor</span></p>
+      <ul>
+        <li><button type="button" data-go="processes" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 2 5l6 3 6-3-6-3Z"/><path d="m2 8 6 3 6-3"/><path d="m2 11 6 3 6-3"/></svg><span class="l-zh">进程</span><span class="l-en">Processes</span></button></li>
+        <li><button type="button" data-go="performance" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg><span class="l-zh">性能</span><span class="l-en">Performance</span></button></li>
+        <li><button type="button" data-go="history" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2 2.5v2.5h2.5"/><path d="M8 5v3l2 1.5"/></svg><span class="l-zh">应用历史</span><span class="l-en">App History</span></button></li>
+      </ul>
+      <p class="side-group"><span class="l-zh">系统</span><span class="l-en">System</span></p>
+      <ul>
+        <li><button type="button" data-go="startup" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v6"/><path d="M4.6 4.2a5 5 0 1 0 6.8 0"/></svg><span class="l-zh">启动项</span><span class="l-en">Login Items</span></button></li>
+        <li><button type="button" data-go="services" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="6" r="2.2"/><circle cx="11" cy="10.5" r="2.2"/><path d="M5.5 1.8v1.4M5.5 8.8v1.4M1.3 6h1.4M8.3 6h1.4M11 6.3v1.4M11 13.3v1.4M6.8 10.5h1.4M13.8 10.5h1.4"/></svg><span class="l-zh">服务</span><span class="l-en">Services</span></button></li>
+        <li><button type="button" data-go="users" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5.5" r="2.4"/><path d="M1.8 13.5c.5-2.4 2.2-3.6 4.2-3.6s3.7 1.2 4.2 3.6"/><circle cx="11.4" cy="6" r="1.9"/><path d="M11.6 9.9c1.5.2 2.4 1.3 2.8 3"/></svg><span class="l-zh">用户</span><span class="l-en">Users</span></button></li>
+      </ul>
+      <p class="side-group">Runvitra</p>
+      <ul>
+        <li><button type="button" data-go="settings" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.6"/><circle cx="5.5" cy="11.5" r="1.6"/></svg><span class="l-zh">设置</span><span class="l-en">Settings</span></button></li>
+      </ul>
+        </nav>
+      </div>
+      <div class="scene-main">
+        <div class="reel" id="reel" tabindex="0" aria-label="Runvitra 的七个页面" data-label-en="Seven Runvitra pages">
+      <figure class="panel" data-key="processes" data-name-zh="进程" data-name-en="Processes" data-fact-zh="七个透镜切换同一张表：概览、CPU、内存、能耗、磁盘、网络和 GPU。端口就在 PID 旁边。" data-fact-en="Seven lenses over one table: overview, CPU, memory, energy, disk, network and GPU. Ports sit beside the PID.">
+        <img draggable="false" src="img/processes-zh.webp?v=4" data-src-en="img/processes-en.webp?v=4" width="1180" height="677" alt="进程页：应用、后台进程和系统进程分组" data-alt-en="Processes: apps, background and system processes, grouped">
+      </figure>
+      <figure class="panel" data-key="performance" data-name-zh="性能" data-name-en="Performance" data-fact-zh="CPU、内存、磁盘、网络、GPU、电池和风扇。速率和累计量分开，整机和单个进程也分开。" data-fact-en="CPU, memory, disk, network, GPU, battery and fans. Rates apart from totals, the whole Mac apart from single processes.">
+        <img draggable="false" src="img/performance-zh.webp?v=4" data-src-en="img/performance-en.webp?v=4" width="1180" height="677" alt="性能页：CPU 使用率曲线和设备磁贴" data-alt-en="Performance: CPU usage chart and device tiles">
+      </figure>
+      <figure class="panel" data-key="history" data-name-zh="应用历史" data-name-en="App History" data-fact-zh="Runvitra 运行时，按小时记下每个应用用了多少资源。数据只存在你的 Mac 上。" data-fact-en="While Runvitra runs, it records what each app used, hour by hour. The data stays on your Mac.">
+        <img draggable="false" src="img/history-zh.webp?v=4" data-src-en="img/history-en.webp?v=4" width="1180" height="677" alt="应用历史：每个应用用了多少 CPU、磁盘和内存" data-alt-en="App history: CPU, disk and memory used by each app" loading="lazy">
+      </figure>
+      <figure class="panel" data-key="startup" data-name-zh="启动项" data-name-en="Login Items" data-fact-zh="登录项和 launchd 任务，标出发布者和状态。只有 Runvitra 自己的登录项带开关。" data-fact-en="Login items and launchd jobs with publisher and state. Only Runvitra’s own login item has a switch.">
+        <img draggable="false" src="img/startup-zh.webp?v=4" data-src-en="img/startup-en.webp?v=4" width="1180" height="677" alt="启动项：登录项和 launchd 任务" data-alt-en="Login items and launchd jobs" loading="lazy">
+      </figure>
+      <figure class="panel" data-key="services" data-name-zh="服务" data-name-en="Services" data-fact-zh="launchd 服务按当前用户和系统分开，看得到 PID、状态和上次退出码。默认只读。" data-fact-en="launchd services for you and for the system, with PID, state and last exit code. Read-only by default.">
+        <img draggable="false" src="img/services-zh.webp?v=4" data-src-en="img/services-en.webp?v=4" width="1180" height="677" alt="服务页：launchd 服务的标签、PID、状态和程序" data-alt-en="Services: launchd labels, PID, state and program" loading="lazy">
+      </figure>
+      <figure class="panel" data-key="users" data-name-zh="用户" data-name-en="Users" data-fact-zh="已登录的用户和系统账号分开，每个账号的进程数、CPU 和内存加在一起。" data-fact-en="Signed-in users apart from system accounts, each with its process count, CPU and memory added up.">
+        <img draggable="false" src="img/users-zh.webp?v=4" data-src-en="img/users-en.webp?v=4" width="1180" height="677" alt="用户页：当前用户和系统账号，按账号汇总" data-alt-en="Users: the current user and system accounts, with totals per account" loading="lazy">
+      </figure>
+      <figure class="panel" data-key="settings" data-name-zh="设置" data-name-en="Settings" data-fact-zh="外观跟随系统的浅色和深色，九种强调色，界面有中文和英文。" data-fact-en="Light and dark follow the system, nine accent colours, Chinese and English.">
+        <img draggable="false" src="img/settings-zh.webp?v=4" data-src-en="img/settings-en.webp?v=4" width="1180" height="677" alt="设置页的通用分类" data-alt-en="General settings" loading="lazy">
+      </figure>
+        </div>
+        <div class="reel-text">
+          <p class="reel-name" aria-live="polite"><span class="l-zh">进程</span><span class="l-en">Processes</span></p>
+          <p class="reel-fact"><span class="l-zh">七个透镜切换同一张表：概览、CPU、内存、能耗、磁盘、网络和 GPU。端口就在 PID 旁边。</span><span class="l-en">Seven lenses over one table: overview, CPU, memory, energy, disk, network and GPU. Ports sit beside the PID.</span></p>
+          <p class="reel-count" aria-hidden="true"><span class="now">1</span> / 7</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 一张表：七个透镜换列，点表头排序，数字每 2 秒变一次，行跟着挪位置 -->
+<section class="lenses" id="table" aria-labelledby="table-title">
+  <div class="lenses-head">
+    <h2 id="table-title" data-reveal><span class="l-zh">一张表，七个透镜</span><span class="l-en">One table, seven lenses</span></h2>
+    <p class="lenses-lead" data-reveal><span class="l-zh">换一个透镜，就换一组列和默认排序；点表头也能排序。</span><span class="l-en">Switch the lens to switch the columns and the sort, or click a column header.</span></p>
+  </div>
+  <div class="lens-tabs" role="tablist" aria-label="透镜" data-label-en="Lenses" data-reveal>
+      <button type="button" role="tab" id="lens-overview" aria-selected="true" aria-controls="lens-table" data-lens="overview" style="--c: var(--lens-overview)"><span class="l-zh">概览</span><span class="l-en">Overview</span></button>
+      <button type="button" role="tab" id="lens-cpu" aria-selected="false" aria-controls="lens-table" data-lens="cpu" style="--c: var(--lens-cpu)"><span class="l-zh">CPU</span><span class="l-en">CPU</span></button>
+      <button type="button" role="tab" id="lens-memory" aria-selected="false" aria-controls="lens-table" data-lens="memory" style="--c: var(--lens-memory)"><span class="l-zh">内存</span><span class="l-en">Memory</span></button>
+      <button type="button" role="tab" id="lens-energy" aria-selected="false" aria-controls="lens-table" data-lens="energy" style="--c: var(--lens-energy)"><span class="l-zh">能耗</span><span class="l-en">Energy</span></button>
+      <button type="button" role="tab" id="lens-disk" aria-selected="false" aria-controls="lens-table" data-lens="disk" style="--c: var(--lens-disk)"><span class="l-zh">磁盘</span><span class="l-en">Disk</span></button>
+      <button type="button" role="tab" id="lens-network" aria-selected="false" aria-controls="lens-table" data-lens="network" style="--c: var(--lens-network)"><span class="l-zh">网络</span><span class="l-en">Network</span></button>
+      <button type="button" role="tab" id="lens-gpu" aria-selected="false" aria-controls="lens-table" data-lens="gpu" style="--c: var(--lens-gpu)"><span class="l-zh">GPU</span><span class="l-en">GPU</span></button>
+  </div>
+  <p class="lens-desc" aria-live="polite" data-reveal><span class="l-zh">每个进程最要紧的几列：CPU、内存、磁盘、网络和 GPU，加上它监听的端口。</span><span class="l-en">The columns that matter most for each process: CPU, memory, disk, network and GPU, plus the ports it listens on.</span></p>
+  <div class="lens-frame" data-ui data-reveal>
+    <table id="lens-table" class="ltable" role="tabpanel" aria-labelledby="lens-overview">
+      <thead></thead>
+      <tbody></tbody>
+    </table>
+    <noscript><img src="img/table-zh.webp?v=4" width="1180" height="677" alt="Runvitra 的进程表"></noscript>
+  </div>
+  <p class="lens-note"><span class="l-zh">示例数据，每 2 秒刷新一次，和 Runvitra 的默认频率一样。点表头可以排序。</span><span class="l-en">Sample data, refreshed every 2 seconds like Runvitra. Click a column header to sort.</span></p>
+</section>
+
+<!-- 功能演示：右边一条一条往下读，左边的演示跟着换，每个都能动手试 -->
+<section class="extras" id="extras" aria-labelledby="extras-title">
+  <div class="extras-head">
+    <h2 id="extras-title" data-reveal><span class="l-zh">功能演示</span><span class="l-en">Feature demos</span></h2>
+  </div>
+  <div class="xgrid">
+    <div class="x-item" id="x-ports" data-x="ports">
+      <div class="x-text">
+        <h3><span class="l-zh">端口就在 PID 旁边</span><span class="l-en">Ports beside the PID</span></h3>
+        <p class="x-rv"><span class="l-zh">每一行都有端口列，搜索 :3000 就找到占着端口的进程。</span><span class="l-en">Every row has a Ports column. Search :3000 to find what holds the port.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="ports">
+ <div class="d-search"><i class="f-mag"></i><span class="d-q">:3000</span></div>
+ <div class="d-chips"><button type="button" data-q=":3000" aria-pressed="true">:3000</button><button type="button" data-q=":5432" aria-pressed="false">:5432</button><button type="button" data-q=":8080" aria-pressed="false">:8080</button><button type="button" data-q="node" aria-pressed="false">node</button></div>
+ <div class="d-list" data-list="ports">
+  <p class="t-row" data-m=":3000 :5173 node"><i class="ico" style="--c:#3b8f4a"></i><span>node</span><span class="num">4127</span><span class="port">TCP 3000, 5173</span></p>
+  <p class="t-row" data-m=":5432 postgres"><i class="ico" style="--c:#336791"></i><span>postgres</span><span class="num">2210</span><span class="port">TCP 5432</span></p>
+  <p class="t-row" data-m=":8080 :8443 nginx"><i class="ico" style="--c:#2b9a48"></i><span>nginx</span><span class="num">2301</span><span class="port">TCP 8080, 8443</span></p>
+  <p class="t-row" data-m=":8000 python3"><i class="ico" style="--c:#3572a5"></i><span>python3</span><span class="num">5530</span><span class="port">TCP 8000</span></p>
+  <p class="t-row" data-m=""><i class="ico" style="--c:#2b3354"></i><span>kernel_task</span><span class="num">0</span><span class="port dim"><svg class="lock" viewBox="0 0 12 14" aria-hidden="true"><rect x="1" y="6" width="10" height="7.5" rx="1.6" fill="currentColor"/><path d="M3.4 6V4.3a2.6 2.6 0 0 1 5.2 0V6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></span></p>
+ </div>
+      </div>
+    </div>
+    <div class="x-item" id="x-fans" data-x="fans">
+      <div class="x-text">
+        <h3><span class="l-zh">风扇由你定</span><span class="l-en">Fans, your call</span></h3>
+        <p class="x-rv"><span class="l-zh">看每个风扇的转速，也能在它自己的最低和最高转速之间调。可以设成免密码。</span><span class="l-en">See every fan’s speed and set it anywhere between its own minimum and maximum, password-free if you like.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="fans">
+ <div class="d-fans">
+  <div class="d-fan" data-fan="0"><svg class="fan" viewBox="-20 -20 40 40" aria-hidden="true"><g class="blades"><path transform="rotate(0)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/><path transform="rotate(72)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/><path transform="rotate(144)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/><path transform="rotate(216)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/><path transform="rotate(288)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/></g><circle r="3.2"/></svg><p><b class="rpm">1,840</b> <span class="dim"><span class="l-zh">转/分</span><span class="l-en">rpm</span></span></p><p class="dim"><span class="l-zh">左风扇</span><span class="l-en">Left fan</span></p></div>
+  <div class="d-fan" data-fan="1"><svg class="fan" viewBox="-20 -20 40 40" aria-hidden="true"><g class="blades"><path transform="rotate(0)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/><path transform="rotate(72)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/><path transform="rotate(144)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/><path transform="rotate(216)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/><path transform="rotate(288)" d="M0-3C4-6 6-13 2-17-3-17-5-10-2-4Z"/></g><circle r="3.2"/></svg><p><b class="rpm">1,790</b> <span class="dim"><span class="l-zh">转/分</span><span class="l-en">rpm</span></span></p><p class="dim"><span class="l-zh">右风扇</span><span class="l-en">Right fan</span></p></div>
+ </div>
+ <div class="seg-ui" role="group" aria-label="风扇模式"><button type="button" data-v="auto" aria-pressed="true"><span class="l-zh">自动</span><span class="l-en">Auto</span></button><button type="button" data-v="fixed" aria-pressed="false"><span class="l-zh">固定转速</span><span class="l-en">Fixed</span></button><button type="button" data-v="max" aria-pressed="false"><span class="l-zh">最高</span><span class="l-en">Max</span></button></div>
+ <label class="d-range"><span class="dim">1,200</span><input type="range" min="1200" max="5800" step="100" value="2400" disabled aria-label="固定转速" data-label-en="Fixed speed"><span class="dim">5,800</span></label>
+      </div>
+    </div>
+    <div class="x-item" id="x-startup" data-x="startup">
+      <div class="x-text">
+        <h3><span class="l-zh">启动项</span><span class="l-en">Login items</span></h3>
+        <p class="x-rv"><span class="l-zh">登录项和 launchd 任务，标出发布者和状态。只开关 Runvitra 自己的登录项，别人的不碰。</span><span class="l-en">Login items and launchd jobs with publisher and state. Only Runvitra’s own login item can be switched; the rest are left alone.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="startup">
+ <div class="d-list d-startup">
+  <div class="s-row"><span class="s-name"><img class="mark" src="img/icon-small.svg" width="24" height="24" alt="">Runvitra<small><span class="l-zh">登录项 · Runvitra</span><span class="l-en">Login item · Runvitra</span></small></span><button type="button" class="switch-ui" role="switch" aria-checked="true" aria-label="登录时打开 Runvitra" data-label-en="Open Runvitra at login"><i></i></button></div>
+  <div class="s-row"><span class="s-name"><i class="ico" style="--c:#8a6cff"></i><span class="l-zh">备份助手</span><span class="l-en">Backup Helper</span><small><span class="l-zh">登录项 · 已签名</span><span class="l-en">Login item · Signed</span></small></span><button type="button" class="locked" aria-label="只读" data-label-en="Read-only"><svg class="lock" viewBox="0 0 12 14" aria-hidden="true"><rect x="1" y="6" width="10" height="7.5" rx="1.6" fill="currentColor"/><path d="M3.4 6V4.3a2.6 2.6 0 0 1 5.2 0V6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></div>
+  <div class="s-row"><span class="s-name"><i class="ico" style="--c:#555c74"></i>com.example.sync<small><span class="l-zh">用户代理 · 已启用</span><span class="l-en">User agent · On</span></small></span><button type="button" class="locked" aria-label="只读" data-label-en="Read-only"><svg class="lock" viewBox="0 0 12 14" aria-hidden="true"><rect x="1" y="6" width="10" height="7.5" rx="1.6" fill="currentColor"/><path d="M3.4 6V4.3a2.6 2.6 0 0 1 5.2 0V6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></div>
+  <div class="s-row"><span class="s-name"><i class="ico" style="--c:#555c74"></i>com.example.updater<small><span class="l-zh">系统守护进程 · 已启用</span><span class="l-en">System daemon · On</span></small></span><button type="button" class="locked" aria-label="只读" data-label-en="Read-only"><svg class="lock" viewBox="0 0 12 14" aria-hidden="true"><rect x="1" y="6" width="10" height="7.5" rx="1.6" fill="currentColor"/><path d="M3.4 6V4.3a2.6 2.6 0 0 1 5.2 0V6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></div>
+  <p class="d-tip" aria-live="polite"></p>
+ </div>
+      </div>
+    </div>
+    <div class="x-item" id="x-services" data-x="services">
+      <div class="x-text">
+        <h3><span class="l-zh">服务</span><span class="l-en">Services</span></h3>
+        <p class="x-rv"><span class="l-zh">launchd 服务按当前用户和系统分开，看得到 PID、状态和上次退出码。默认只读。</span><span class="l-en">launchd services for you and for the system, with PID, state and last exit code. Read-only by default.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="services">
+ <div class="d-row2"><div class="seg-ui" role="group" aria-label="范围"><button type="button" data-v="user" aria-pressed="true"><span class="l-zh">当前用户</span><span class="l-en">You</span></button><button type="button" data-v="system" aria-pressed="false"><span class="l-zh">系统</span><span class="l-en">System</span></button></div><div class="seg-ui" role="group" aria-label="状态"><button type="button" data-v="all" aria-pressed="true"><span class="l-zh">全部</span><span class="l-en">All</span></button><button type="button" data-v="running" aria-pressed="false"><span class="l-zh">运行中</span><span class="l-en">Running</span></button></div></div>
+ <div class="d-list d-svc">
+  <p class="v-row" data-scope="user" data-run="1"><span>com.apple.accountsd</span><span class="num">408</span><span class="ok-t"><span class="l-zh">运行中</span><span class="l-en">Running</span></span></p>
+  <p class="v-row" data-scope="user" data-run="0"><span>com.apple.AddressBook.abd</span><span class="num">—</span><span class="dim"><span class="l-zh">已停止</span><span class="l-en">Stopped</span></span></p>
+  <p class="v-row" data-scope="user" data-run="1"><span>com.apple.AirPlayUIAgent</span><span class="num">446</span><span class="ok-t"><span class="l-zh">运行中</span><span class="l-en">Running</span></span></p>
+  <p class="v-row" data-scope="user" data-run="0"><span>com.apple.amp.mediasharingd</span><span class="num">—</span><span class="dim"><span class="l-zh">已停止</span><span class="l-en">Stopped</span></span></p>
+  <p class="v-row" data-scope="system" data-run="1"><span>com.apple.mDNSResponder</span><span class="num">398</span><span class="ok-t"><span class="l-zh">运行中</span><span class="l-en">Running</span></span></p>
+  <p class="v-row" data-scope="system" data-run="1"><span>com.apple.logd</span><span class="num">97</span><span class="ok-t"><span class="l-zh">运行中</span><span class="l-en">Running</span></span></p>
+  <p class="v-row" data-scope="system" data-run="0"><span>com.apple.backupd</span><span class="num">—</span><span class="dim"><span class="l-zh">已停止</span><span class="l-en">Stopped</span></span></p>
+  <p class="v-row" data-scope="system" data-run="1"><span>com.apple.powerd</span><span class="num">102</span><span class="ok-t"><span class="l-zh">运行中</span><span class="l-en">Running</span></span></p>
+ </div>
+      </div>
+    </div>
+    <div class="x-item" id="x-history" data-x="history">
+      <div class="x-text">
+        <h3><span class="l-zh">应用历史</span><span class="l-en">App history</span></h3>
+        <p class="x-rv"><span class="l-zh">Runvitra 运行时按小时记下每个应用的 CPU 时间、磁盘和网络。只存在本机，随时可以清空。</span><span class="l-en">While Runvitra runs, it records each app’s CPU time, disk and network by the hour, kept on your Mac and clearable any time.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="history">
+ <div class="seg-ui" role="group" aria-label="时间范围"><button type="button" data-v="1h" aria-pressed="false"><span class="l-zh">1 小时</span><span class="l-en">1 hour</span></button><button type="button" data-v="24h" aria-pressed="true"><span class="l-zh">24 小时</span><span class="l-en">24 hours</span></button><button type="button" data-v="7d" aria-pressed="false"><span class="l-zh">7 天</span><span class="l-en">7 days</span></button></div>
+ <div class="d-hours" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+ <div class="d-bars">
+  <p class="h-row"><span><i class="ico" style="--c:#2f8cff"></i>Safari</span><span class="bar"><i style="--c:var(--cpu)"></i></span><span class="num">1:12:04</span></p>
+  <p class="h-row"><span><i class="ico" style="--c:#3d7bf5"></i>Xcode</span><span class="bar"><i style="--c:var(--cpu)"></i></span><span class="num">0:48:31</span></p>
+  <p class="h-row"><span><i class="ico" style="--c:#fa4a64"></i>Music</span><span class="bar"><i style="--c:var(--cpu)"></i></span><span class="num">0:20:15</span></p>
+  <p class="h-row"><span><i class="ico" style="--c:#2b2f3a"></i>Terminal</span><span class="bar"><i style="--c:var(--cpu)"></i></span><span class="num">0:06:42</span></p>
+ </div>
+      </div>
+    </div>
+    <div class="x-item" id="x-users" data-x="users">
+      <div class="x-text">
+        <h3><span class="l-zh">按用户汇总</span><span class="l-en">Totals per user</span></h3>
+        <p class="x-rv"><span class="l-zh">已登录的用户和系统账号分开，每个账号的进程、CPU 和内存加在一起。</span><span class="l-en">Signed-in users apart from system accounts, with processes, CPU and memory added up per account.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="users">
+ <div class="d-list d-users">
+  <button type="button" class="u-row" aria-expanded="true"><span><b>lin</b><small><span class="l-zh">当前用户 · 1 个会话</span><span class="l-en">Current user · 1 session</span></small></span><span class="num">334</span><span class="num">10.9%</span><span class="num">5.50 GB</span></button>
+  <div class="u-more"><p><i class="ico" style="--c:#3d7bf5"></i>Xcode<span class="num">5.6%</span></p><p><i class="ico" style="--c:#2f8cff"></i>Safari<span class="num">3.4%</span></p><p><i class="ico" style="--c:#3b8f4a"></i>node<span class="num">2.1%</span></p></div>
+  <button type="button" class="u-row" aria-expanded="false"><span><b>root</b><small><span class="l-zh">系统账号</span><span class="l-en">System account</span></small></span><span class="num">182</span><span class="num">6.2%</span><span class="num">2.31 GB</span></button>
+  <div class="u-more" hidden><p><i class="ico" style="--c:#2b3354"></i>kernel_task<span class="num">3.1%</span></p><p><i class="ico" style="--c:#2b3354"></i>mds_stores<span class="num">1.4%</span></p></div>
+  <button type="button" class="u-row" aria-expanded="false"><span><b>_windowserver</b><small><span class="l-zh">系统账号</span><span class="l-en">System account</span></small></span><span class="num">1</span><span class="num">4.1%</span><span class="num">412 MB</span></button>
+  <div class="u-more" hidden><p><i class="ico" style="--c:#2b3354"></i>WindowServer<span class="num">4.1%</span></p></div>
+ </div>
+      </div>
+    </div>
+    <div class="x-item" id="x-nice" data-x="nice">
+      <div class="x-text">
+        <h3><span class="l-zh">降低优先级</span><span class="l-en">Lower the priority</span></h3>
+        <p class="x-rv"><span class="l-zh">让一直占着 CPU 的进程往后让一让，你正在用的程序先跑。</span><span class="l-en">Let a process that hogs the CPU step back, so what you’re using runs first.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="nice">
+ <div class="d-list d-nice">
+  <p class="n-row"><span><i class="ico" style="--c:#3572a5"></i>python3</span><span class="bar"><i class="p1"></i></span><span class="num v1">92%</span></p>
+  <p class="n-row"><span><i class="ico" style="--c:#3d7bf5"></i>Xcode</span><span class="bar"><i class="p2"></i></span><span class="num v2">41%</span></p>
+ </div>
+ <p class="d-cap"><span class="l-zh">python3 的优先级</span><span class="l-en">Priority of python3</span></p>
+ <div class="seg-ui" role="group" aria-label="优先级"><button type="button" data-v="0" aria-pressed="true"><span class="l-zh">正常</span><span class="l-en">Normal</span></button><button type="button" data-v="10" aria-pressed="false"><span class="l-zh">低于正常</span><span class="l-en">Below normal</span></button><button type="button" data-v="20" aria-pressed="false"><span class="l-zh">低</span><span class="l-en">Low</span></button></div>
+ <p class="d-nice-v num">nice <b>0</b></p>
+      </div>
+    </div>
+    <div class="x-item" id="x-runtask" data-x="runtask">
+      <div class="x-text">
+        <h3><span class="l-zh">运行新任务</span><span class="l-en">Run a new task</span></h3>
+        <p class="x-rv"><span class="l-zh">打开应用，或运行你选定的程序。参数一个一个原样传过去，不经过 shell。</span><span class="l-en">Open an app or run a program you chose. Arguments go through one by one, exactly as typed, never through a shell.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="runtask">
+ <p class="f-field">/usr/bin/python3</p>
+ <div class="d-args"><span>-m</span><span>http.server</span><span>8000</span></div>
+ <label class="d-add"><input type="text" maxlength="40" placeholder="添加参数，回车" data-placeholder-en="Add an argument, press Return" aria-label="添加参数" data-label-en="Add an argument"></label>
+ <div class="d-chips"><button type="button" data-arg="$(whoami)">$(whoami)</button><button type="button" data-arg="; ls ~">; ls ~</button><button type="button" data-arg="*.txt">*.txt</button></div>
+ <pre class="d-argv"><code></code></pre>
+      </div>
+    </div>
+    <div class="x-item" id="x-alerts" data-x="alerts">
+      <div class="x-text">
+        <h3><span class="l-zh">一直偏高才提醒</span><span class="l-en">Alerts when it stays high</span></h3>
+        <p class="x-rv"><span class="l-zh">CPU 或内存超过你定的线，并且持续一段时间，才发一条通知；一闪而过的高峰不打扰你。</span><span class="l-en">A notification only when CPU or memory stays over your line for a while; brief spikes leave you alone.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="alerts">
+ <div class="d-chart"><svg viewBox="0 0 300 120" preserveAspectRatio="none" aria-hidden="true"><path class="th" d="M0 36H300"/><path class="ln" d=""/></svg><span class="d-th num">80%</span></div>
+ <p class="d-timer num"><span class="dim"><span class="l-zh">超过 80%</span><span class="l-en">Over 80%</span></span> <b>0</b> / 60 s</p>
+ <div class="d-note" aria-live="polite"><img class="mark" src="img/icon-small.svg" width="32" height="32" alt=""><span><b><span class="l-zh">CPU 一直偏高</span><span class="l-en">CPU stays high</span></b><span class="l-zh">python3 超过 80% 已持续 1 分钟</span><span class="l-en">python3 above 80% for 1 minute</span></span></div>
+      </div>
+    </div>
+    <div class="x-item" id="x-csv" data-x="csv">
+      <div class="x-text">
+        <h3><span class="l-zh">导出 CSV</span><span class="l-en">Export to CSV</span></h3>
+        <p class="x-rv"><span class="l-zh">把整张进程表存成 CSV：42 列，数值是原始数字，读不到的写明原因。</span><span class="l-en">Save the whole process table as CSV: 42 columns, raw numbers, and the reason wherever a value can’t be read.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="csv">
+ <pre class="d-csv"><code></code></pre>
+ <button type="button" class="button d-dl"><span class="l-zh">下载示例 CSV</span><span class="l-en">Download a sample CSV</span></button>
+      </div>
+    </div>
+    <div class="x-item" id="x-menubar" data-x="menubar">
+      <div class="x-text">
+        <h3><span class="l-zh">菜单栏里的概览</span><span class="l-en">An overview in the menu bar</span></h3>
+        <p class="x-rv"><span class="l-zh">关掉窗口它也在菜单栏工作。四种图标样式，点按就看 CPU、内存、网络和占用最高的进程。</span><span class="l-en">It keeps working in the menu bar with the window closed. Four icon styles; one click shows CPU, memory, network and the top processes.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="menubar">
+ <div class="d-mbar"><button type="button" class="mb-item" aria-expanded="true" aria-label="Runvitra 菜单栏图标" data-label-en="Runvitra menu bar icon"><svg class="mark" viewBox="0 0 18 18" aria-hidden="true"><use href="#tray"/></svg><span class="mb-cpu">12%</span><span class="mb-mem">67%</span><span class="spark"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></button><span class="mb-clock">10:42</span></div>
+ <div class="d-panel"><img src="img/menubar-zh.webp?v=4" data-src-en="img/menubar-en.webp?v=4" width="320" height="395" alt="菜单栏面板：CPU、内存、网络、磁盘和占用最高的进程" data-alt-en="Menu bar panel: CPU, memory, network, disk and the top processes" loading="lazy"></div>
+ <div class="seg-ui seg-wrap" role="group" aria-label="图标样式"><button type="button" data-v="icon" aria-pressed="false"><span class="l-zh">只显示图标</span><span class="l-en">Icon only</span></button><button type="button" data-v="cpu" aria-pressed="true"><span class="l-zh">图标和 CPU</span><span class="l-en">Icon and CPU</span></button><button type="button" data-v="both" aria-pressed="false"><span class="l-zh">CPU 和内存</span><span class="l-en">CPU and memory</span></button><button type="button" data-v="graph" aria-pressed="false"><span class="l-zh">CPU 小图</span><span class="l-en">CPU graph</span></button></div>
+      </div>
+    </div>
+    <div class="x-item" id="x-groups" data-x="groups">
+      <div class="x-text">
+        <h3><span class="l-zh">应用、后台、系统分开放</span><span class="l-en">Apps, background, system</span></h3>
+        <p class="x-rv"><span class="l-zh">应用、后台进程和 macOS 系统进程分开放；平铺列表和进程树也在，点一下就换。</span><span class="l-en">Apps, background processes and macOS system processes, each in their group; the flat list and the process tree are one click away.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="groups">
+ <div class="seg-ui" role="group" aria-label="排列方式"><button type="button" data-v="grouped" aria-pressed="true"><span class="l-zh">分组</span><span class="l-en">Grouped</span></button><button type="button" data-v="flat" aria-pressed="false"><span class="l-zh">平铺</span><span class="l-en">Flat</span></button><button type="button" data-v="tree" aria-pressed="false"><span class="l-zh">进程树</span><span class="l-en">Tree</span></button></div>
+ <div class="d-list d-groups"></div>
+      </div>
+    </div>
+    <div class="x-item" id="x-trend" data-x="trend">
+      <div class="x-text">
+        <h3><span class="l-zh">每行一条趋势线</span><span class="l-en">A trend on every row</span></h3>
+        <p class="x-rv"><span class="l-zh">每个进程最近一分钟的 CPU 走势，画在它自己那一行里。</span><span class="l-en">Each process’s CPU over the last minute, drawn in its own row.</span></p>
+      </div>
+      <div class="x-demo" data-ui data-demo="trend">
+ <div class="d-list d-trend">
+  <p class="g-row" data-base="5.6"><i class="ico" style="--c:#3d7bf5"></i><span>Xcode</span><svg viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><polyline/></svg><span class="num">5.6%</span></p>
+  <p class="g-row" data-base="3.4"><i class="ico" style="--c:#2f8cff"></i><span>Safari</span><svg viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><polyline/></svg><span class="num">3.4%</span></p>
+  <p class="g-row" data-base="2.1"><i class="ico" style="--c:#3b8f4a"></i><span>node</span><svg viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><polyline/></svg><span class="num">2.1%</span></p>
+  <p class="g-row" data-base="0.9"><i class="ico" style="--c:#fa4a64"></i><span>Music</span><svg viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><polyline/></svg><span class="num">0.9%</span></p>
+  <p class="g-row" data-base="4.1"><i class="ico" style="--c:#2b3354"></i><span>WindowServer</span><svg viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><polyline/></svg><span class="num">4.1%</span></p>
+ </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 用法：你做什么，它回给你什么 -->
+<section class="how" id="how" aria-labelledby="how-title">
+  <div class="how-col">
+    <h2 id="how-title" data-reveal><span class="l-zh">找到它，结束它</span><span class="l-en">Find it, end it</span></h2>
+    <ol class="exchanges">
+      <li class="ex" data-reveal>
+        <p class="say"><span class="l-zh">先，搜索端口。</span><span class="l-en">First, search for the port.</span></p>
+        <div class="call" data-ui aria-hidden="true"><p class="f-search big"><i class="f-mag"></i><span class="typed" data-type=":3000">:3000</span><i class="f-caret"></i></p></div>
+        <div class="resp" data-ui aria-hidden="true">
+          <p class="t-head"><span><span class="l-zh">名称</span><span class="l-en">Name</span></span><span>PID</span><span><span class="l-zh">端口</span><span class="l-en">Ports</span></span><span>CPU</span></p>
+          <p class="t-row"><i class="ico" style="--c:#3b8f4a"></i><span>node</span><span class="num">4127</span><span class="port">TCP 3000, 5173</span><span class="num">2.5%</span></p>
+        </div>
+      </li>
+      <li class="ex" data-reveal>
+        <p class="say"><span class="l-zh">再看它是谁。</span><span class="l-en">Then see what it is.</span></p>
+        <div class="call" data-ui aria-hidden="true"><p class="t-row is-sel"><i class="ico" style="--c:#3b8f4a"></i><span>node</span><span class="num">4127</span><span class="port">TCP 3000, 5173</span><span class="num">2.5%</span></p></div>
+        <div class="resp" data-ui aria-hidden="true">
+          <p class="r-title"><i class="ico" style="--c:#3b8f4a"></i><span><b>node</b><small>PID 4127 · <span class="l-zh">你</span><span class="l-en">you</span></small></span></p>
+          <p class="f-kv"><span><span class="l-zh">父进程</span><span class="l-en">Parent</span></span><span class="link">zsh (812)</span></p>
+          <p class="f-kv"><span><span class="l-zh">启动时间</span><span class="l-en">Started</span></span><span>10:42:07</span></p>
+          <p class="f-kv"><span><span class="l-zh">路径</span><span class="l-en">Path</span></span><span>/usr/local/bin/node</span></p>
+          <p class="f-kv"><span><span class="l-zh">监听</span><span class="l-en">Listening</span></span><span class="port">TCP 3000, 5173</span></p>
+        </div>
+      </li>
+      <li class="ex ex-final" data-reveal>
+        <p class="say"><span class="l-zh">最后，结束它。</span><span class="l-en">Finally, end it.</span></p>
+        <div class="call" data-ui aria-hidden="true"><p class="f-btns"><span class="btn is-press"><span class="l-zh">退出</span><span class="l-en">Quit</span></span><span class="btn danger"><span class="l-zh">强制退出</span><span class="l-en">Force Quit</span></span></p></div>
+        <div class="resp resp-wide" data-ui aria-hidden="true">
+          <div class="checks">
+            <p class="r-title"><span class="l-zh">退出 node 之前</span><span class="l-en">Before quitting node</span></p>
+            <p class="ok"><span class="l-zh">PID 4127 仍在</span><span class="l-en">PID 4127 still there</span></p>
+            <p class="ok"><span class="l-zh">启动时间 10:42:07 一致</span><span class="l-en">Start time 10:42:07 matches</span></p>
+            <p class="done"><span class="l-zh">node 已退出</span><span class="l-en">node has quit</span></p>
+          </div>
+          <div class="after">
+            <p class="f-search"><i class="f-mag"></i><span>:3000</span></p>
+            <p class="empty"><span class="l-zh">没有进程占用端口 3000</span><span class="l-en">Nothing holds port 3000</span></p>
+          </div>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- 细节：同一字号的三列名字；指到哪个，右边就点亮哪个界面部件 -->
+<section class="features" id="details" aria-labelledby="details-title">
+  <h2 id="details-title" data-reveal><span class="l-zh">还有这些细节</span><span class="l-en">And the small things</span></h2>
+  <div class="fgrid">
+    <div class="fcol" data-reveal>
+      <h3><span class="l-zh">看清</span><span class="l-en">See</span></h3>
+      <ul>
+        <li><button type="button" data-f="inspector" aria-pressed="true"><span class="l-zh">检查器</span><span class="l-en">Inspector</span></button><span class="fd"><span class="l-zh">父进程、启动时间、路径、内存细分、打开的文件和端口。</span><span class="l-en">Parent, start time, path, memory breakdown, open files and ports.</span></span></li>
+        <li><button type="button" data-f="recent" aria-pressed="false"><span class="l-zh">最近的应用</span><span class="l-en">Recent apps</span></button><span class="fd"><span class="l-zh">过去 12 小时里打开又退出的应用，也列在这里。</span><span class="l-en">Apps opened and quit in the last 12 hours are listed too.</span></span></li>
+        <li><button type="button" data-f="battery" aria-pressed="false"><span class="l-zh">电池实况</span><span class="l-en">Battery, as it is</span></button><span class="fd"><span class="l-zh">按电量变色，充电、充满和接电未充各有图标；还有最大容量、循环次数和电池温度。</span><span class="l-en">Colour by charge, icons for charging, full and on power, plus maximum capacity, cycle count and temperature.</span></span></li>
+      </ul>
+      <p class="fsum"><span class="l-zh">检查器、最近退出的应用和电池状态。</span><span class="l-en">The inspector, recently quit apps and the battery.</span></p>
+    </div>
+    <div class="fcol" data-reveal>
+      <h3><span class="l-zh">动手</span><span class="l-en">Act</span></h3>
+      <ul>
+        <li><button type="button" data-f="quit" aria-pressed="false"><span class="l-zh">两种退出</span><span class="l-en">Two ways to quit</span></button><span class="fd"><span class="l-zh">退出和强制退出是两个动作，执行前都再核对 PID 和启动时间。</span><span class="l-en">Quit and Force Quit are separate, and both recheck PID and start time first.</span></span></li>
+        <li><button type="button" data-f="signal" aria-pressed="false"><span class="l-zh">发送信号</span><span class="l-en">Send a signal</span></button><span class="fd"><span class="l-zh">暂停、继续，或者发送别的信号。</span><span class="l-en">Pause, resume, or send another signal.</span></span></li>
+        <li><button type="button" data-f="sample" aria-pressed="false"><span class="l-zh">对进程取样</span><span class="l-en">Sample a process</span></button><span class="fd"><span class="l-zh">生成取样报告，存到你选的位置。</span><span class="l-en">Write a sample report to a place you choose.</span></span></li>
+        <li><button type="button" data-f="keys" aria-pressed="false"><span class="l-zh">键盘直达</span><span class="l-en">Keyboard first</span></button><span class="fd"><span class="l-zh">⌘F 搜索，⌘1 到 ⌘7 换页，⌫ 退出所选进程。</span><span class="l-en">⌘F to search, ⌘1 to ⌘7 for pages, ⌫ to quit the selection.</span></span></li>
+      </ul>
+      <p class="fsum"><span class="l-zh">退出、信号和取样，每一步都先核对。</span><span class="l-en">Quit, signals and samples, each checked first.</span></p>
+    </div>
+    <div class="fcol" data-reveal>
+      <h3><span class="l-zh">常驻</span><span class="l-en">Stay</span></h3>
+      <ul>
+        <li><button type="button" data-f="background" aria-pressed="false"><span class="l-zh">后台运行</span><span class="l-en">Keeps running</span></button><span class="fd"><span class="l-zh">关掉窗口它仍在工作，从菜单栏退出。</span><span class="l-en">Close the window and it keeps working; quit from the menu bar.</span></span></li>
+        <li><button type="button" data-f="login" aria-pressed="false"><span class="l-zh">开机启动</span><span class="l-en">Open at login</span></button><span class="fd"><span class="l-zh">可以登录时打开，或只在菜单栏运行。</span><span class="l-en">Open at login, or start in the menu bar only.</span></span></li>
+        <li><button type="button" data-f="pin" aria-pressed="false"><span class="l-zh">窗口置顶</span><span class="l-en">Always on top</span></button><span class="fd"><span class="l-zh">让 Runvitra 浮在其他窗口上面，边干活边看。</span><span class="l-en">Keep Runvitra above other windows while you work.</span></span></li>
+        <li><button type="button" data-f="appearance" aria-pressed="false"><span class="l-zh">外观和语言</span><span class="l-en">Look and language</span></button><span class="fd"><span class="l-zh">跟随系统的浅色和深色，九种强调色，中文和英文。</span><span class="l-en">Follows light and dark, nine accent colours, Chinese and English.</span></span></li>
+      </ul>
+      <p class="fsum"><span class="l-zh">后台运行、开机启动和置顶，跟着你的外观和语言。</span><span class="l-en">Background, login and on-top, in your look and language.</span></p>
+    </div>
+    <aside class="spot" data-reveal>
+      <div class="spot-stage" data-ui aria-hidden="true">
+        <div class="frag" data-frag="inspector"><p class="f-kv"><span><span class="l-zh">父进程</span><span class="l-en">Parent</span></span><span class="link">zsh (812)</span></p><p class="f-kv"><span><span class="l-zh">启动时间</span><span class="l-en">Started</span></span><span>10:42:07</span></p><p class="f-kv"><span><span class="l-zh">路径</span><span class="l-en">Path</span></span><span>/usr/local/bin/node</span></p><p class="f-kv"><span><span class="l-zh">端口</span><span class="l-en">Ports</span></span><span class="port">TCP 3000, 5173</span></p></div>
+        <div class="frag" data-frag="recent" hidden><p class="f-sec"><span class="l-zh">已退出 · 1</span><span class="l-en">Quit · 1</span></p><p class="f-row"><i class="ico" style="--c:#c7cbd6"></i><span><span class="l-zh">文本编辑</span><span class="l-en">TextEdit</span></span><span class="num"><span class="l-zh">1 分钟前</span><span class="l-en">1 min ago</span></span></p></div>
+        <div class="frag" data-frag="battery" hidden><p class="f-batt"><span class="cell"><i></i></span><svg class="bolt" viewBox="0 0 10 16"><path d="M6 0 0 9h4l-1 7 7-10H6z" fill="currentColor"/></svg><span>82%</span><span class="dim"><span class="l-zh">充电中</span><span class="l-en">Charging</span></span></p><p class="f-kv"><span><span class="l-zh">最大容量</span><span class="l-en">Maximum capacity</span></span><span>91%</span></p><p class="f-kv"><span><span class="l-zh">循环次数</span><span class="l-en">Cycle count</span></span><span>214</span></p></div>
+        <div class="frag" data-frag="quit" hidden><p class="f-btns"><span class="btn"><span class="l-zh">退出</span><span class="l-en">Quit</span></span><span class="btn danger"><span class="l-zh">强制退出</span><span class="l-en">Force Quit</span></span></p></div>
+        <div class="frag" data-frag="signal" hidden><p class="f-menu"><span class="sel">SIGSTOP</span><span>SIGCONT</span><span>SIGTERM</span><span>SIGHUP</span></p></div>
+        <div class="frag" data-frag="sample" hidden><p class="f-row"><i class="ico" style="--c:#3b8f4a"></i><span><span class="l-zh">取样 node</span><span class="l-en">Sampling node</span></span><span class="num">PID 4127</span></p><p class="f-bar"><i></i></p></div>
+        <div class="frag" data-frag="keys" hidden><p class="f-keys"><kbd>⌘</kbd><kbd>F</kbd></p></div>
+        <div class="frag" data-frag="background" hidden><p class="f-kv"><span><span class="l-zh">关闭窗口后在后台运行</span><span class="l-en">Keep running after closing</span></span><span class="switch on"><i></i></span></p></div>
+        <div class="frag" data-frag="login" hidden><p class="f-kv"><span><span class="l-zh">登录时打开 Runvitra</span><span class="l-en">Open Runvitra at login</span></span><span class="switch on"><i></i></span></p><p class="f-kv"><span><span class="l-zh">只在菜单栏运行</span><span class="l-en">Menu bar only</span></span><span class="switch"><i></i></span></p></div>
+        <div class="frag" data-frag="pin" hidden><p class="f-kv"><span><span class="l-zh">窗口置顶</span><span class="l-en">Keep window on top</span></span><span class="switch on"><i></i></span></p><p class="f-kv"><span><span class="l-zh">CPU 历史记录小窗口</span><span class="l-en">CPU history window</span></span><span class="dim">⌥⌘2</span></p></div>
+        <div class="frag" data-frag="appearance" hidden><p class="f-dots"><i style="--c:#0a84ff"></i><i style="--c:#5e5ce6"></i><i style="--c:#bf5af2"></i><i style="--c:#ff375f"></i><i style="--c:#ff9f0a"></i><i style="--c:#ffd60a"></i><i style="--c:#30d158"></i><i style="--c:#64d2ff"></i><i style="--c:#98989d"></i></p><p class="f-pills"><span class="sel">中文</span><span>English</span></p></div>
+      </div>
+      <p class="spot-name" aria-live="polite"><span class="l-zh">检查器</span><span class="l-en">Inspector</span></p>
+      <p class="spot-desc"><span class="l-zh">父进程、启动时间、路径、内存细分、打开的文件和端口。</span><span class="l-en">Parent, start time, path, memory breakdown, open files and ports.</span></p>
+    </aside>
+  </div>
+</section>
+
+<!-- 隐私和安全：左边一句带数字的话，右边四条事实，底下一行系统接口名 -->
+<section class="trust" id="privacy" aria-labelledby="privacy-title">
+  <h2 id="privacy-title" data-reveal><span class="l-zh">隐私和安全</span><span class="l-en">Privacy and safety</span></h2>
+  <div class="trust-grid">
+    <p class="trust-lead" data-reveal><span class="l-zh">Runvitra 默认每&nbsp;<b>2&nbsp;秒</b>采样一次，数据只存在你的 Mac 上；唯一的网络请求，是你点“检查更新”时问 GitHub&nbsp;<b>一次</b>。</span><span class="l-en">It samples every&nbsp;<b>2&nbsp;seconds</b>, keeps its data on your Mac and sends&nbsp;<b>one</b> request: the update check you click.</span></p>
+    <ul class="trust-list">
+      <li data-reveal><b><span class="l-zh">不收集统计数据</span><span class="l-en">No analytics</span></b><span><span class="l-zh">应用历史只存在“应用程序支持”里的 Runvitra 文件夹，随时可以清空。</span><span class="l-en">App history lives in Runvitra’s folder in Application Support, and you can clear it any time.</span></span></li>
+      <li data-reveal><b><span class="l-zh">没有内核扩展</span><span class="l-en">No kernel extension</span></b><span><span class="l-zh">也没有常驻后台的提权程序；读不到的数据交给系统自带的 top 和 nettop。</span><span class="l-en">And no privileged helper running in the background. What it can’t read, macOS’s own top and nettop report.</span></span></li>
+      <li data-reveal><b><span class="l-zh">管理员操作要密码</span><span class="l-en">Admin actions ask first</span></b><span><span class="l-zh">Spindump、系统诊断和风扇调节由 macOS 弹窗要密码；风扇也可以授权一次，之后免密码。</span><span class="l-en">Spindump, system diagnostics and fan control ask through macOS’s own dialog; fans can be authorised once.</span></span></li>
+      <li data-reveal><b><span class="l-zh">源代码公开</span><span class="l-en">Open source</span></b><span><span class="l-zh">完整代码在 GitHub 上，AGPL-3.0 许可证。</span><span class="l-en">All of the code is on GitHub under AGPL-3.0.</span></span></li>
+    </ul>
+  </div>
+  <div class="proof" data-reveal>
+    <h3><span class="l-zh">只用公开接口</span><span class="l-en">Public interfaces only</span></h3>
+    <ul class="names">
+      <li>libproc</li><li>Mach</li><li>IOKit</li><li>launchd</li><li>NSWorkspace</li><li>ServiceManagement</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 下载：关于对话框已经打开，背后是 Runvitra 的色环 -->
+<section class="cta" id="download" aria-labelledby="download-title">
+  <div class="cta-copy" data-reveal>
+    <h2 id="download-title"><span class="l-zh">打开看看</span><span class="l-en">Take a look</span></h2>
+    <p><span class="l-zh">下载后把 Runvitra 拖进“应用程序”。第一次打开时，到“系统设置 › 隐私与安全性”点按“仍要打开”。</span><span class="l-en">Drag Runvitra into Applications. The first time, go to System Settings › Privacy &amp; Security and click Open Anyway.</span></p>
+  </div>
+  <div class="cta-stage">
+    <svg class="halo" viewBox="0 0 200 200" aria-hidden="true"><g fill="none" stroke-width="4" stroke-linecap="round">
+      <path pathLength="1" d="M106.9 13.27 A87 87 0 0 1 186.73 93.1" stroke="var(--cpu)"/>
+      <path pathLength="1" d="M186.73 106.9 A87 87 0 0 1 106.9 186.73" stroke="var(--mem)"/>
+      <path pathLength="1" d="M93.1 186.73 A87 87 0 0 1 13.27 106.9" stroke="var(--disk)"/>
+      <path pathLength="1" d="M13.27 93.1 A87 87 0 0 1 93.1 13.27" stroke="var(--net)"/>
+    </g></svg>
+    <div class="dialog" data-ui data-reveal>
+      <img src="img/icon-256.webp" width="88" height="88" alt="" loading="lazy">
+      <p class="dialog-name">Runvitra</p>
+      <p class="dialog-sub"><span class="l-zh">0.1.0 版 · macOS 14 或更高版本，Apple 芯片和 Intel</span><span class="l-en">Version 0.1.0 · macOS 14 or later, Apple silicon and Intel</span></p>
+      <div class="seg" role="group" aria-label="界面语言">
+        <button type="button" data-set-lang="zh-CN">中文</button>
+        <button type="button" data-set-lang="en">English</button>
+      </div>
+      <a class="button button-wide" href="https://github.com/hjxwz123/Runvitra/releases/latest/download/Runvitra.zip"><span class="l-zh">下载 Runvitra</span><span class="l-en">Download for Mac</span></a>
+      <p class="dialog-note"><a href="https://github.com/hjxwz123/Runvitra/releases/latest"><span class="l-zh">版本说明</span><span class="l-en">Release notes</span></a></p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <p class="foot-what"><span class="l-zh">macOS 任务管理器，免费开源</span><span class="l-en">A free, open-source task manager for macOS</span></p>
+  <nav class="foot-links" aria-label="链接" data-label-en="Links">
+    <a href="https://github.com/hjxwz123/Runvitra">GitHub</a>
+    <a href="https://github.com/hjxwz123/Runvitra/releases"><span class="l-zh">发布版本</span><span class="l-en">Releases</span></a>
+    <a href="https://github.com/hjxwz123/Runvitra/issues"><span class="l-zh">问题反馈</span><span class="l-en">Issues</span></a>
+    <a href="https://github.com/hjxwz123/Runvitra/blob/main/LICENSE">AGPL-3.0</a>
+  </nav>
+  <p class="foot-end">© 2026 Runvitra · <a href="fonts/OFL-StackSansText.txt"><span class="l-zh">字体 Stack Sans（OFL）</span><span class="l-en">Type: Stack Sans (OFL)</span></a></p>
+</footer>
+
+<script src="main.js?v=33" defer></script>
+<script src="sections.js?v=40" defer></script>
+</body>
+</html>
