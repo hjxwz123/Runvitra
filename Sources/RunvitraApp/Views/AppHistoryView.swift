@@ -7,8 +7,10 @@ struct HistoryTableRow: Identifiable {
     let iconPath: String?
     let isApp: Bool
     let cpuSeconds: Double
-    let diskRead: UInt64
-    let diskWrite: UInt64
+    let diskRead: Double
+    let diskWrite: Double
+    let diskReadText: String
+    let diskWriteText: String
     let peakMemory: UInt64
     let observed: Double
     let network: Double
@@ -22,8 +24,11 @@ struct HistoryTableRow: Identifiable {
         iconPath = row.label.iconPath
         isApp = row.label.isApp
         cpuSeconds = row.usage.cpuSeconds
-        diskRead = row.usage.diskReadBytes
-        diskWrite = row.usage.diskWriteBytes
+        let usage = row.usage
+        diskRead = usage.hasDiskRead ? Double(usage.diskReadBytes) : -1
+        diskWrite = usage.hasDiskWrite ? Double(usage.diskWriteBytes) : -1
+        diskReadText = usage.hasDiskRead ? Format.bytes(usage.diskReadBytes) + (usage.partialDiskRead ? "*" : "") : "—"
+        diskWriteText = usage.hasDiskWrite ? Format.bytes(usage.diskWriteBytes) + (usage.partialDiskWrite ? "*" : "") : "—"
         peakMemory = row.usage.peakMemoryBytes
         observed = row.usage.observedSeconds
         network = Double(row.usage.networkBytes ?? 0)
@@ -47,11 +52,12 @@ struct AppHistoryView: View {
         // 依赖 revision，数据更新时（约每 5 秒）重新汇总。
         let _ = history.revision
         let search = model.searchText.trimmingCharacters(in: .whitespaces).lowercased()
-        let rows = history.rows(range: range, appsOnly: appsOnly)
+        let now = Date()
+        let rows = history.rows(range: range, appsOnly: appsOnly, now: now)
             .map(HistoryTableRow.init)
             .filter { search.isEmpty || $0.name.lowercased().contains(search) || $0.id.lowercased().contains(search) }
             .sorted(using: sortOrder)
-        let covered = history.database.coveredSeconds(range: range, now: Date())
+        let covered = history.database.coveredSeconds(range: range, now: now)
 
         VStack(spacing: 0) {
             // 窗口窄时：时间范围改为菜单，记录状态只留圆点和文字。
@@ -59,6 +65,15 @@ struct AppHistoryView: View {
                 toolbarItems(compact: false, covered: covered)
             } compact: {
                 toolbarItems(compact: true, covered: covered)
+            }
+            if range == .lastHour && history.database.hasIncompleteHour(now: now) {
+                Text(L("旧记录缺少采样明细，跨边界的旧数据请在最近 24 小时查看。"))
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.horizontal, 14)
+            }
+            if range != .lastHour, let start = history.database.earliestBucketStart(in: range, now: now),
+               start < now.addingTimeInterval(-range.duration), !rows.isEmpty {
+                Text(L("用量按整小时或整天汇总，起始时间：") + DateText.string(start))
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.horizontal, 14)
             }
             if let error = history.lastError {
                 Text(L("保存失败：\(error)")).font(.system(size: 11.5)).foregroundStyle(.red)
@@ -82,11 +97,13 @@ struct AppHistoryView: View {
                 }
                 .width(min: 72, ideal: 75)
                 TableColumn(L("磁盘读取"), value: \HistoryTableRow.diskRead) { row in
-                    Text(Format.bytes(row.diskRead)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(row.diskReadText).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                        .help(L("— 表示未测得，* 表示只统计了可读取的部分。"))
                 }
                 .width(min: 72, ideal: 75)
                 TableColumn(L("磁盘写入"), value: \HistoryTableRow.diskWrite) { row in
-                    Text(Format.bytes(row.diskWrite)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(row.diskWriteText).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                        .help(L("— 表示未测得，* 表示只统计了可读取的部分。"))
                 }
                 .width(min: 72, ideal: 75)
                 TableColumn(L("内存峰值"), value: \HistoryTableRow.peakMemory) { row in

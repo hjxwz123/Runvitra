@@ -6,6 +6,16 @@ public struct HistoryUsage: Codable, Sendable, Equatable {
     public var cpuNanos: UInt64
     public var diskReadBytes: UInt64
     public var diskWriteBytes: UInt64
+    // 低两位分别表示读/写有实测值，高两位表示有成员未报告。旧文件只有非零值能确认。
+    private var diskMeasurements: UInt8?
+    var diskFlags: UInt8 {
+        get { diskMeasurements ?? ((diskReadBytes > 0 ? 1 : 4) | (diskWriteBytes > 0 ? 2 : 8)) }
+        set { diskMeasurements = newValue }
+    }
+    public var hasDiskRead: Bool { diskFlags & 1 != 0 }
+    public var hasDiskWrite: Bool { diskFlags & 2 != 0 }
+    public var partialDiskRead: Bool { hasDiskRead && diskFlags & 4 != 0 }
+    public var partialDiskWrite: Bool { hasDiskWrite && diskFlags & 8 != 0 }
     /// 该桶内观测到的最大内存占用。
     public var peakMemoryBytes: UInt64
     /// 在采样中被观测到运行的累计秒数。
@@ -15,10 +25,11 @@ public struct HistoryUsage: Codable, Sendable, Equatable {
     /// 内核统计的能耗（纳焦）；nil 表示不支持。
     public var energyNanojoules: UInt64?
 
-    public init(cpuNanos: UInt64 = 0, diskReadBytes: UInt64 = 0, diskWriteBytes: UInt64 = 0, peakMemoryBytes: UInt64 = 0, observedSeconds: Double = 0, networkBytes: UInt64? = nil, energyNanojoules: UInt64? = nil) {
+    public init(cpuNanos: UInt64 = 0, diskReadBytes: UInt64? = nil, diskWriteBytes: UInt64? = nil, peakMemoryBytes: UInt64 = 0, observedSeconds: Double = 0, networkBytes: UInt64? = nil, energyNanojoules: UInt64? = nil) {
         self.cpuNanos = cpuNanos
-        self.diskReadBytes = diskReadBytes
-        self.diskWriteBytes = diskWriteBytes
+        self.diskReadBytes = diskReadBytes ?? 0
+        self.diskWriteBytes = diskWriteBytes ?? 0
+        self.diskMeasurements = (diskReadBytes != nil ? 1 : 0) | (diskWriteBytes != nil ? 2 : 0)
         self.peakMemoryBytes = peakMemoryBytes
         self.observedSeconds = observedSeconds
         self.networkBytes = networkBytes
@@ -26,6 +37,7 @@ public struct HistoryUsage: Codable, Sendable, Equatable {
     }
 
     public mutating func merge(_ other: HistoryUsage) {
+        diskFlags |= other.diskFlags
         cpuNanos &+= other.cpuNanos
         diskReadBytes &+= other.diskReadBytes
         diskWriteBytes &+= other.diskWriteBytes
@@ -42,10 +54,6 @@ public struct HistoryUsage: Codable, Sendable, Equatable {
         case (nil, let y?): return y
         case (let x?, let y?): return x &+ y
         }
-    }
-
-    public var isNegligible: Bool {
-        cpuNanos < 50_000_000 && diskReadBytes < 1_048_576 && diskWriteBytes < 1_048_576
     }
 
     public var cpuSeconds: Double { Double(cpuNanos) / 1_000_000_000 }
@@ -164,6 +172,18 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
 
     /// 上一轮实际见到的实例。nil 表示旧文件或尚未观察；空集合表示已观察到全部退出。
     private var activeAppInstances: Set<AppInstance>?
+    private var recentHour: RecentHour?
+
+    /// 逐轮索引只是小时桶的辅助数据。索引损坏时仍加载原始小时/天汇总，不能覆盖成空库。
+    public static func load(from data: Data) throws -> HistoryDatabase {
+        let decoder = JSONDecoder()
+        do { return try decoder.decode(Self.self, from: data) }
+        catch {
+            guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  object.removeValue(forKey: "recentHour") != nil else { throw error }
+            return try decoder.decode(Self.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+    }
 
     public init(createdAt: Date) {
         self.version = Self.currentVersion
@@ -173,6 +193,7 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
         self.coverage = []
         self.recentApps = [:]
         self.appCoverage = []
+        self.recentHour = RecentHour()
     }
 
     /// 按小时对齐（UTC）。用 UTC 避免夏令时导致桶重叠。
@@ -190,6 +211,11 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
     /// - Parameters:
     ///   - interval: 本次采样与上一次之间的秒数，用于延长覆盖时间段。
     public mutating func record(_ deltas: [HistoryDelta], at date: Date, interval: TimeInterval, newSegment: Bool = false) {
+        if recentHour == nil {
+            // 首次升级：只保留尚未过期的旧小时桶副本，避免与后续新增明细重复计入。
+            recentHour = RecentHour(legacy: buckets.filter { $0.end > date.addingTimeInterval(-3600) })
+        }
+        recentHour?.append(deltas, at: date, interval: interval)
         let start = Self.hourStart(date)
         let index: Int
         if let last = buckets.indices.last, buckets[last].start == start, buckets[last].granularity == .hour {
@@ -224,9 +250,10 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
         }
     }
 
-    /// 合并旧桶、删除过期数据和可以忽略的条目。
+    /// 仅清理超出保留期的数据；压缩不改变任何进程的统计总量。
     public mutating func compact(now: Date, retentionDays: Int) {
         let retentionStart = now.addingTimeInterval(-Double(max(1, retentionDays)) * 86400)
+        recentHour?.expire(at: now)
         let hourlyCutoff = Self.hourStart(now.addingTimeInterval(-48 * 3600))
 
         var daily: [Date: HistoryBucket] = [:]
@@ -247,10 +274,6 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
             }
         }
         var all = Array(daily.values) + kept
-        // 按天的桶里去掉可以忽略的条目，控制文件大小。
-        for i in all.indices where all[i].granularity == .day {
-            all[i].usage = all[i].usage.filter { !$0.value.isNegligible || labels[$0.key]?.isApp == true }
-        }
         all.sort { $0.start < $1.start }
         buckets = all
 
@@ -267,19 +290,20 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
         }
         coverage = merged
 
-        let usedKeys = Set(buckets.flatMap { $0.usage.keys })
+        var usedKeys = Set<String>()
+        for bucket in buckets { usedKeys.formUnion(bucket.usage.keys) }
         labels = labels.filter { usedKeys.contains($0.key) }
     }
 
-    /// 汇总某个时间范围内的用量。部分落在范围内的桶整桶计入（小时桶误差最多 1 小时，天桶最多 1 天）。
+    /// 旧数据没有逐轮时刻时，部分落入最近一小时的旧桶不能精确拆分。
+    public func hasIncompleteHour(now: Date) -> Bool {
+        let from = now.addingTimeInterval(-3600)
+        return (recentHour?.legacy ?? buckets).contains { $0.start < from && $0.end > from && !$0.usage.isEmpty }
+    }
+
+    /// 最近一小时按真实采样结束时刻，较长范围延用小时/天汇总。
     public func summary(range: HistoryRange, now: Date, appsOnly: Bool) -> [HistoryRow] {
-        let from = now.addingTimeInterval(-range.duration)
-        var totals: [String: HistoryUsage] = [:]
-        for bucket in buckets where bucket.end > from && bucket.start <= now {
-            for (k, u) in bucket.usage {
-                totals[k, default: HistoryUsage()].merge(u)
-            }
-        }
+        let totals = usage(last: range.duration, now: now)
         return totals.compactMap { key, usage in
             let label = labels[key] ?? HistoryLabel(displayName: key, isApp: false, iconPath: nil)
             if appsOnly && !label.isApp { return nil }
@@ -392,11 +416,13 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
         }
     }
 
-    /// 最近 `duration` 秒内各条目的用量合计（与 `summary` 一样，部分落在范围内的桶整桶计入）。
+    /// 资源查询与页面汇总共享同一时间范围。
     public func usage(last duration: TimeInterval, now: Date) -> [String: HistoryUsage] {
+        if duration == HistoryRange.lastHour.duration { return (recentHour ?? RecentHour(legacy: buckets)).usage(at: now) }
         let from = now.addingTimeInterval(-duration)
         var totals: [String: HistoryUsage] = [:]
         for bucket in buckets where bucket.end > from && bucket.start <= now {
+            if bucket.start < from && !coverage.contains(where: { $0.end > from && $0.start < bucket.end }) { continue }
             for (k, u) in bucket.usage { totals[k, default: HistoryUsage()].merge(u) }
         }
         return totals
@@ -464,7 +490,12 @@ public struct HistoryWindow: Sendable {
 public enum HistoryDeltaBuilder {
     public static func deltas(from sections: [ProcessSection], interval: TimeInterval,
                               window: HistoryWindow.Interval? = nil) -> [HistoryDelta] {
-        var result: [String: HistoryDelta] = [:]
+        // 保留首见顺序：省去字典转数组，同时让分钟索引可省略连续的键编号。
+        let capacity = sections.reduce(0) { $0 + $1.items.count }
+        var positions: [String: Int] = [:]
+        positions.reserveCapacity(capacity)
+        var result: [HistoryDelta] = []
+        result.reserveCapacity(capacity)
         func add(key: String, label: HistoryLabel, records: [ProcessRecord]) {
             var usage = HistoryUsage()
             var memory: UInt64 = 0
@@ -473,8 +504,10 @@ public enum HistoryDeltaBuilder {
                 if let d = r.cpuDeltaNanos, window?.includeTopCPU != false || !r.topFilledFields.contains(.cpuTime) {
                     usage.cpuNanos &+= d; any = true
                 }
-                if let d = r.diskReadDelta { usage.diskReadBytes &+= d; any = true }
-                if let d = r.diskWriteDelta { usage.diskWriteBytes &+= d; any = true }
+                if let d = r.diskReadDelta { usage.diskReadBytes &+= d; usage.diskFlags |= 1; any = true }
+                else if r.diskReadTotal.value == nil { usage.diskFlags |= 4 }
+                if let d = r.diskWriteDelta { usage.diskWriteBytes &+= d; usage.diskFlags |= 2; any = true }
+                else if r.diskWriteTotal.value == nil { usage.diskFlags |= 8 }
                 if let m = r.memoryFootprint.value { memory &+= m; any = true }
                 if let d = r.networkDelta, window?.includeNetwork != false { usage.networkBytes = (usage.networkBytes ?? 0) &+ d; any = true }
                 if let d = r.energyDeltaNanojoules { usage.energyNanojoules = (usage.energyNanojoules ?? 0) &+ d; any = true }
@@ -482,16 +515,19 @@ public enum HistoryDeltaBuilder {
             guard any else { return }
             usage.peakMemoryBytes = memory
             usage.observedSeconds = interval
-            if var existing = result[key] {
+            if let index = positions[key] {
+                var existing = result[index]
+                existing.usage.diskFlags |= usage.diskFlags
                 existing.usage.cpuNanos &+= usage.cpuNanos
                 existing.usage.diskReadBytes &+= usage.diskReadBytes
                 existing.usage.diskWriteBytes &+= usage.diskWriteBytes
                 existing.usage.peakMemoryBytes &+= usage.peakMemoryBytes
                 existing.usage.networkBytes = HistoryUsage.add(existing.usage.networkBytes, usage.networkBytes)
                 existing.usage.energyNanojoules = HistoryUsage.add(existing.usage.energyNanojoules, usage.energyNanojoules)
-                result[key] = existing
+                result[index] = existing
             } else {
-                result[key] = HistoryDelta(key: key, label: label, usage: usage)
+                positions[key] = result.count
+                result.append(HistoryDelta(key: key, label: label, usage: usage))
             }
         }
         for section in sections {
@@ -507,6 +543,6 @@ public enum HistoryDeltaBuilder {
                 }
             }
         }
-        return Array(result.values)
+        return result
     }
 }

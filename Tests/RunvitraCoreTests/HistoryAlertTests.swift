@@ -96,8 +96,128 @@ final class HistoryTests: XCTestCase {
         XCTAssertFalse(dayBuckets.isEmpty)
         let oldTotal = dayBuckets.compactMap { $0.usage["app:a"]?.cpuNanos }.reduce(0, +)
         XCTAssertEqual(oldTotal, 2_000_000_000)
-        XCTAssertFalse(dayBuckets.contains { $0.usage["path:/tiny"] != nil }, "negligible non-app entries dropped from day buckets")
+        XCTAssertTrue(dayBuckets.contains { $0.usage["path:/tiny"]?.cpuNanos == 1 }, "compaction keeps small non-app totals")
         XCTAssertTrue(db.buckets.contains { $0.granularity == .hour && $0.usage["app:a"]?.cpuNanos == 7 })
+    }
+
+    func testCompactionDoesNotDropIdleProcessesOrDependOnFrequency() throws {
+        var hourly = HistoryDatabase(createdAt: t0)
+        let base = HistoryDatabase.dayStart(t0)
+        for i in 0..<24 {
+            var d = delta("path:idle", cpu: 20_000_000, isApp: false)
+            d.usage.networkBytes = 100_000
+            d.usage.energyNanojoules = 100
+            d.usage.peakMemoryBytes = 134_217_728
+            hourly.record([d], at: base.addingTimeInterval(Double(i) * 3600 + 5), interval: 1)
+        }
+        var once = hourly
+        for h in 49...72 { hourly.compact(now: base.addingTimeInterval(Double(h) * 3600), retentionDays: 30) }
+        once.compact(now: base.addingTimeInterval(72 * 3600), retentionDays: 30)
+        XCTAssertEqual(hourly.buckets, once.buckets)
+        let u = try XCTUnwrap(hourly.buckets.first?.usage["path:idle"])
+        XCTAssertEqual(u.networkBytes, 2_400_000)
+        XCTAssertEqual(u.energyNanojoules, 2400)
+        XCTAssertEqual(u.peakMemoryBytes, 134_217_728)
+        XCTAssertEqual(u.observedSeconds, 24)
+    }
+
+    func testRollingHourUsesSampleEndNotOverlappingHourBuckets() throws {
+        let now = HistoryDatabase.hourStart(t0).addingTimeInterval(3480.5)
+        let cutoff = now.addingTimeInterval(-3600)
+        var db = HistoryDatabase(createdAt: cutoff.addingTimeInterval(-3600))
+        var d = delta("app:x", cpu: 12, read: 42)
+        d.usage.networkBytes = 500
+        d.usage.energyNanojoules = 0
+        d.usage.peakMemoryBytes = 999
+        db.record([d], at: cutoff, interval: 1)
+        d.usage.peakMemoryBytes = 10
+        db.record([d], at: cutoff.addingTimeInterval(0.5), interval: 0.5)
+        db = try JSONDecoder().decode(HistoryDatabase.self, from: JSONEncoder().encode(db))
+        d.usage.peakMemoryBytes = 999
+        db.record([d], at: cutoff.addingTimeInterval(1), interval: 0.5)
+        db.record([d], at: now, interval: 1)
+        db.record([d], at: now.addingTimeInterval(0.1), interval: 1)
+        let u = try XCTUnwrap(db.summary(range: .lastHour, now: now, appsOnly: true).first?.usage)
+        XCTAssertEqual(u.cpuNanos, 36)
+        XCTAssertEqual(u.networkBytes, 1500)
+        XCTAssertEqual(u.diskReadBytes, 126)
+        XCTAssertEqual(u.peakMemoryBytes, 999)
+        XCTAssertEqual(u.energyNanojoules, 0)
+        XCTAssertEqual(u.observedSeconds, 3)
+        XCTAssertEqual(db.usage(last: 3600, now: now)["app:x"], u)
+        XCTAssertEqual(db.usage(last: 86400, now: now.addingTimeInterval(1))["app:x"]?.cpuNanos, 60)
+    }
+
+    func testMinuteSlotsHandleReorderingNewKeysAndMissingReadings() throws {
+        var db = HistoryDatabase(createdAt: t0)
+        var a = delta("a", cpu: 1, read: 8)
+        var b = delta("b", cpu: 2, read: 0)
+        let c = delta("c", cpu: 3, read: 1)
+        a.usage.energyNanojoules = 0
+        b.usage = HistoryUsage(cpuNanos: 2, diskWriteBytes: 777, peakMemoryBytes: 90,
+                               observedSeconds: 0.25, networkBytes: 0, energyNanojoules: 1234)
+        db.record([a, b], at: t0, interval: 1)
+        db.record([b, c, a], at: t0.addingTimeInterval(0.25), interval: 0.25)
+        db.record([c, b], at: t0.addingTimeInterval(60), interval: 0.25)
+        let loaded = try JSONDecoder().decode(HistoryDatabase.self, from: JSONEncoder().encode(db))
+        XCTAssertEqual(loaded, db)
+        let rows = loaded.usage(last: 3600, now: t0.addingTimeInterval(3600))
+        XCTAssertEqual(rows["a"], a.usage)
+        XCTAssertEqual(rows["b"]?.observedSeconds, 0.5)
+        XCTAssertEqual(rows["b"]?.diskWriteBytes, 1554)
+        XCTAssertEqual(rows["b"]?.networkBytes, 0)
+        XCTAssertEqual(rows["b"]?.energyNanojoules, 2468)
+        XCTAssertEqual(rows["c"]?.cpuNanos, 6)
+    }
+
+    func testDiskReadingsDistinguishDeniedMeasuredZeroAndPartial() throws {
+        var noAccess = Fixtures.record(pid: 10)
+        noAccess.diskReadTotal = .denied
+        noAccess.diskWriteTotal = .denied
+        let measured = Fixtures.record(pid: 11, readDelta: 0, writeDelta: 9)
+        func totals(_ members: [ProcessRecord]) throws -> HistoryUsage {
+            let group = ProcessGroup(app: Fixtures.app(pid: 10, name: "App", bundle: nil), main: members.first,
+                                     helpers: Array(members.dropFirst()))
+            let sections = [ProcessSection(category: .apps, items: [.group(group)])]
+            return try XCTUnwrap(HistoryDeltaBuilder.deltas(from: sections, interval: 2).first?.usage)
+        }
+        let denied = try totals([noAccess])
+        XCTAssertFalse(denied.hasDiskRead)
+        XCTAssertFalse(denied.hasDiskWrite)
+        let zero = try totals([measured])
+        XCTAssertTrue(zero.hasDiskRead)
+        XCTAssertFalse(zero.partialDiskRead)
+        let part = try totals([noAccess, measured])
+        XCTAssertTrue(part.partialDiskRead)
+        XCTAssertTrue(part.partialDiskWrite)
+        XCTAssertEqual(part.diskWriteBytes, 9)
+        var merged = denied
+        merged.merge(zero)
+        XCTAssertTrue(merged.partialDiskRead)
+        let legacy = #"{"cpuNanos":1,"diskReadBytes":0,"diskWriteBytes":3,"peakMemoryBytes":4,"observedSeconds":5}"#
+        let old = try JSONDecoder().decode(HistoryUsage.self, from: Data(legacy.utf8))
+        XCTAssertFalse(old.hasDiskRead)
+        XCTAssertTrue(old.hasDiskWrite)
+    }
+
+    func testLegacyBoundaryAndCorruptRecentIndexKeepHourlyTotals() throws {
+        let end = HistoryDatabase.hourStart(t0).addingTimeInterval(2400)
+        var original = HistoryDatabase(createdAt: end.addingTimeInterval(-4800))
+        original.record([delta("old", cpu: 15)], at: end.addingTimeInterval(-3900), interval: 2)
+        original.record([delta("current", cpu: 20)], at: end.addingTimeInterval(-20), interval: 2)
+        let data = try JSONEncoder().encode(original)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "recentHour")
+        var upgraded = try HistoryDatabase.load(from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertTrue(upgraded.hasIncompleteHour(now: end))
+        upgraded.record([delta("current", cpu: 3)], at: end, interval: 2)
+        let roundTrip = try HistoryDatabase.load(from: JSONEncoder().encode(upgraded))
+        XCTAssertEqual(roundTrip.usage(last: 3600, now: end)["current"]?.cpuNanos, 23)
+        XCTAssertNil(roundTrip.usage(last: 3600, now: end)["old"])
+        XCTAssertEqual(roundTrip.usage(last: 86400, now: end)["old"]?.cpuNanos, 15)
+        object["recentHour"] = ["minutes": "invalid"]
+        let recovered = try HistoryDatabase.load(from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(recovered.buckets, original.buckets)
     }
 
     func testCodableRoundTrip() throws {

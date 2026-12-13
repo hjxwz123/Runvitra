@@ -329,8 +329,8 @@ final class HistoryController: ObservableObject {
         }
         fileURL = dir.appendingPathComponent("history.json")
         pausedByUser = UserDefaults.standard.bool(forKey: SettingsKeys.historyPaused)
-        if let data = try? Data(contentsOf: fileURL),
-           let db = try? JSONDecoder().decode(HistoryDatabase.self, from: data),
+        if let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe),
+           let db = try? HistoryDatabase.load(from: data),
            db.version == HistoryDatabase.currentVersion {
             database = db
         } else {
@@ -439,8 +439,8 @@ final class HistoryController: ObservableObject {
         revision += 1
     }
 
-    func rows(range: HistoryRange, appsOnly: Bool) -> [HistoryRow] {
-        database.summary(range: range, now: Date(), appsOnly: appsOnly)
+    func rows(range: HistoryRange, appsOnly: Bool, now: Date = Date()) -> [HistoryRow] {
+        database.summary(range: range, now: now, appsOnly: appsOnly)
     }
 
     /// 过去 12 小时内见过、现在已经不在运行的应用，以及 Runvitra 在这 12 小时里实际记录了多久。
