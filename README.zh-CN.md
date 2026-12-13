@@ -6,6 +6,7 @@
 
 **macOS 任务管理器：任务管理器的操作习惯和「活动监视器」的全部信息，<br>合在一个安静、精致的界面里。**
 
+[![Release](https://img.shields.io/github/v/release/hjxwz123/Runvitra?label=%E7%89%88%E6%9C%AC)](https://github.com/hjxwz123/Runvitra/releases/latest)
 [![CI](https://github.com/hjxwz123/Runvitra/actions/workflows/ci.yml/badge.svg)](https://github.com/hjxwz123/Runvitra/actions/workflows/ci.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
 ![Swift 6.1](https://img.shields.io/badge/Swift-6.1-F05138?logo=swift&logoColor=white)
@@ -13,6 +14,8 @@
 ![Universal](https://img.shields.io/badge/Apple%20%E8%8A%AF%E7%89%87%20%2B%20Intel-%E9%80%9A%E7%94%A8%E4%BA%8C%E8%BF%9B%E5%88%B6-5E5CE6)
 ![No resident root](https://img.shields.io/badge/%E5%B8%B8%E9%A9%BB%E6%8F%90%E6%9D%83%E6%9C%8D%E5%8A%A1-%E6%97%A0-34C759)
 [![License: AGPL-3.0](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-AGPL--3.0-A42E2B)](LICENSE)
+
+[官网](https://hjxwz123.github.io/Runvitra/) · [下载](https://github.com/hjxwz123/Runvitra/releases/latest) · [更新日志](CHANGELOG.md)
 
 [English](README.md) · **简体中文**
 
@@ -31,7 +34,7 @@
 - **常驻但安静**：点关闭按钮只关窗口，Runvitra 留在菜单栏继续工作，从菜单栏图标退出。切页、关窗或被遮挡时，整机和逐进程数据继续按所选速度及透镜的采集周期更新，只暂停不可见主界面的重绘。暂停历史记录不影响实时监控，恢复后不补记跨暂停区间的增量。进程表用原生 AppKit 表格，只重绘数值变了的单元格。默认每 2 秒更新一次，可以在设置里改。
 - **默认安全**：没有内核扩展，也没有在后台常驻的提权程序。Spindump 和系统诊断每次都由 macOS 的标准对话框请求管理员密码。风扇调节也一样，除非开启「免密码调节风扇」：授权一次，Runvitra 安装一个只接受风扇命令、只允许管理员账户使用的小助手。正常退出和强制退出是两个独立动作，发送任何信号前都会再核对一次 PID 和启动时间。
 - **数据不出本机**：不收集统计数据，历史记录只保存在 `~/Library/Application Support/Runvitra`。唯一的网络请求是「检查更新」：只在你点按（或开启自动检查）时向 GitHub 查询一次最新版本，不发送本机数据。
-- **跟你的 Mac 一致**：用系统的侧栏和工具栏：在 macOS 26 上它们是 Liquid Glass（液态玻璃），红绿灯在侧栏里，不压任何内容；更早的系统是标准的侧栏样式。浅色 / 深色默认跟随系统，也可以固定；强调色可选。界面有简体中文和英文，默认跟随 macOS 的语言，也可以在设置里选择。
+- **跟你的 Mac 一致**：用系统的侧栏和工具栏，红绿灯在侧栏顶端，不压任何内容。浅色 / 深色默认跟随系统，也可以固定；强调色可选。界面有简体中文和英文，默认跟随 macOS 的语言，也可以在设置里选择。
 
 ## 功能
 
@@ -104,7 +107,7 @@ macOS 只允许普通权限的应用读取自己进程的资源用量。Runvitra
 
 ## 安装
 
-1. 从 [Releases](https://github.com/hjxwz123/Runvitra/releases) 下载 `Runvitra.zip`。没有打标签的提交，可以在对应 [CI 运行](https://github.com/hjxwz123/Runvitra/actions)的 `Runvitra-app` 构件里下载。
+1. 从[最新版本](https://github.com/hjxwz123/Runvitra/releases/latest)下载 `Runvitra.zip`，并用版本说明里的 SHA-256 核对。没有打标签的提交，可以在对应 [CI 运行](https://github.com/hjxwz123/Runvitra/actions)的 `Runvitra-app` 构件里下载。
 2. 解压后把 **Runvitra.app** 拖到「应用程序」。
 3. 应用只做了临时签名，没有经过苹果公证，第一次打开会被拦下。打开「系统设置 › 隐私与安全性」，点「仍要打开」。
 
@@ -112,7 +115,7 @@ Runvitra 不能放进 App Sandbox：沙盒会阻止读取其他进程的信息�
 
 ## 从源码编译
 
-需要 macOS 14 或更新版本，以及 Xcode 15 或更新版本（Swift 5.9+）。用 Xcode 26 编译才有 macOS 26 的 Liquid Glass；更早的 Xcode 编译出标准侧栏样式的版本。
+需要 macOS 14 或更新版本，以及 Xcode 15 或更新版本（Swift 5.9+）。
 
 ```bash
 swift test                          # 单元测试和集成测试
@@ -197,7 +200,8 @@ flowchart LR
 2. **macOS 26**（Xcode 26）：运行全部测试，包括在真实系统上的集成测试，然后构建通用二进制的 `Runvitra.app`。
 3. **自检**：在 `lldb` 下以 `--ui-snapshot` 模式启动打包好的应用，由它自己逐项操作，共 100 多项检查。覆盖采样、`top` 与 `nettop` 数据、全部排序键、筛选、端口、CSV、信号、优先级、正常退出与强制退出、PID 复用保护、不经 shell 运行任务、启动项与开机启动、服务、用户、历史记录与「过去 12 小时内的应用」、Spindump 与系统诊断、风扇助手以及免密码助手的安装、使用和移除（CI 机器上用无密码 `sudo`）、页眉按钮的真实点按、关闭窗口后在后台运行再重新打开、外观切换、英文界面（没有缺少译文的文字）、设置页、检查更新、菜单栏图标、浮动窗口和 Dock 图标，并记录 Runvitra 自身在前台和后台的内存占用。
 4. **截图**：每个页面、透镜、排列方式、检查器面板和设置分类都截取浅色和深色、中文和英文，另有最小窗口尺寸下的每个页面，连同 `selftest.txt` 一起上传。CI 虚拟机没有风扇，风扇页用标明「预览数据」的模拟值截图检查布局。任何一项检查失败，CI 就失败。
-5. **发布**：推送 `v*` 标签时创建 GitHub Release，并附上打包好的应用。
+5. **发布**：推送 `v*` 标签时按该版本号打包，创建 GitHub Release，附上 `Runvitra.zip`、它的 SHA-256 和 `docs/releases/<标签>.md` 里的版本说明。
+6. **官网**：`site/` 在 `main` 上有改动时，由 `.github/workflows/pages.yml` 发布到 GitHub Pages。
 
 ## 隐私
 
@@ -214,6 +218,8 @@ Sources/RunvitraApp    SwiftUI 应用、菜单栏、浮动窗口、CI 自检
 Tests/                  核心单元测试和 macOS 集成测试
 assets/logo             图标源文件（SVG），由 scripts/logo.py 渲染成 iconset
 docs/feature-parity.md  Windows 11 任务管理器与活动监视器功能对照
+docs/releases           版本说明，每个标签一个文件
+site/                   官网（静态 HTML，发布到 GitHub Pages）
 ```
 
 ## 许可证

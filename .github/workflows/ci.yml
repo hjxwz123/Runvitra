@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # 只改官网或文档时不跑 macOS 构建（标签推送不受这个过滤影响）
+    paths-ignore: ["site/**", "docs/**", "**.md", ".github/workflows/pages.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -112,6 +114,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/Runvitra.zip \
-            --title "Runvitra $GITHUB_REF_NAME" \
-            --notes "通用二进制（Apple 芯片 + Intel），ad-hoc 签名，未经公证。首次打开方法见 README。"
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          test -f "$notes" || { echo "缺少版本说明 $notes"; exit 1; }
+          (cd build && shasum -a 256 Runvitra.zip > Runvitra.zip.sha256)
+          {
+            cat "$notes"
+            printf '\n## SHA-256\n\n```\n'
+            cat build/Runvitra.zip.sha256
+            printf '```\n'
+          } > build/release-notes.md
+          gh release create "$GITHUB_REF_NAME" build/Runvitra.zip build/Runvitra.zip.sha256 \
+            --verify-tag \
+            --title "Runvitra ${GITHUB_REF_NAME#v}" \
+            --notes-file build/release-notes.md

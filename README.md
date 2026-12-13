@@ -6,6 +6,7 @@
 
 **A task manager for macOS: the workflow of a task manager and everything Activity Monitor shows,<br>in one quiet, refined window.**
 
+[![Release](https://img.shields.io/github/v/release/hjxwz123/Runvitra?label=release)](https://github.com/hjxwz123/Runvitra/releases/latest)
 [![CI](https://github.com/hjxwz123/Runvitra/actions/workflows/ci.yml/badge.svg)](https://github.com/hjxwz123/Runvitra/actions/workflows/ci.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
 ![Swift 6.1](https://img.shields.io/badge/Swift-6.1-F05138?logo=swift&logoColor=white)
@@ -13,6 +14,8 @@
 ![Universal](https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-5E5CE6)
 ![No resident root](https://img.shields.io/badge/resident%20root%20helper-none-34C759)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-A42E2B)](LICENSE)
+
+[Website](https://hjxwz123.github.io/Runvitra/) · [Download](https://github.com/hjxwz123/Runvitra/releases/latest) · [Changelog](CHANGELOG.md)
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -31,7 +34,7 @@
 - **Stays out of the way.** The close button only closes the window: Runvitra keeps working in the menu bar, and you quit it from the menu bar icon. Changing pages or closing or covering the main window keeps system and per-process sampling at the selected speed and lens intervals. Hidden main views stop redrawing. Pausing history leaves live monitoring active and excludes deltas that span the pause. The process table is a native AppKit table that only redraws the cells whose value changed. It updates every 2 seconds by default; change that in Settings.
 - **Safe by default.** No kernel extension, and nothing privileged keeps running in the background. Spindump and System Diagnostics ask for your administrator password through the standard macOS dialog every time. Fan control does too, unless you turn on *Passwordless Fan Control*: you authorize once, and Runvitra installs a small helper that accepts only fan commands and only from administrator accounts. Quit and Force Quit are separate actions, and the PID and start time are checked again before any signal is sent.
 - **Your data stays on your Mac.** No analytics. History lives in `~/Library/Application Support/Runvitra`. The only network request is *Check for Updates*: when you click it (or turn on automatic checks) Runvitra asks GitHub once for the latest version, and sends nothing about your Mac.
-- **Matches your Mac.** It uses the system sidebar and toolbar: on macOS 26 they are Liquid Glass, with the traffic lights inside the sidebar and nothing underneath them; earlier systems get the standard sidebar. Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick. The interface is in English and Simplified Chinese: it follows your macOS language, or you can choose one in Settings.
+- **Matches your Mac.** It uses the system sidebar and toolbar, with the traffic lights at the top of the sidebar and nothing underneath them. Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick. The interface is in English and Simplified Chinese: it follows your macOS language, or you can choose one in Settings.
 
 ## Features
 
@@ -105,7 +108,7 @@ macOS only lets an ordinary app read resource usage for its own processes. Runvi
 
 ## Install
 
-1. Download `Runvitra.zip` from [Releases](https://github.com/hjxwz123/Runvitra/releases). For untagged commits, take the `Runvitra-app` artifact from the matching [CI run](https://github.com/hjxwz123/Runvitra/actions).
+1. Download `Runvitra.zip` from the [latest release](https://github.com/hjxwz123/Runvitra/releases/latest) and check it against the SHA-256 in the release notes. For untagged commits, take the `Runvitra-app` artifact from the matching [CI run](https://github.com/hjxwz123/Runvitra/actions).
 2. Unzip it and drag **Runvitra.app** to *Applications*.
 3. The app is ad-hoc signed and not notarized, so the first launch is blocked. Open *System Settings › Privacy & Security* and click **Open Anyway**.
 
@@ -113,7 +116,7 @@ Runvitra can't run in the App Sandbox: the sandbox blocks reading other processe
 
 ## Build from source
 
-Requires macOS 14 or later and Xcode 15 or later (Swift 5.9+). Build with Xcode 26 to get Liquid Glass on macOS 26; older Xcode versions build the standard sidebar style.
+Requires macOS 14 or later and Xcode 15 or later (Swift 5.9+).
 
 ```bash
 swift test                          # unit and integration tests
@@ -198,7 +201,8 @@ Every push runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 2. **macOS 26** (Xcode 26): all tests, including integration tests against the real system, then a universal `Runvitra.app`.
 3. **Self-test**: the packaged app starts under `lldb` in `--ui-snapshot` mode and drives itself through more than 100 checks. They cover sampling, `top` and `nettop` data, every sort key, filters, ports, CSV, signals, priority, Quit and Force Quit, PID-reuse protection, running a task without a shell, startup items and launch at login, services, users, history and *Applications in last 12 hours*, Spindump and System Diagnostics, the fan helper and the passwordless helper's install, use and removal (with passwordless `sudo` on the CI machine), real clicks on the header buttons, closing the window and reopening it from the background, appearance switching, the English interface (no untranslated text), the Settings page, *Check for Updates*, the menu bar icon, floating windows and Dock icons. It also records Runvitra's own memory use in the foreground and background.
 4. **Screenshots**: every page, lens, layout, inspector tab and settings category in light and dark, in Chinese and English, plus every page at the smallest window size, uploaded with `selftest.txt`. The CI virtual machine has no fans, so the fan page is screenshotted with mock values clearly labelled as preview data. Any failed check fails CI.
-5. **Release**: pushing a `v*` tag creates a GitHub Release with the packaged app attached.
+5. **Release**: pushing a `v*` tag builds that version and creates a GitHub Release with `Runvitra.zip`, its SHA-256 and the notes from `docs/releases/<tag>.md`.
+6. **Website**: `site/` is published to GitHub Pages by `.github/workflows/pages.yml` whenever it changes on `main`.
 
 ## Privacy
 
@@ -215,6 +219,8 @@ Sources/RunvitraApp        SwiftUI app, menu bar, floating windows, CI self-test
 Tests/                     core unit tests and macOS integration tests
 assets/logo                icon sources (SVG), rendered into an iconset by scripts/logo.py
 docs/feature-parity.md     feature-by-feature comparison with Task Manager and Activity Monitor
+docs/releases              release notes, one file per tag
+site/                      the website (static HTML, published to GitHub Pages)
 ```
 
 ## License
