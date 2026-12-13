@@ -227,3 +227,7 @@ site/                   官网（静态 HTML，发布到 GitHub Pages）
 [AGPL-3.0](LICENSE)
 
 Copyright © 2026 hjxwz123
+
+## 致谢
+
+感谢 [LINUX DO](https://linux.do) 社区。

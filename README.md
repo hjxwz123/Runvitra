@@ -228,3 +228,7 @@ site/                      the website (static HTML, published to GitHub Pages)
 [AGPL-3.0](LICENSE)
 
 Copyright © 2026 hjxwz123
+
+## Acknowledgements
+
+Thanks to the [LINUX DO](https://linux.do) community.
