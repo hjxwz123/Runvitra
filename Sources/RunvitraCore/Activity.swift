@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 // 活动监视器（Activity Monitor）风格的扩展指标、视图筛选、进程层级、信号。
 
@@ -560,16 +561,18 @@ public struct MonotonicCounterAccumulator<Key: Hashable>: Sendable where Key: Se
 
     public init() {}
 
-    /// 输入本次读到的原始值，返回每个键的单调累计值。第一次出现的键从 0 开始。
+    /// 首次看到的计数不能直接算作新增，除非前一次成功采样已确认该键为零。
     @discardableResult
-    public mutating func update(_ raw: [Key: UInt64]) -> [Key: UInt64] {
+    public mutating func update(_ raw: [Key: UInt64], previouslyZero: Set<Key> = []) -> [Key: UInt64] {
         var nextRaw: [Key: UInt64] = [:]
         var nextAcc: [Key: UInt64] = [:]
         nextRaw.reserveCapacity(raw.count)
         for (key, value) in raw {
             var acc = accumulated[key] ?? 0
-            if let before = lastRaw[key], value > before {
-                acc &+= value - before
+            if let before = lastRaw[key] {
+                if value > before { acc &+= value - before }
+            } else if previouslyZero.contains(key) {
+                acc &+= value
             }
             nextRaw[key] = value
             nextAcc[key] = acc

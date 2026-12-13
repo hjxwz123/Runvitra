@@ -292,13 +292,12 @@ public final class SamplingService: @unchecked Sendable {
             }
             var rawProcesses = processSampler.sample(includeTaskInfo: profile.taskInfo || forceFullRead)
             let readNetwork = profile.networkInterval != nil || forceFullRead
-            let net = readNetwork ? (manual?.network ?? nettop.snapshot(force: forceFullRead))
+            let net = readNetwork ? (manual?.network ?? nettop.snapshot(force: forceFullRead, processes: rawProcesses))
                 : NettopMonitor.Snapshot(bytesIn: [:], bytesOut: [:], packetsIn: [:], packetsOut: [:], hasPackets: false,
                                          status: .pending, reportedPIDs: [])
             networkTime = net.sampleTime
             details.enrich(&rawProcesses, now: now, profile: profile, net: net, sandbox: sandbox,
                            forceFullRead: forceFullRead, completeSandbox: manual != nil)
-            nettop.retain(pids: Set(rawProcesses.map { $0.identity.pid }))
             records = processEngine.ingest(rawProcesses, timestamp: now) { UserDirectory.shared.name(for: $0) }
             if profile.topInterval != nil || forceFullRead {
                 let source = manual?.top ?? top.snapshot(allowPowerStream: timer != nil, allowRegularStream: timer != nil)
@@ -369,8 +368,6 @@ private final class ProcessEnrichment {
 
     func enrich(_ samples: inout [RawProcessSample], now: TimeInterval, profile: SamplingProfile,
                 net: NettopMonitor.Snapshot, sandbox: SandboxCache, forceFullRead: Bool, completeSandbox: Bool = false) {
-        let uidByPID = Dictionary(samples.map { ($0.identity.pid, $0.uid) }, uniquingKeysWith: { a, _ in a })
-        let netSeesOthers = net.reportedPIDs.contains { uidByPID[$0].map { $0 != ownUID } ?? false }
         let readDetails = profile.detailInterval != nil || forceFullRead
         if readDetails, now - lastDetailRead >= (profile.detailInterval ?? 0) - 0.05 {
             lastDetailRead = now
@@ -402,7 +399,12 @@ private final class ProcessEnrichment {
                 x.networkBytesOut = .withoutValue(status)
                 x.networkPacketsIn = .withoutValue(status)
                 x.networkPacketsOut = .withoutValue(status)
-            } else if net.bytesIn[pid] != nil || isOwn || netSeesOthers {
+            } else if let previous = net.identities[pid], previous != samples[i].identity {
+                x.networkBytesIn = .pending
+                x.networkBytesOut = .pending
+                x.networkPacketsIn = .pending
+                x.networkPacketsOut = .pending
+            } else if net.bytesIn[pid] != nil || isOwn || net.seesOtherUsers {
                 // nettop 没有列出的进程没有网络连接，记为 0。
                 x.networkSampleTime = net.sampleTime
                 x.networkBytesIn = .value(net.bytesIn[pid] ?? 0)

@@ -405,6 +405,16 @@ final class NettopTests: XCTestCase {
         XCTAssertNil(NettopParser.pid(fromProcessField: "trailing."))
     }
 
+    func testFirstTrafficAfterObservedZeroAndExistingConnections() {
+        var bytes = MonotonicCounterAccumulator<Int32>()
+        XCTAssertEqual(bytes.update([1: 900]), [1: 0]) // 首次启动前的流量不算
+        XCTAssertEqual(bytes.update([1: 910, 2: 1024], previouslyZero: [2]), [1: 10, 2: 1024])
+        XCTAssertEqual(bytes.update([2: 1200], previouslyZero: [2])[2], 1200)
+        bytes.resetBaseline()
+        XCTAssertEqual(bytes.update([2: 99_000])[2], 1200)
+        XCTAssertEqual(bytes.update([2: 99_005])[2], 1205)
+    }
+
     func testMonotonicAccumulator() {
         var acc = MonotonicCounterAccumulator<Int32>()
         XCTAssertEqual(acc.update([1: 100]), [1: 0], "first sight is the baseline")

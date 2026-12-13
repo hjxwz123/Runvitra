@@ -30,6 +30,8 @@ public final class NettopMonitor: @unchecked Sendable {
         public var reportedPIDs: Set<Int32>
         /// 这份读数的时刻（单调时钟秒）。
         public var sampleTime: TimeInterval?
+        var identities: [Int32: ProcessIdentity] = [:]
+        var seesOtherUsers = false
     }
 
     public static let executable = "/usr/bin/nettop"
@@ -50,6 +52,10 @@ public final class NettopMonitor: @unchecked Sendable {
     private var lastStart = -TimeInterval.infinity
     private var generation: UInt64 = 0
     private var lastPIDs = Set<Int32>()
+    // 只在启动 nettop 时从已有进程快照提取一次身份，避免每轮复制约千项的原始记录。
+    private var identities: [Int32: ProcessIdentity] = [:]
+    private var sawOtherUsers = false
+    private var lastReadEnd: Date?
     private var sampleTime: TimeInterval?
 
     /// 两次运行之间至少间隔的秒数（打开网络视图时较短）。
@@ -67,7 +73,7 @@ public final class NettopMonitor: @unchecked Sendable {
     }
 
     /// 返回最近一次结果，并在需要时在后台触发下一次采集。
-    public func snapshot(force: Bool = false) -> Snapshot {
+    public func snapshot(force: Bool = false, processes: [RawProcessSample] = []) -> Snapshot {
         lock.lock()
         defer { lock.unlock() }
         if disabled {
@@ -79,7 +85,8 @@ public final class NettopMonitor: @unchecked Sendable {
             running = true
             lastStart = now
             let token = generation
-            queue.async { [weak self] in self?.runOnce(token: token, startedAt: now) }
+            let scope = processes.map { ($0.identity, $0.uid) }
+            queue.async { [weak self] in self?.runOnce(token: token, startedAt: now, scope: scope) }
         }
         return currentSnapshot()
     }
@@ -94,7 +101,7 @@ public final class NettopMonitor: @unchecked Sendable {
         }
         return Snapshot(bytesIn: inAcc.values, bytesOut: outAcc.values,
                         packetsIn: packetsInAcc.values, packetsOut: packetsOutAcc.values, hasPackets: hasPackets,
-                        status: nil, reportedPIDs: lastPIDs, sampleTime: sampleTime)
+                        status: nil, reportedPIDs: lastPIDs, sampleTime: sampleTime, identities: identities, seesOtherUsers: sawOtherUsers)
     }
 
     func resetBaseline() {
@@ -114,6 +121,12 @@ public final class NettopMonitor: @unchecked Sendable {
         copy.inAcc = inAcc; copy.outAcc = outAcc
         copy.packetsInAcc = packetsInAcc; copy.packetsOutAcc = packetsOutAcc
         copy.useColumnArguments = useColumnArguments
+        copy.identities = identities
+        copy.lastPIDs = lastPIDs
+        copy.lastReadEnd = lastReadEnd
+        copy.sampleTime = sampleTime
+        copy.sawOtherUsers = sawOtherUsers
+        copy.hasPackets = hasPackets
         return copy
     }
 
@@ -127,11 +140,16 @@ public final class NettopMonitor: @unchecked Sendable {
         return currentSnapshot()
     }
 
-    private func runOnce(token: UInt64, startedAt: TimeInterval) {
+    private func runOnce(token: UInt64, startedAt: TimeInterval, scope: [(ProcessIdentity, UInt32)] = []) {
         lock.lock()
         guard token == generation else { lock.unlock(); return }
         let columns = useColumnArguments
         lock.unlock()
+        // 独立导出/手动刷新没有常规快照；只查进程列表，不为每个 PID 另行调用系统工具。
+        let processes = scope.isEmpty ? ProcessSampler.allProcesses().map {
+            (ProcessSampler.identity(from: $0), $0.kp_eproc.e_ucred.cr_uid)
+        } : scope
+        let current = Dictionary(processes.map { ($0.0.pid, $0.0) }, uniquingKeysWith: { a, _ in a })
         let arguments = ["-P", "-L", "1", "-x", "-n"] + (columns ? NettopParser.columnArguments : [])
         let output = Self.run(arguments: arguments, timeout: 8)
         let parsed = output.flatMap(NettopParser.parse)
@@ -153,13 +171,37 @@ public final class NettopMonitor: @unchecked Sendable {
         }
         failures = 0
         succeeded = true
-        inAcc.update(parsed.mapValues(\.bytesIn))
-        outAcc.update(parsed.mapValues(\.bytesOut))
-        let withPackets = !parsed.isEmpty && parsed.values.allSatisfy { $0.packetsIn != nil && $0.packetsOut != nil }
-        if withPackets {
-            packetsInAcc.update(parsed.mapValues { $0.packetsIn ?? 0 })
-            packetsOutAcc.update(parsed.mapValues { $0.packetsOut ?? 0 })
+        // PID 在两轮之间退出或复用时，绝不沿用旧实例的累计值。暂停后保留总量但不补差。
+        let uid = getuid()
+        var live = Set<Int32>()
+        var zero = Set<Int32>()
+        var seesOthers = false
+        for (id, owner) in processes {
+            let reported = parsed[id.pid] != nil
+            if reported && owner != uid { seesOthers = true }
+            let same = identities[id.pid] == id
+            if same { live.insert(id.pid) }
+            guard reported, sampleTime != nil else { continue }
+            // 已知该实例还没联网，或确定它在上一次成功读取后才启动，才可以从零累计。
+            if same && !lastPIDs.contains(id.pid) && (owner == uid || sawOtherUsers) {
+                zero.insert(id.pid)
+            } else if !same, let lastReadEnd, id.startDate > lastReadEnd {
+                zero.insert(id.pid)
+            }
         }
+        inAcc.retain(live); outAcc.retain(live)
+        packetsInAcc.retain(live); packetsOutAcc.retain(live)
+        inAcc.update(parsed.mapValues(\.bytesIn), previouslyZero: zero)
+        outAcc.update(parsed.mapValues(\.bytesOut), previouslyZero: zero)
+        let withPackets = (columns && parsed.isEmpty) || (!parsed.isEmpty && parsed.values.allSatisfy { $0.packetsIn != nil && $0.packetsOut != nil })
+        if withPackets {
+            let packetZero = hasPackets ? zero : []
+            packetsInAcc.update(parsed.mapValues { $0.packetsIn ?? 0 }, previouslyZero: packetZero)
+            packetsOutAcc.update(parsed.mapValues { $0.packetsOut ?? 0 }, previouslyZero: packetZero)
+        }
+        identities = current
+        lastReadEnd = Date()
+        sawOtherUsers = seesOthers
         hasPackets = withPackets
         lastPIDs = Set(parsed.keys)
         sampleTime = startedAt
