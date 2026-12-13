@@ -38,7 +38,11 @@ public struct CodeSignatureInfo: Sendable, Equatable {
 }
 
 public enum CodeSignature {
-    private static let cache = NSCache<NSString, Box>()
+    private static let cache: NSCache<NSString, Box> = {
+        let cache = NSCache<NSString, Box>()
+        cache.countLimit = 512
+        return cache
+    }()
 
     final class Box {
         let value: CodeSignatureInfo

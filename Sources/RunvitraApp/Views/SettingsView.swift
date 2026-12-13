@@ -462,7 +462,7 @@ private struct HistorySettings: View {
             SettingRow(title: L("记录应用历史")) {
                 SwitchControl(isOn: $settings.historyEnabled, label: L("记录应用历史"))
             }
-            SettingRow(title: L("在后台运行时也记录")) {
+            SettingRow(title: L("在后台运行时也记录"), detail: L("开启后，关闭主窗口仍按所选更新速度记录应用资源用量。")) {
                 SwitchControl(isOn: $settings.historyInBackground, label: L("在后台运行时也记录"))
                     .disabled(!(showMenuBarExtra && keepRunning))
             }

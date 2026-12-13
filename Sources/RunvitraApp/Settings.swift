@@ -278,7 +278,7 @@ final class AppSettings: ObservableObject {
     @Published var historyRetentionDays: Int {
         didSet { defaults.set(historyRetentionDays, forKey: SettingsKeys.historyRetentionDays) }
     }
-    /// 主窗口关闭、在后台运行时继续记录资源用量。默认关闭。
+    /// 默认延续前台的资源记录。已明确关闭的用户保留原选择。
     @Published var historyInBackground: Bool {
         didSet { defaults.set(historyInBackground, forKey: SettingsKeys.historyInBackground) }
     }
@@ -337,7 +337,7 @@ final class AppSettings: ObservableObject {
         historyEnabled = defaults.object(forKey: SettingsKeys.historyEnabled) as? Bool ?? true
         let days = defaults.integer(forKey: SettingsKeys.historyRetentionDays)
         historyRetentionDays = days > 0 ? days : 30
-        historyInBackground = defaults.bool(forKey: SettingsKeys.historyInBackground)
+        historyInBackground = defaults.object(forKey: SettingsKeys.historyInBackground) as? Bool ?? true
         if let data = defaults.data(forKey: SettingsKeys.alerts), let decoded = try? JSONDecoder().decode(AlertSettings.self, from: data) {
             alerts = decoded
         } else {

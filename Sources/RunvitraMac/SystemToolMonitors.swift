@@ -28,6 +28,51 @@ enum ToolRunner {
 
 // MARK: - top
 
+/// 管道可能把一行拆成多块，或在同一块中返回两次采样。按表头和进程数切分完整表格。
+struct TopStreamDecoder {
+    private var pending = Data()
+    private var table = Data()
+    private var remaining: Int?
+    private var hasPrevious = false
+    private var headerTime: String?
+
+    mutating func append(_ data: Data, publish: (String, Bool) -> Void) {
+        appendTimed(data) { text, previous, _ in publish(text, previous) }
+    }
+
+    mutating func appendTimed(_ data: Data, publish: (String, Bool, String?) -> Void) {
+        pending.append(data)
+        while let end = pending.firstIndex(of: 10) {
+            let line = pending[..<end]
+            defer { pending.removeFirst(line.count + 1) }
+            if line.starts(with: "Processes:".utf8) {
+                // 采样期间进程可能退出，实际行数偶尔小于顶部报告的数量。
+                if !table.isEmpty { finish(publish) }
+                headerTime = nil
+                remaining = String(decoding: line, as: UTF8.self).split(separator: " ").dropFirst().first.flatMap { Int($0) }
+            } else if table.isEmpty, line.count >= 19, line.dropFirst(4).first == 47 {
+                headerTime = String(decoding: line.prefix(19), as: UTF8.self)
+            } else if line.starts(with: "PID ".utf8) || line.starts(with: "PID\t".utf8) {
+                if !table.isEmpty { finish(publish) }
+                table.append(line)
+                table.append(10)
+            } else if !table.isEmpty && !line.isEmpty {
+                table.append(line)
+                table.append(10)
+                remaining? -= 1
+                if remaining == 0 { finish(publish) }
+            }
+        }
+    }
+
+    private mutating func finish(_ publish: (String, Bool, String?) -> Void) {
+        publish(String(decoding: table, as: UTF8.self), hasPrevious, headerTime)
+        hasPrevious = true
+        table.removeAll(keepingCapacity: true)
+        remaining = nil
+    }
+}
+
 /// 定期在后台运行系统自带的 `/usr/bin/top`，读取所有进程的被压缩内存、Mach 端口数、
 /// 能耗分数，以及 libproc 无权限读取的其他用户进程的 CPU、内存和线程数。
 ///
@@ -38,6 +83,8 @@ public final class TopMonitor: @unchecked Sendable {
         public var stats: [Int32: TopProcessStats]?
         /// stats 为 nil 时的原因：等待首次采样或不支持。
         public var status: MeasurementStatus
+        public var sampleTime: TimeInterval?
+        public var sampleDate: Date?
     }
 
     private let queue = DispatchQueue(label: "Runvitra.top", qos: .utility)
@@ -48,11 +95,17 @@ public final class TopMonitor: @unchecked Sendable {
     private var disabled = false
     private var running = false
     private var lastStart = -TimeInterval.infinity
-    private var cpuTracker = TopCPUTracker()
+    private var generation: UInt64 = 0
+    private var sampleTime: TimeInterval?
+    private var sampleDate: Date?
+    private var stream: Process?
+    private var streamID: UUID?
+    private var streamLastUpdate: TimeInterval = 0
+    private var streamFailed = false
 
-    /// 两次运行之间至少间隔的秒数。
+    /// 两次采样之间至少间隔的秒数。
     public var minimumInterval: TimeInterval = 6
-    /// 是否需要能耗分数：需要时 top 采样两次（约 1 秒），否则只采样一次，工作量减半。
+    /// 各视图均优先使用连续样本原生的 %CPU，POWER 只在能耗视图发布。
     public var wantsPower = false
 
     public init() {
@@ -61,43 +114,168 @@ public final class TopMonitor: @unchecked Sendable {
 
     public func configure(interval: TimeInterval, wantsPower: Bool) {
         lock.lock()
+        if interval != minimumInterval || self.wantsPower != wantsPower { stopStreamLocked() }
         minimumInterval = interval
-        let switchedToPower = wantsPower && !self.wantsPower
+        if wantsPower && !self.wantsPower { lastStart = -.infinity }
         self.wantsPower = wantsPower
-        // 刚打开能耗视图：尽快补上能耗分数，不等满一个周期。
-        if switchedToPower { lastStart = -.infinity }
         lock.unlock()
     }
 
+    /// 导出和暂停时的手动刷新都需要两张间隔一秒的表。以启动时刻保守校验 PID。
+    static func readOnce() -> Snapshot {
+        for keys in [TopParser.statsKeys, TopParser.fallbackStatsKeys] {
+            let date = Date()
+            let time = ProcessInfo.processInfo.systemUptime
+            if let out = ToolRunner.output(executable: TopParser.executable, arguments: TopParser.arguments(keys: keys), timeout: 6),
+               let stats = TopParser.parse(out), !stats.isEmpty {
+                return Snapshot(stats: stats, status: .measured, sampleTime: time, sampleDate: date)
+            }
+        }
+        return Snapshot(stats: nil, status: .unavailable)
+    }
+
+    func reset() {
+        lock.lock(); defer { lock.unlock() }
+        stopStreamLocked()
+        generation &+= 1
+        latest = nil
+        sampleTime = nil
+        sampleDate = nil
+        running = false
+        lastStart = -.infinity
+    }
+
+    public func stopPowerStream() {
+        stopStream()
+    }
+
+    func stopStream() {
+        lock.lock()
+        defer { lock.unlock() }
+        stopStreamLocked()
+    }
+
+    private func stopStreamLocked() {
+        guard streamID != nil else { return }
+        streamID = nil
+        if let stream, stream.isRunning { stream.terminate() }
+        stream = nil
+        lastStart = -.infinity
+    }
+
     /// 返回最近一次结果，并在需要时在后台触发下一次采集。
-    public func snapshot() -> Snapshot {
+    public func snapshot(allowPowerStream: Bool = true, allowRegularStream: Bool = false) -> Snapshot {
         lock.lock()
         defer { lock.unlock() }
         if disabled { return Snapshot(stats: nil, status: .unsupported) }
         let now = ProcessInfo.processInfo.systemUptime
-        if !running, now - lastStart >= minimumInterval {
+        let continuous = wantsPower ? allowPowerStream : allowRegularStream
+        if continuous && !streamFailed {
+            if streamID == nil {
+                let id = UUID()
+                let interval = max(1, Int(ceil(minimumInterval)))
+                let keys = self.keys
+                let power = wantsPower
+                streamID = id
+                streamLastUpdate = now
+                queue.async { [weak self] in self?.runStream(id: id, interval: interval, keys: keys, power: power) }
+            } else if now - streamLastUpdate > max(12, minimumInterval * 3) {
+                streamFailed = true
+                stopStreamLocked()
+            }
+        } else {
+            stopStreamLocked()
+        }
+        if streamID == nil, !running, now - lastStart >= minimumInterval {
             running = true
             lastStart = now
             let samples = wantsPower ? 2 : 1
-            queue.async { [weak self] in self?.runOnce(samples: samples) }
+            let token = generation
+            queue.async { [weak self] in self?.runOnce(samples: samples, token: token) }
         }
         guard let latest else { return Snapshot(stats: nil, status: .pending) }
-        return Snapshot(stats: latest, status: .measured)
+        return Snapshot(stats: latest, status: .measured, sampleTime: sampleTime, sampleDate: sampleDate)
     }
 
-    private func runOnce(samples: Int) {
+    /// 持续刷新时复用 top 的进程与采样基准；暂停更新或切换 top 采样档位时结束它。
+    private func runStream(id: UUID, interval: Int, keys: [String], power: Bool) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: TopParser.executable)
+        process.arguments = ["-l", "0", "-s", String(interval), "-stats", keys.joined(separator: ",")]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+
+        lock.lock()
+        guard streamID == id else { lock.unlock(); return }
+        do {
+            try process.run()
+            stream = process
+        } catch {
+            streamID = nil
+            streamFailed = true
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+
+        let firstPossibleDate = Date()
+        var decoder = TopStreamDecoder()
+        // header 给出数据的采集时刻。管道积压、短表延后交付均不改变 %CPU 或历史时间基准。
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.dateFormat = "yyyy/MM/dd HH:mm:ss"
+        while true {
+            let hasData = autoreleasepool {
+                let data = output.fileHandleForReading.availableData
+                guard !data.isEmpty else { return false }
+                decoder.appendTimed(data) { table, hasPrevious, timestamp in
+                    guard let stats = TopParser.parse(table, hasPreviousSample: hasPrevious, includePower: power),
+                          !stats.isEmpty else { return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    let wall = Date()
+                    let date = max(firstPossibleDate, timestamp.flatMap { clock.date(from: $0) } ?? wall)
+                    lock.lock()
+                    defer { lock.unlock() }
+                    guard streamID == id else { return }
+                    sampleDate = date
+                    sampleTime = now - max(0, wall.timeIntervalSince(date))
+                    latest = stats
+                    streamLastUpdate = now
+                }
+                return true
+            }
+            if !hasData { break }
+        }
+        process.waitUntilExit()
+
+        lock.lock()
+        defer { lock.unlock() }
+        if streamID == id {
+            stream = nil
+            streamID = nil
+            streamFailed = true
+            lastStart = -.infinity
+        }
+    }
+
+    private func runOnce(samples: Int, token: UInt64) {
         lock.lock()
         let keys = self.keys
         lock.unlock()
+        let started = ProcessInfo.processInfo.systemUptime
+        let date = Date()
         let output = ToolRunner.output(executable: TopParser.executable, arguments: TopParser.arguments(keys: keys, samples: samples), timeout: 6)
-        var parsed = output.flatMap(TopParser.parse)
+        let parsed = output.flatMap { TopParser.parse($0) }
         lock.lock()
+        guard token == generation else { lock.unlock(); return }
         defer {
             running = false
             lock.unlock()
         }
-        if parsed != nil { cpuTracker.fill(&parsed!, at: ProcessInfo.processInfo.systemUptime) }
         guard let parsed, !parsed.isEmpty else {
+            latest = nil
             failures += 1
             if keys == TopParser.statsKeys {
                 // 旧系统可能不认识 purg：去掉它再试。
@@ -108,6 +286,8 @@ public final class TopMonitor: @unchecked Sendable {
             return
         }
         failures = 0
+        sampleTime = started
+        sampleDate = date
         latest = parsed
     }
 }

@@ -12,18 +12,23 @@ public struct SamplingResult: Sendable {
     public var system: SystemMetrics
     /// 本轮采样耗时（秒），用于自检。
     public var duration: TimeInterval
-    /// 本轮是否采了逐进程数据。后台不需要时只采整机指标，`processes` 为空。
+    /// 本轮是否包含逐进程数据；显式使用整机档位时为 false。
     public var processesSampled: Bool
+    /// 单调时钟上的采样边界；后台工具可能多轮沿用同一个读数。
+    public var sampledAt: TimeInterval
+    public var networkSampleTime: TimeInterval?
+    public var topSampleTime: TimeInterval?
 }
 
 /// 采样档位：哪些数据源要读、多久读一次。
 ///
-/// 主窗口打开时读全部数据源，但费电的来源（nettop、top、端口扫描、GPU 客户端、窗口列表）
-/// 只按各自的间隔读，正在看的视图需要时才加快；主窗口关闭后只读整机指标，
-/// 应用历史、提醒或菜单栏面板需要时才读逐进程数据。
+/// 应用在所有页面和后台都采集逐进程数据。nettop、top、端口扫描、GPU 客户端和窗口列表
+/// 保持各自的间隔；历史写入和窗口可见性不参与是否采集的判断。
 public struct SamplingProfile: Sendable, Equatable {
     /// 逐进程采样（libproc）。
     public var processes: Bool
+    /// 线程、虚拟地址空间和内核计数器需要单独的 PROC_PIDTASKINFO 调用。
+    public var taskInfo: Bool
     /// 逐进程网络（nettop）的间隔；nil 表示不读。
     public var networkInterval: TimeInterval?
     /// top（被压缩内存、Mach 端口、其他用户进程的 CPU 和内存）的间隔；nil 表示不读。
@@ -36,8 +41,9 @@ public struct SamplingProfile: Sendable, Equatable {
     public var portInterval: TimeInterval?
 
     public init(processes: Bool, networkInterval: TimeInterval?, topInterval: TimeInterval?, topPower: Bool,
-                detailInterval: TimeInterval?, portInterval: TimeInterval?) {
+                detailInterval: TimeInterval?, portInterval: TimeInterval?, taskInfo: Bool = true) {
         self.processes = processes
+        self.taskInfo = taskInfo
         self.networkInterval = networkInterval
         self.topInterval = topInterval
         self.topPower = topPower
@@ -59,9 +65,11 @@ public final class SamplingService: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "Runvitra.sampling", qos: .utility)
     private var timer: DispatchSourceTimer?
+    private var samplingInterval: TimeInterval = 0
     private let handler: Handler
 
     // 以下只在 queue 上访问。
+    private var runningApps = RunningApps.DescriptorCache()
     private var processSampler: ProcessSampler?
     private var systemSampler: SystemSampler?
     private var diskSampler: DiskSampler?
@@ -70,26 +78,19 @@ public final class SamplingService: @unchecked Sendable {
     private let nettop = NettopMonitor()
     private let top = TopMonitor()
     private let sandbox = SandboxCache()
-    private let ownUID = getuid()
+    private let details = ProcessEnrichment()
+    private var topDeltas = TopTimeDeltas()
     private var profile = SamplingProfile(processes: true, networkInterval: 5, topInterval: 6, topPower: false,
                                           detailInterval: 4, portInterval: 10)
     /// 上一轮没有采逐进程数据：下一次采时清空差值基准，不把中间这段时间算成一个采样间隔。
     private var processesSkipped = false
-    /// 端口缓存：按档位的间隔重新扫描自己的进程；其他用户的进程读一次（无权限）后不再重复读。
-    private var portCache: [ProcessIdentity: Measured<ProcessPorts>] = [:]
-    private var lastPortScan: TimeInterval = -.infinity
-    /// GPU 客户端、电源断言、窗口归属：按档位的间隔读，中间沿用。
-    private var gpuClients: [Int32: UInt64]?
-    private var gpuClientsTime: TimeInterval?
-    private var assertions: [Int32: [String]]?
-    private var windowOwners: Set<Int32>?
-    private var lastDetailRead: TimeInterval = -.infinity
     /// 电池：电源变化时立即重读，否则每 10 秒读一次。
     private var battery: Measured<BatteryStatus> = .pending
     private var lastBatteryRead: TimeInterval = -.infinity
     private var bootDate: Date?
-    /// 手动刷新的这一轮：不管档位，所有数据源都读一次。
-    private var forceFullRead = false
+    private let manualQueue = DispatchQueue(label: "Runvitra.manual", qos: .userInitiated)
+    private var pausedRefreshID: UUID?
+    private var refreshCompletions: [@MainActor @Sendable () -> Void] = []
     private var processEngine = ProcessMetricsEngine()
     private var systemEngine = SystemMetricsEngine()
     private var lastTimestamp: TimeInterval?
@@ -107,15 +108,24 @@ public final class SamplingService: @unchecked Sendable {
             let old = self.profile
             self.profile = profile
             if let n = profile.networkInterval { self.nettop.configure(interval: n) }
-            if let t = profile.topInterval { self.top.configure(interval: t, wantsPower: profile.topPower) }
+            if let t = profile.topInterval {
+                self.top.configure(interval: profile.topPower ? t : max(t, self.samplingInterval), wantsPower: profile.topPower)
+                // 立即启动第一份基准表；不等待下一次界面刷新，不在用户暂停时启动。
+                if self.timer != nil && profile.topPower && !old.topPower {
+                    _ = self.top.snapshot(allowPowerStream: true)
+                }
+            } else {
+                self.top.stopStream()
+            }
             // 刚切到需要更快数据的视图：下一轮就读，不等满旧的间隔。
-            if (profile.portInterval ?? .infinity) < (old.portInterval ?? .infinity) { self.lastPortScan = -.infinity }
-            if (profile.detailInterval ?? .infinity) < (old.detailInterval ?? .infinity) { self.lastDetailRead = -.infinity }
+            if (profile.portInterval ?? .infinity) < (old.portInterval ?? .infinity) { self.details.lastPortScan = -.infinity }
+            if (profile.detailInterval ?? .infinity) < (old.detailInterval ?? .infinity) { self.details.lastDetailRead = -.infinity }
         }
     }
 
     deinit {
         timer?.cancel()
+        top.stopStream()
     }
 
     /// 开始或以新间隔继续采样。立即采样一次。
@@ -125,15 +135,25 @@ public final class SamplingService: @unchecked Sendable {
             let wasStopped = self.timer == nil
             self.timer?.cancel()
             if wasStopped {
+                self.pausedRefreshID = nil
                 self.processEngine.reset()
+                self.topDeltas = TopTimeDeltas()
+                self.details.lastDetailRead = -.infinity
+                self.details.lastPortScan = -.infinity
                 self.systemEngine.reset()
                 self.lastTimestamp = nil
             }
             let t = DispatchSource.makeTimerSource(queue: self.queue)
             // 给系统 10% 的余量合并定时器唤醒，省电。
             let repeating = max(0.25, interval)
+            self.samplingInterval = repeating
+            if let interval = self.profile.topInterval {
+                self.top.configure(interval: self.profile.topPower ? interval : max(interval, repeating), wantsPower: self.profile.topPower)
+            }
             t.schedule(deadline: .now(), repeating: repeating, leeway: .milliseconds(Int(repeating * 100)))
-            t.setEventHandler { [weak self] in self?.tick() }
+            t.setEventHandler { [weak self] in
+                autoreleasepool { self?.tick() }
+            }
             self.timer = t
             t.resume()
         }
@@ -143,24 +163,101 @@ public final class SamplingService: @unchecked Sendable {
         queue.async { [weak self] in
             self?.timer?.cancel()
             self?.timer = nil
+            self?.pausedRefreshID = nil
+            self?.top.reset()
+            self?.nettop.resetBaseline()
         }
     }
 
-    /// 立即刷新一次（暂停时也可以用）：这一轮重读所有按间隔读取的数据源。
-    public func sampleOnce() {
+    /// 定时采样时立即加采一轮；暂停时必须等工具读完再发布，否则不会有下一轮取回结果。
+    public func sampleOnce(completion: (@MainActor @Sendable () -> Void)? = nil) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.lastPortScan = -.infinity
-            self.lastDetailRead = -.infinity
-            self.lastBatteryRead = -.infinity
-            self.forceFullRead = true
-            self.tick()
-            self.forceFullRead = false
+            if let completion { self.refreshCompletions.append(completion) }
+            if self.timer == nil {
+                self.refreshWhilePaused()
+            } else {
+                autoreleasepool { self.tick(forceFullRead: true) }
+            }
         }
     }
 
-    private func tick() {
-        let started = ProcessInfo.processInfo.systemUptime
+    private struct ManualRead: Sendable {
+        let network: NettopMonitor.Snapshot
+        let top: TopMonitor.Snapshot
+    }
+
+    /// 合并连按的刷新请求。用独立的短采样窗口计算速率，绝不把暂停时段当作采样区间。
+    /// 工具在另一队列等待；恢复更新时不阻塞定时器，未完成的回调由首轮实时快照接手。
+    private func refreshWhilePaused() {
+        guard pausedRefreshID == nil else { return }
+        let id = UUID()
+        pausedRefreshID = id
+        let network = nettop.oneShotCopy()
+        manualQueue.async { [weak self] in
+            guard let self, self.queue.sync(execute: { self.pausedRefreshID == id }) else { return }
+            let first = network.readOnce()
+            let primed = self.queue.sync {
+                guard self.pausedRefreshID == id else { return false }
+                self.primeManualRates(network: first)
+                return true
+            }
+            guard primed else { return }
+            let top = TopMonitor.readOnce()
+            guard self.queue.sync(execute: { self.pausedRefreshID == id }) else { return }
+            let read = ManualRead(network: network.readOnce(), top: top)
+            self.queue.async {
+                guard self.pausedRefreshID == id else { return }
+                self.pausedRefreshID = nil
+                autoreleasepool { self.tick(forceFullRead: true, manual: read) }
+            }
+        }
+    }
+
+    /// 只建立计数器基准，不增加序号、不发通知、不记历史。恢复定时采样时 start 会重新建基准。
+    private func primeManualRates(network: NettopMonitor.Snapshot) {
+        initializeSamplers()
+        guard let processSampler, let systemSampler, let diskSampler, let networkSampler else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let system = SystemRawSample(cpuTicks: systemSampler.cpuTicks(), memory: .pending,
+                                     disks: diskSampler.sample(), interfaces: networkSampler.sample(),
+                                     gpus: [], loadAverage: nil, bootDate: nil)
+        _ = systemEngine.ingest(system, timestamp: now)
+        var processes = processSampler.sample(includeTaskInfo: false)
+        var baseline = SamplingProfile.systemOnly
+        baseline.detailInterval = 0 // GPU 时间也需要两次读数，不重复扫描端口。
+        ProcessEnrichment().enrich(&processes, now: now, profile: baseline, net: network,
+                                   sandbox: sandbox, forceFullRead: false)
+        processEngine.reset()
+        _ = processEngine.ingest(processes, timestamp: now) { _ in "" }
+        lastTimestamp = now
+    }
+
+    /// 只在用户主动导出时使用独立读数和差值副本，不更改常规采样的时间、缓存或历史。
+    public func exportSnapshot(_ completion: @escaping @MainActor @Sendable ([ProcessSection]) -> Void) {
+        queue.async { [self] in
+            let baseline = processEngine
+            let network = nettop.oneShotCopy()
+            let profile = self.profile
+            let sandbox = self.sandbox
+            DispatchQueue.global(qos: .userInitiated).async {
+                let top = TopMonitor.readOnce()
+                let net = network.readOnce()
+                let now = ProcessInfo.processInfo.systemUptime
+                let apps = RunningApps.descriptors()
+                var samples = ProcessSampler().sample()
+                ProcessEnrichment().enrich(&samples, now: now, profile: profile, net: net,
+                                           sandbox: sandbox, forceFullRead: true, completeSandbox: true)
+                var engine = baseline
+                var records = engine.ingest(samples, timestamp: now) { UserDirectory.shared.name(for: $0) }
+                TopMerge.apply(top.stats, status: top.status, to: &records, sampledAt: top.sampleDate)
+                let sections = ProcessGrouper.group(records: records, apps: apps)
+                DispatchQueue.main.async { completion(sections) }
+            }
+        }
+    }
+
+    private func initializeSamplers() {
         if processSampler == nil {
             processSampler = ProcessSampler()
             systemSampler = SystemSampler()
@@ -168,24 +265,46 @@ public final class SamplingService: @unchecked Sendable {
             networkSampler = NetworkSampler()
             gpuSampler = GPUSampler()
         }
+    }
+
+    private func tick(forceFullRead: Bool = false, manual: ManualRead? = nil) {
+        let started = ProcessInfo.processInfo.systemUptime
+        initializeSamplers()
         guard let processSampler, let systemSampler, let diskSampler, let networkSampler, let gpuSampler else { return }
+        if forceFullRead {
+            details.lastPortScan = -.infinity
+            details.lastDetailRead = -.infinity
+            lastBatteryRead = -.infinity
+        }
 
         let now = ProcessInfo.processInfo.systemUptime
         let ticks = systemSampler.cpuTicks()
-        let apps = RunningApps.descriptors()
+        let apps = runningApps.snapshot()
         var records: [ProcessRecord] = []
+        var networkTime: TimeInterval?
+        var topTime: TimeInterval?
         let sampleProcesses = profile.processes || forceFullRead
         if sampleProcesses {
             if processesSkipped {
                 processEngine.reset()
+                topDeltas = TopTimeDeltas()
                 processesSkipped = false
             }
-            var rawProcesses = processSampler.sample()
-            enrich(&rawProcesses, now: now)
+            var rawProcesses = processSampler.sample(includeTaskInfo: profile.taskInfo || forceFullRead)
+            let readNetwork = profile.networkInterval != nil || forceFullRead
+            let net = readNetwork ? (manual?.network ?? nettop.snapshot(force: forceFullRead))
+                : NettopMonitor.Snapshot(bytesIn: [:], bytesOut: [:], packetsIn: [:], packetsOut: [:], hasPackets: false,
+                                         status: .pending, reportedPIDs: [])
+            networkTime = net.sampleTime
+            details.enrich(&rawProcesses, now: now, profile: profile, net: net, sandbox: sandbox,
+                           forceFullRead: forceFullRead, completeSandbox: manual != nil)
+            nettop.retain(pids: Set(rawProcesses.map { $0.identity.pid }))
             records = processEngine.ingest(rawProcesses, timestamp: now) { UserDirectory.shared.name(for: $0) }
-            if profile.topInterval != nil {
-                let topSnapshot = top.snapshot()
-                TopMerge.apply(topSnapshot.stats, status: topSnapshot.status, to: &records)
+            if profile.topInterval != nil || forceFullRead {
+                let source = manual?.top ?? top.snapshot(allowPowerStream: timer != nil, allowRegularStream: timer != nil)
+                topTime = source.sampleTime
+                TopMerge.apply(source.stats, status: source.status, to: &records, sampledAt: source.sampleDate, includePower: profile.topPower || manual != nil)
+                if let topTime { topDeltas.apply(to: &records, sampleTime: topTime) }
             } else {
                 TopMerge.apply(nil, status: .pending, to: &records)
             }
@@ -222,20 +341,35 @@ public final class SamplingService: @unchecked Sendable {
             apps: apps,
             system: system,
             duration: ProcessInfo.processInfo.systemUptime - started,
-            processesSampled: sampleProcesses
+            processesSampled: sampleProcesses, sampledAt: now, networkSampleTime: networkTime, topSampleTime: topTime
         )
         let handler = self.handler
-        Task { @MainActor in handler(result) }
+        let completions = refreshCompletions
+        refreshCompletions.removeAll()
+        DispatchQueue.main.async {
+            handler(result)
+            for completion in completions { completion() }
+        }
     }
 
-    /// 补充来自其他数据源的逐进程指标：网络字节和包数（nettop）、GPU 时间、阻止睡眠、窗口、沙盒、端口。
-    /// 被压缩内存、Mach 端口数等来自 top 的数据在计算速率之后合并（见 `TopMerge`）。
-    private func enrich(_ samples: inout [RawProcessSample], now: TimeInterval) {
+}
+
+/// 每个采样会话独享可变缓存；导出不会推进实时采集的下一次读取时间。
+private final class ProcessEnrichment {
+    private let ownUID = getuid()
+    /// 端口缓存：按档位的间隔重新扫描自己的进程；其他用户的进程读一次（无权限）后不再重复读。
+    private var portCache: [ProcessIdentity: Measured<ProcessPorts>] = [:]
+    var lastPortScan: TimeInterval = -.infinity
+    /// GPU 客户端、电源断言、窗口归属：按档位的间隔读，中间沿用。
+    private var gpuClients: [Int32: UInt64]?
+    private var gpuClientsTime: TimeInterval?
+    private var assertions: [Int32: [String]]?
+    private var windowOwners: Set<Int32>?
+    var lastDetailRead: TimeInterval = -.infinity
+
+    func enrich(_ samples: inout [RawProcessSample], now: TimeInterval, profile: SamplingProfile,
+                net: NettopMonitor.Snapshot, sandbox: SandboxCache, forceFullRead: Bool, completeSandbox: Bool = false) {
         let uidByPID = Dictionary(samples.map { ($0.identity.pid, $0.uid) }, uniquingKeysWith: { a, _ in a })
-        let readNetwork = profile.networkInterval != nil
-        let net = readNetwork ? nettop.snapshot()
-            : NettopMonitor.Snapshot(bytesIn: [:], bytesOut: [:], packetsIn: [:], packetsOut: [:], hasPackets: false,
-                                     status: .pending, reportedPIDs: [])
         let netSeesOthers = net.reportedPIDs.contains { uidByPID[$0].map { $0 != ownUID } ?? false }
         let readDetails = profile.detailInterval != nil || forceFullRead
         if readDetails, now - lastDetailRead >= (profile.detailInterval ?? 0) - 0.05 {
@@ -248,15 +382,15 @@ public final class SamplingService: @unchecked Sendable {
         let gpu = gpuClients
         let assertions = self.assertions
         let windows = windowOwners
-        var sandboxBudget = readDetails ? 40 : 0
+        var sandboxBudget = completeSandbox ? samples.count : (readDetails ? 40 : 0)
         let readPorts = profile.portInterval != nil || forceFullRead
-        var rescanPorts = false
-        if readPorts, now - lastPortScan >= (profile.portInterval ?? 0) - 0.05 {
-            rescanPorts = true
-            lastPortScan = now
+        let rescanPorts = readPorts && now - lastPortScan >= (profile.portInterval ?? 0) - 0.05
+        if rescanPorts { lastPortScan = now }
+        // 普通采样轮复用端口缓存。整轮扫描时再剔除退出的进程。
+        if rescanPorts {
+            let identities = Set(samples.map(\.identity))
+            portCache = portCache.filter { identities.contains($0.key) }
         }
-        var nextPorts: [ProcessIdentity: Measured<ProcessPorts>] = [:]
-        nextPorts.reserveCapacity(samples.count)
 
         for i in samples.indices {
             let pid = samples[i].identity.pid
@@ -303,22 +437,14 @@ public final class SamplingService: @unchecked Sendable {
 
             let identity = samples[i].identity
             let cached = portCache[identity]
-            let ports: Measured<ProcessPorts>
-            if !readPorts {
-                ports = cached ?? .pending
-            } else if let cached, !rescanPorts || cached.status == .denied {
-                ports = cached
-            } else if !rescanPorts && isOwn {
-                // 新进程：等下一次整体扫描，不在每轮里零散地扫。
-                ports = .pending
+            if readPorts && cached?.status != .denied && (rescanPorts || (cached == nil && !isOwn)) {
+                let ports = PortScanner.scan(pid: pid)
+                portCache[identity] = ports
+                x.ports = ports
             } else {
-                ports = PortScanner.scan(pid: pid)
+                x.ports = cached ?? .pending
             }
-            nextPorts[identity] = ports
-            x.ports = ports
             samples[i].extras = x
         }
-        portCache = nextPorts
-        nettop.retain(pids: Set(uidByPID.keys))
     }
 }

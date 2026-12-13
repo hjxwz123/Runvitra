@@ -157,6 +157,14 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
     /// 而资源用量只在开启后台记录时才记，所以两者分开记。旧版本文件没有这个字段。
     public var appCoverage: [CoverageInterval]?
 
+    private struct AppInstance: Codable, Sendable, Hashable {
+        let key: String
+        let pid: Int32
+    }
+
+    /// 上一轮实际见到的实例。nil 表示旧文件或尚未观察；空集合表示已观察到全部退出。
+    private var activeAppInstances: Set<AppInstance>?
+
     public init(createdAt: Date) {
         self.version = Self.currentVersion
         self.createdAt = createdAt
@@ -181,7 +189,7 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
     /// 记录一次采样的增量。
     /// - Parameters:
     ///   - interval: 本次采样与上一次之间的秒数，用于延长覆盖时间段。
-    public mutating func record(_ deltas: [HistoryDelta], at date: Date, interval: TimeInterval) {
+    public mutating func record(_ deltas: [HistoryDelta], at date: Date, interval: TimeInterval, newSegment: Bool = false) {
         let start = Self.hourStart(date)
         let index: Int
         if let last = buckets.indices.last, buckets[last].start == start, buckets[last].granularity == .hour {
@@ -197,7 +205,11 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
             buckets[index].usage[d.key, default: HistoryUsage()].merge(d.usage)
             labels[d.key] = d.label
         }
-        extendCoverage(to: date, interval: interval)
+        if newSegment {
+            coverage.append(CoverageInterval(start: date.addingTimeInterval(-interval), end: date))
+        } else {
+            extendCoverage(to: date, interval: interval)
+        }
     }
 
     /// 延长覆盖时间段。与上一段的间隙不超过 2 倍采样间隔（且不超过 30 秒）时视为连续。
@@ -306,6 +318,16 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
 
     /// 记下本轮采样时正在运行的普通应用（有程序坞图标的应用），并删除窗口之外的记录。
     public mutating func observeApps(_ apps: [AppDescriptor], at date: Date, interval: TimeInterval = 1) {
+        // 旧记录只有 lastPID；若覆盖时间显示后来还观察过别的轮次，该实例已退出。
+        if activeAppInstances == nil, let recentApps {
+            let lastObservation = appCoverage?.last?.end
+            var previous = Set<AppInstance>()
+            for record in recentApps.values where lastObservation == nil || record.lastSeen == lastObservation {
+                previous.insert(AppInstance(key: record.key, pid: record.lastPID))
+            }
+            activeAppInstances = previous
+        }
+
         var spans = appCoverage ?? []
         let tolerance = min(30, max(4, interval * 3))
         if var last = spans.last, date.timeIntervalSince(last.end) <= tolerance, date >= last.start {
@@ -316,26 +338,32 @@ public struct HistoryDatabase: Codable, Sendable, Equatable {
         }
         let windowStart = date.addingTimeInterval(-Self.recentAppsWindow)
         appCoverage = spans.filter { $0.end >= windowStart }
-        var map = recentApps ?? [:]
+        // 全部应用共用一个集合；同轮去重后只计上轮没有的 (历史键, PID)。
+        let previous = activeAppInstances ?? []
+        var current = Set<AppInstance>(minimumCapacity: previous.count)
+        if recentApps == nil { recentApps = [:] }
         for app in apps where app.isRegular {
             let key = app.historyKey
-            if var r = map[key] {
-                if r.lastPID != app.pid { r.launches += 1 }
+            let instance = AppInstance(key: key, pid: app.pid)
+            let firstInSample = current.insert(instance).inserted
+            if var r = recentApps?[key] {
+                if firstInSample && !previous.contains(instance) { r.launches += 1 }
                 r.name = app.name
                 r.bundlePath = app.bundlePath ?? r.bundlePath
                 r.lastPID = app.pid
                 r.lastSeen = max(r.lastSeen, date)
-                map[key] = r
+                recentApps?[key] = r
             } else {
-                map[key] = RecentAppRecord(
+                recentApps?[key] = RecentAppRecord(
                     key: key, name: app.name, bundleIdentifier: app.bundleIdentifier, bundlePath: app.bundlePath,
                     firstSeen: date, lastSeen: date, lastPID: app.pid, launches: 1
                 )
             }
         }
-        let cutoff = date.addingTimeInterval(-Self.recentAppsWindow)
-        map = map.filter { $0.value.lastSeen >= cutoff }
-        recentApps = map
+        activeAppInstances = current
+        if recentApps?.values.contains(where: { $0.lastSeen < windowStart }) == true {
+            recentApps = recentApps?.filter { $0.value.lastSeen >= windowStart }
+        }
     }
 
     /// 过去 12 小时内见过的应用，最近运行的在前。
@@ -387,7 +415,7 @@ public struct RecentAppRecord: Codable, Sendable, Equatable, Identifiable {
     public var firstSeen: Date
     public var lastSeen: Date
     public var lastPID: Int32
-    /// Runvitra 看到的启动次数（PID 变化一次算一次）。
+    /// Runvitra 看到的启动次数（同一应用的每个 PID 从未见到变为在运行时各计一次）。
     public var launches: Int
 
     public init(key: String, name: String, bundleIdentifier: String?, bundlePath: String?, firstSeen: Date, lastSeen: Date, lastPID: Int32, launches: Int) {
@@ -402,21 +430,54 @@ public struct RecentAppRecord: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// 记录与实时显示使用不同边界。暂停历史不重置实时计数，也不把跨边界的增量计入历史。
+/// 异步来源首次返回的可能是缓存；必须等到同一记录区间内的两份不同读数。
+public struct HistoryWindow: Sendable {
+    public struct Interval: Sendable {
+        public let newSegment: Bool
+        public let includeNetwork: Bool
+        public let includeTopCPU: Bool
+    }
+
+    private let start: TimeInterval
+    private var previous: TimeInterval?
+    private var network: TimeInterval?
+    private var top: TimeInterval?
+    private var newSegment = true
+
+    public init(start: TimeInterval) { self.start = start }
+
+    public mutating func advance(at time: TimeInterval, networkTime: TimeInterval?, topTime: TimeInterval?) -> Interval? {
+        guard time >= start, previous.map({ time > $0 }) ?? true else { return nil }
+        let includeNetwork = networkTime.map { $0 > (network ?? .infinity) } ?? false
+        let includeTop = topTime.map { $0 > (top ?? .infinity) } ?? false
+        if let networkTime, networkTime >= start { network = max(networkTime, network ?? start) }
+        if let topTime, topTime >= start { top = max(topTime, top ?? start) }
+        defer { previous = time }
+        guard previous != nil else { return nil }
+        defer { newSegment = false }
+        return Interval(newSegment: newSegment, includeNetwork: includeNetwork, includeTopCPU: includeTop)
+    }
+}
+
 /// 从分组后的进程生成历史增量：应用按组合计，其余进程按可执行文件路径（或名称）合计。
 public enum HistoryDeltaBuilder {
-    public static func deltas(from sections: [ProcessSection], interval: TimeInterval) -> [HistoryDelta] {
+    public static func deltas(from sections: [ProcessSection], interval: TimeInterval,
+                              window: HistoryWindow.Interval? = nil) -> [HistoryDelta] {
         var result: [String: HistoryDelta] = [:]
         func add(key: String, label: HistoryLabel, records: [ProcessRecord]) {
             var usage = HistoryUsage()
             var memory: UInt64 = 0
             var any = false
             for r in records {
-                if let d = r.cpuDeltaNanos { usage.cpuNanos &+= d; any = true }
+                if let d = r.cpuDeltaNanos, window?.includeTopCPU != false || !r.topFilledFields.contains(.cpuTime) {
+                    usage.cpuNanos &+= d; any = true
+                }
                 if let d = r.diskReadDelta { usage.diskReadBytes &+= d; any = true }
                 if let d = r.diskWriteDelta { usage.diskWriteBytes &+= d; any = true }
                 if let m = r.memoryFootprint.value { memory &+= m; any = true }
-                if let d = r.networkDelta { usage.networkBytes = (usage.networkBytes ?? 0) &+ d }
-                if let d = r.energyDeltaNanojoules { usage.energyNanojoules = (usage.energyNanojoules ?? 0) &+ d }
+                if let d = r.networkDelta, window?.includeNetwork != false { usage.networkBytes = (usage.networkBytes ?? 0) &+ d; any = true }
+                if let d = r.energyDeltaNanojoules { usage.energyNanojoules = (usage.energyNanojoules ?? 0) &+ d; any = true }
             }
             guard any else { return }
             usage.peakMemoryBytes = memory

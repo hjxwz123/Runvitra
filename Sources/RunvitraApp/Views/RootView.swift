@@ -412,7 +412,7 @@ private struct ProcessMoreMenu: View {
             Button(L("恢复此透镜的默认列")) { model.resetLensColumns() }
             Divider()
             Button(L("导出 CSV…")) { model.exportCSV() }
-            Button(L("清除 CPU 历史记录")) { model.performance.clearCPUHistory() }
+            Button(L("清除 CPU 历史记录")) { model.clearCPUHistory() }
             Divider()
             Button(L("CPU 使用率窗口")) { openWindow(id: FloatingWindowID.cpuUsage) }
             Button(L("CPU 历史记录窗口")) { openWindow(id: FloatingWindowID.cpuHistory) }

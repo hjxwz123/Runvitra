@@ -29,7 +29,11 @@ public struct TimeSeries<Element>: Sendable where Element: Sendable {
     /// 从旧到新。
     public var values: [Element] {
         if storage.count < capacity || head == 0 { return storage }
-        return Array(storage[head...]) + Array(storage[..<head])
+        var chronological: [Element] = []
+        chronological.reserveCapacity(storage.count)
+        chronological.append(contentsOf: storage[head...])
+        chronological.append(contentsOf: storage[..<head])
+        return chronological
     }
 
     public var count: Int { storage.count }
@@ -48,5 +52,5 @@ extension TimeSeries where Element == Double {
 
 extension TimeSeries where Element == Double? {
     /// 忽略缺失点的最大值。
-    public var maximum: Double { storage.compactMap { $0 }.max() ?? 0 }
+    public var maximum: Double { storage.lazy.compactMap { $0 }.max() ?? 0 }
 }

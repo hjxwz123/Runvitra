@@ -247,6 +247,7 @@ enum Translations {
         "图标内容": "Icon Content",
         "图标和 CPU 百分比": "Icon and CPU percentage",
         "在后台运行时也记录": "Record While in the Background",
+        "开启后，关闭主窗口仍按所选更新速度记录应用资源用量。": "Keep recording app resource usage at the selected update speed after the main window closes.",
         "在屏幕上有窗口的进程。": "Processes with windows on screen.",
         "在访达中显示": "Show in Finder",
         "在访达中显示定义文件": "Show Definition File in Finder",

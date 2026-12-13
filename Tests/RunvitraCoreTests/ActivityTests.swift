@@ -70,6 +70,53 @@ final class ActivityMetricsTests: XCTestCase {
         XCTAssertEqual(next.networkDelta, 6000)
     }
 
+    func testNettopFailurePreservesOnlyTheLastGoodCounterAndSourceTime() throws {
+        var engine = ProcessMetricsEngine()
+        var window = HistoryWindow(start: 0)
+        var sample = Fixtures.raw(pid: 12)
+        func read(_ tick: Double, source: Double?, bytes: UInt64) -> (ProcessRecord, UInt64?) {
+            sample.extras.networkSampleTime = source
+            sample.extras.networkBytesIn = source == nil ? .unavailable : .value(bytes)
+            sample.extras.networkBytesOut = source == nil ? .unavailable : .value(bytes / 2)
+            sample.extras.networkPacketsIn = source == nil ? .unavailable : .value(bytes / 10)
+            sample.extras.networkPacketsOut = source == nil ? .unavailable : .value(bytes / 20)
+            let records = engine.ingest([sample], timestamp: tick) { _ in "u" }
+            let gate = window.advance(at: tick, networkTime: source, topTime: nil)
+            let sections = ProcessGrouper.group(records: records, apps: [])
+            let delta = HistoryDeltaBuilder.deltas(from: sections, interval: 1, window: gate)
+            return (records[0], delta.first?.usage.networkBytes)
+        }
+        _ = read(2, source: 1, bytes: 0)
+        XCTAssertEqual(read(8, source: 7, bytes: 100).1, 150)
+        for tick in [14.0, 15.0] {
+            let (failed, history) = read(tick, source: nil, bytes: 0)
+            XCTAssertEqual(failed.activity.networkReceiveRate.status, .unavailable)
+            XCTAssertEqual(failed.activity.networkReceivedTotal.status, .unavailable)
+            XCTAssertNil(failed.networkDelta)
+            XCTAssertNil(history)
+        }
+        let (fresh, history) = read(21, source: 19, bytes: 400)
+        XCTAssertEqual(fresh.activity.networkReceiveRate.value, 25)
+        XCTAssertEqual(fresh.activity.networkSendRate.value, 12.5)
+        XCTAssertEqual(fresh.activity.networkPacketsInRate.value, 2.5)
+        XCTAssertEqual(fresh.activity.networkPacketsOutRate.value, 1.25)
+        XCTAssertEqual(history, 450)
+        XCTAssertNil(read(22, source: 19, bytes: 400).1)
+
+        _ = read(25, source: nil, bytes: 0)
+        window = HistoryWindow(start: 26)
+        _ = read(27, source: nil, bytes: 0)
+        let (live, crossed) = read(33, source: 31, bytes: 640)
+        XCTAssertEqual(live.networkDelta, 360)
+        XCTAssertNil(crossed)
+        XCTAssertEqual(read(39, source: 37, bytes: 660).1, 30)
+        _ = read(40, source: nil, bytes: 0)
+        sample.identity = ProcessIdentity(pid: 12, startMicroseconds: 2_000_000)
+        XCTAssertNil(read(45, source: 43, bytes: 900).0.networkDelta)
+        engine.reset()
+        XCTAssertNil(read(51, source: 49, bytes: 960).0.networkDelta)
+    }
+
     func testUnsupportedExtrasStayUnsupported() throws {
         var engine = ProcessMetricsEngine()
         let raw = Fixtures.raw(pid: 3)

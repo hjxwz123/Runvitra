@@ -174,7 +174,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("2", modifiers: [.command, .option])
             Button(L("GPU 历史记录")) { openWindow(id: FloatingWindowID.gpuHistory) }
                 .keyboardShortcut("3", modifiers: [.command, .option])
-            Button(L("清除 CPU 历史记录")) { model.performance.clearCPUHistory() }
+            Button(L("清除 CPU 历史记录")) { model.clearCPUHistory() }
             Divider()
             Picker(L("Dock 图标"), selection: $settings.dockIconMode) {
                 ForEach(DockIconMode.allCases) { Text($0.title).tag($0) }

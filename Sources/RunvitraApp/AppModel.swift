@@ -123,15 +123,16 @@ final class AppModel: ObservableObject {
     @Published var menuPanelVisible = false
     /// 面板显示时每次采样发一次变化，面板据此刷新。
     let menuPanelFeed = RefreshFeed()
-    /// 菜单栏图标显示实时数据时每次采样刷新。
+    /// 百分比只在最终显示的内容变化时刷新，趋势图仍逐次刷新。
     let trayFeed = RefreshFeed()
+    private var lastTrayText: (cpu: String, memory: String)?
     /// 主窗口确实在屏幕上（没有最小化、隐藏或被其他窗口完全挡住）。
     @Published private(set) var mainWindowOnScreen = true
     private var occlusionObserver: NSObjectProtocol?
     /// 最近一次的主窗口（关闭后 mainWindow 为 nil，但它可能还在 NSApp.windows 里）。
     private weak var lastMainWindow: NSWindow?
 
-    /// 有人在看主窗口：按正在看的页面全速采样；否则按后台档位。
+    /// 仅决定是否发布主窗口的界面更新，不决定监控速度。
     var uiActive: Bool { windowVisible && mainWindowOnScreen }
     @Published private(set) var sessions: [LoginSession] = []
     @Published private(set) var consoleUID: UInt32?
@@ -172,9 +173,26 @@ final class AppModel: ObservableObject {
             self?.handle(result)
         }
 
+        // 有些 macOS 版本会保留关闭窗口的 SwiftUI 视图，onDisappear 未必及时触发。
+        // 等 AppKit 完成关窗，若已由视图处理、换了窗口或立即重开，就不再重复处理。
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] notification in
+                guard let self, let window = notification.object as? NSWindow, window === self.lastMainWindow else { return }
+                if notification.name == NSWindow.willCloseNotification {
+                    if self.mainWindow === window && !window.isVisible { self.windowDidDisappear() }
+                } else if !self.windowVisible && self.hasShownWindowOnce && window.isVisible {
+                    // 重用同一棵视图时，SwiftUI 也可能不会再次调用 onAppear。
+                    self.attach(window: window)
+                    self.windowDidAppear()
+                }
+            }
+            .store(in: &cancellables)
+
         settings.$updateSpeed
             .removeDuplicates()
-            .sink { [weak self] speed in self?.apply(speed: speed) }
+            .sink { [weak self] speed in self?.updateSamplingProfile(speed: speed) }
             .store(in: &cancellables)
         settings.$alwaysOnTop
             .sink { [weak self] onTop in self?.mainWindow?.level = onTop ? .floating : .normal }
@@ -198,16 +216,21 @@ final class AppModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] enabled in if enabled { self?.alerts.requestAuthorization() } }
             .store(in: &cancellables)
-        // 采样档位跟着正在看的内容走（@Published 在赋值前发出，推迟到下一轮读新值）。
+        settings.$dockIconMode.dropFirst().removeDuplicates().receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.dockTile.update(model: self)
+            }
+            .store(in: &cancellables)
+        // @Published 在赋值前发出，推迟到下一轮读新值。
         Publishers.MergeMany(
             $page.map { _ in () }.eraseToAnyPublisher(),
             $processLens.map { _ in () }.eraseToAnyPublisher(),
             $windowVisible.map { _ in () }.eraseToAnyPublisher(),
             $menuPanelVisible.map { _ in () }.eraseToAnyPublisher(),
+            settings.$historyEnabled.map { _ in () }.eraseToAnyPublisher(),
             settings.$historyInBackground.map { _ in () }.eraseToAnyPublisher(),
-            settings.$alerts.map { _ in () }.eraseToAnyPublisher(),
-            settings.$menuBarLabel.map { _ in () }.eraseToAnyPublisher(),
-            settings.$dockIconMode.map { _ in () }.eraseToAnyPublisher()
+            history.$pausedByUser.map { _ in () }.eraseToAnyPublisher()
         )
         .receive(on: RunLoop.main)
         .sink { [weak self] in self?.updateSamplingProfile() }
@@ -234,67 +257,26 @@ final class AppModel: ObservableObject {
     // MARK: 采样
 
     private var appliedInterval: TimeInterval?
-
-    private func apply(speed: UpdateSpeed) {
-        updateSamplingProfile()
-        if let interval = speed.interval {
-            let effective = uiActive ? interval : max(interval, backgroundInterval)
-            if effective != appliedInterval {
-                appliedInterval = effective
-                sampler?.start(interval: effective)
-            }
-        } else {
-            appliedInterval = nil
-            sampler?.stop()
-        }
-        updateHistoryState(samplingPaused: speed == .paused)
-    }
-
-    /// 主窗口关闭后的采样间隔：菜单栏或程序坞图标显示实时数据、菜单栏面板或浮动窗口开着时每 2 秒，否则每 5 秒。
-    private var backgroundInterval: TimeInterval {
-        let showsLiveData = (settings.menuBarLabel != .icon && UserDefaults.standard.bool(forKey: SettingsKeys.showMenuBarExtra))
-            || settings.dockIconMode != .appIcon || menuPanelVisible || auxiliaryWindowVisible
-        return showsLiveData ? 2 : 5
-    }
-
-    /// 当前需要的采样档位。
-    ///
-    /// - 进程页：逐进程数据全读；nettop、top、端口、GPU 客户端按各自的间隔读，当前透镜用到的来源读得更勤。
-    /// - 其他页面：逐进程数据照常（提醒、应用历史要用），费电的来源放慢、不扫描端口。
-    /// - 主窗口关闭：只读整机指标；后台记录应用历史、开启提醒或菜单栏面板开着时才读逐进程数据。
+    /// 历史开关只决定是否记账。所有页面、菜单栏常驻、遮挡和最小化都保留完整数据源。
+    /// 持续使用所选透镜的加速间隔，不因切页或关窗重启工具、丢失差值基准。
     func samplingProfile() -> SamplingProfile {
-        if uiActive {
-            guard page == .processes || page == .users else {
-                return SamplingProfile(processes: true, networkInterval: 10, topInterval: 10, topPower: false,
-                                       detailInterval: 10, portInterval: nil)
-            }
-            let lens: ProcessLens? = page == .processes ? processLens : nil
-            return SamplingProfile(
-                processes: true,
-                networkInterval: lens == .network ? 2 : 6,
-                topInterval: lens == .memory || lens == .energy ? 3 : 6,
-                topPower: lens == .energy,
-                detailInterval: lens == .gpu || lens == .energy ? 2 : 5,
-                portInterval: lens == .network ? 4 : 15
-            )
-        }
-        if menuPanelVisible {
-            return SamplingProfile(processes: true, networkInterval: nil, topInterval: 4, topPower: false,
-                                   detailInterval: nil, portInterval: nil)
-        }
-        let recordsHistory = settings.historyInBackground && settings.historyEnabled
-        if recordsHistory || settings.alerts.enabled {
-            return SamplingProfile(processes: true, networkInterval: recordsHistory ? 10 : nil, topInterval: nil, topPower: false,
-                                   detailInterval: nil, portInterval: nil)
-        }
-        return .systemOnly
+        let lens = processLens
+        return SamplingProfile(
+            processes: true,
+            networkInterval: lens == .network ? 2 : 6,
+            topInterval: lens == .energy ? 1 : (lens == .memory ? 3 : (menuPanelVisible ? 4 : 6)),
+            topPower: lens == .energy,
+            detailInterval: lens == .gpu || lens == .energy ? 2 : 5,
+            portInterval: lens == .network ? 4 : 15,
+            taskInfo: true
+        )
     }
 
     private var appliedProfile: SamplingProfile?
     private weak var observedMenuPanel: NSWindow?
     private var menuPanelObserver: NSObjectProtocol?
 
-    /// 跟踪菜单栏面板是否显示。面板打开时如果后台只采整机指标，立即采一轮逐进程数据。
+    /// 面板打开时立即显示最近一轮完整快照；只有快照过期时才补采。
     func observeMenuPanel(_ window: NSWindow) {
         guard observedMenuPanel !== window else { return }
         if let menuPanelObserver { NotificationCenter.default.removeObserver(menuPanelObserver) }
@@ -312,39 +294,49 @@ final class AppModel: ObservableObject {
     private func setMenuPanelVisible(_ visible: Bool) {
         guard visible != menuPanelVisible else { return }
         menuPanelVisible = visible
-        if visible { menuPanelFeed.tick() }
-        if visible && !uiActive && appliedProfile?.processes != true {
-            DispatchQueue.main.async { [weak self] in
-                self?.updateSamplingProfile()
-                self?.refreshNow()
-            }
+        guard visible else { return }
+        menuPanelFeed.tick()
+        guard let interval = settings.updateSpeed.interval,
+              store.result.map({ Date().timeIntervalSince($0.date) >= interval }) ?? true else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.menuPanelVisible, self.settings.updateSpeed != .paused,
+                  self.store.result.map({ Date().timeIntervalSince($0.date) >= interval }) ?? true else { return }
+            self.refreshNow()
         }
     }
 
-    /// 风扇和温度的读取间隔：性能页每 2 秒，菜单栏面板开着每 3 秒，其他页面每 10 秒，后台不读。
+    /// 连续监控时保留温度和风扇曲线；菜单栏展开时至少按原来的 3 秒间隔读取。
     private var thermalInterval: TimeInterval? {
-        if uiActive { return page == .performance ? 2 : 10 }
-        return menuPanelVisible ? 3 : nil
+        if page == .performance { return 2 }
+        return menuPanelVisible ? 3 : 10
     }
 
-    private func updateSamplingProfile() {
+    private func updateSamplingProfile(speed: UpdateSpeed? = nil) {
+        // @Published 在赋值前发出，速度变更时直接使用事件中的新值。
+        let speed = speed ?? settings.updateSpeed
+        updateHistoryState(samplingPaused: speed == .paused)
         thermal.setInterval(thermalInterval)
         let profile = samplingProfile()
         if profile != appliedProfile {
             appliedProfile = profile
             sampler?.setProfile(profile)
         }
-        if let interval = settings.updateSpeed.interval {
-            let effective = uiActive ? interval : max(interval, backgroundInterval)
-            if effective != appliedInterval, appliedInterval != nil {
-                appliedInterval = effective
-                sampler?.start(interval: effective)
-            }
-        }
+        // 用户选择的更新速度在后台也保持不变；不可见时只抑制界面发布，不降级采集频率。
+        let interval = speed.interval
+        guard interval != appliedInterval else { return }
+        appliedInterval = interval
+        if let interval { sampler?.start(interval: interval) } else { sampler?.stop() }
     }
 
     func refreshNow() {
         sampler?.sampleOnce()
+    }
+
+    func clearCPUHistory() {
+        performance.clearCPUHistory()
+        if settings.menuBarLabel == .cpuGraph { trayFeed.tick() }
+        if menuPanelVisible { menuPanelFeed.tick() }
+        dockTile.update(model: self)
     }
 
     /// 主线程处理采样结果累计用掉的秒数（自检用来区分数据处理和界面重绘的开销）。
@@ -362,17 +354,30 @@ final class AppModel: ObservableObject {
         dockTile.update(model: self)
         updateHistoryState(samplingPaused: settings.updateSpeed == .paused)
         history.ingest(
-            sections: result.processesSampled ? store.sections : [],
-            apps: result.apps,
-            interval: result.interval,
-            date: result.date,
+            sections: result.processesSampled ? store.sections : [], result: result,
             expectedInterval: settings.updateSpeed.interval ?? 1,
-            retentionDays: settings.historyRetentionDays,
-            usageSampled: result.processesSampled
+            retentionDays: settings.historyRetentionDays
         )
         alerts.evaluate(sections: store.sections, system: result.system, settings: settings, logicalCores: store.logicalCores, now: result.date)
         if result.date.timeIntervalSince(lastSessionRefresh) > 10 { refreshSessions() }
         if menuPanelVisible { menuPanelFeed.tick() }
+        updateTray(result.system)
+    }
+
+    private func updateTray(_ system: SystemMetrics) {
+        switch settings.menuBarLabel {
+        case .icon:
+            lastTrayText = nil
+            return
+        case .cpuGraph:
+            lastTrayText = nil
+        case .cpu, .cpuAndMemory:
+            let cpu = system.cpu.value.map { Format.percent($0.busy * 100, digits: 0) } ?? "—"
+            let memory = settings.menuBarLabel == .cpuAndMemory
+                ? system.memory.value.map { Format.percent($0.usedFraction * 100, digits: 0) } ?? "—" : ""
+            if let lastTrayText, lastTrayText == (cpu, memory) { return }
+            lastTrayText = (cpu, memory)
+        }
         trayFeed.tick()
     }
 
@@ -402,7 +407,7 @@ final class AppModel: ObservableObject {
     }
 
     func attach(window: NSWindow) {
-        guard mainWindow !== window else { return }
+        guard mainWindow !== window, windowVisible || window !== lastMainWindow || window.isVisible else { return }
         mainWindow = window
         lastMainWindow = window
         window.level = settings.alwaysOnTop ? .floating : .normal
@@ -421,6 +426,8 @@ final class AppModel: ObservableObject {
     private func updatePublishing() {
         performance.publishes = uiActive || auxiliaryWindowVisible
         store.publishes = uiActive
+        history.publishes = uiActive
+        thermal.publishes = uiActive
     }
 
     /// 主窗口以外的普通窗口（CPU 使用率等浮动窗口）在屏幕上。
@@ -454,18 +461,20 @@ final class AppModel: ObservableObject {
             mainWindow?.close()
             return
         }
+        guard !windowVisible else { return }
         hasShownWindowOnce = true
         windowVisible = true
         updatePublishing()
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
-        apply(speed: settings.updateSpeed)
+        updateSamplingProfile()
     }
 
     func windowDidDisappear() {
+        guard windowVisible || mainWindow != nil else { return }
         windowVisible = false
         mainWindow = nil
         updatePublishing()
-        apply(speed: settings.updateSpeed)
+        updateSamplingProfile()
         history.saveNow()
         // 后台运行：去掉程序坞图标，只留菜单栏图标，并归还窗口占用的内存。
         if keepsRunningInBackground {
@@ -722,25 +731,50 @@ final class AppModel: ObservableObject {
 
     /// 导出当前完整快照（不受搜索影响）。
     func exportCSV() {
-        guard store.result != nil else {
+        guard let sampler, store.result != nil else {
             show(L("还没有采样数据。"), isError: true)
             return
         }
+        let mode = settings.cpuMode
+        // 主动暂停时导出用户看到的冻结快照，不擅自恢复计时器。
+        if settings.updateSpeed == .paused {
+            presentCSV(store.sections, mode: mode)
+            return
+        }
+        guard !preparingCSV else { return }
+        preparingCSV = true
+        sampler.exportSnapshot { [weak self] sections in
+            guard let self else { return }
+            self.preparingCSV = false
+            guard !sections.isEmpty else { self.show(L("还没有采样数据。"), isError: true); return }
+            self.presentCSV(sections, mode: mode)
+        }
+    }
+
+    private var preparingCSV = false
+
+    private func presentCSV(_ sections: [ProcessSection], mode: CPUPercentMode) {
+        let count = sections.reduce(0) { $0 + $1.processCount }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         panel.nameFieldStringValue = "Runvitra-\(formatter.string(from: Date())).csv"
-        panel.message = L("导出全部 \(store.processCount) 个进程")
+        panel.message = L("导出全部 \(count) 个进程")
         panel.canCreateDirectories = true
-        let csv = ProcessCSVExporter.export(sections: store.sections, cpuMode: settings.cpuMode, logicalCores: store.logicalCores)
+        let cores = store.logicalCores
         let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
-            do {
-                try csv.write(to: url, atomically: true, encoding: .utf8)
-                self?.show(L("已导出到 \(url.lastPathComponent)。"))
-            } catch {
-                self?.show(L("导出失败：\(error.localizedDescription)"), isError: true)
+            Task { @MainActor [weak self] in
+                do {
+                    try await Task.detached(priority: .userInitiated) {
+                        let csv = ProcessCSVExporter.export(sections: sections, cpuMode: mode, logicalCores: cores)
+                        try csv.write(to: url, atomically: true, encoding: .utf8)
+                    }.value
+                    self?.show(L("已导出到 \(url.lastPathComponent)。"))
+                } catch {
+                    self?.show(L("导出失败：\(error.localizedDescription)"), isError: true)
+                }
             }
         }
         if let window = mainWindow {

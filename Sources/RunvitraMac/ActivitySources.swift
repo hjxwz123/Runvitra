@@ -48,6 +48,7 @@ public final class NettopMonitor: @unchecked Sendable {
     private var disabled = false
     private var running = false
     private var lastStart = -TimeInterval.infinity
+    private var generation: UInt64 = 0
     private var lastPIDs = Set<Int32>()
     private var sampleTime: TimeInterval?
 
@@ -66,19 +67,29 @@ public final class NettopMonitor: @unchecked Sendable {
     }
 
     /// 返回最近一次结果，并在需要时在后台触发下一次采集。
-    public func snapshot() -> Snapshot {
+    public func snapshot(force: Bool = false) -> Snapshot {
         lock.lock()
         defer { lock.unlock() }
         if disabled {
             return Snapshot(bytesIn: [:], bytesOut: [:], packetsIn: [:], packetsOut: [:], hasPackets: false, status: .unsupported, reportedPIDs: [])
         }
         let now = ProcessInfo.processInfo.systemUptime
-        if !running, now - lastStart >= minimumInterval {
+        // 与端口和 GPU 的轮询一样容许少量调度抖动，避免提前几毫秒的轮次把 6 秒推成 8 秒。
+        if !running, force || now - lastStart >= minimumInterval - 0.05 {
             running = true
             lastStart = now
-            queue.async { [weak self] in self?.runOnce() }
+            let token = generation
+            queue.async { [weak self] in self?.runOnce(token: token, startedAt: now) }
         }
-        guard succeeded else {
+        return currentSnapshot()
+    }
+
+    private func currentSnapshot() -> Snapshot {
+        if failures > 0 && (succeeded || !useColumnArguments) {
+            return Snapshot(bytesIn: [:], bytesOut: [:], packetsIn: [:], packetsOut: [:], hasPackets: false,
+                            status: .unavailable, reportedPIDs: [])
+        }
+        guard succeeded, sampleTime != nil else {
             return Snapshot(bytesIn: [:], bytesOut: [:], packetsIn: [:], packetsOut: [:], hasPackets: false, status: .pending, reportedPIDs: [])
         }
         return Snapshot(bytesIn: inAcc.values, bytesOut: outAcc.values,
@@ -86,14 +97,46 @@ public final class NettopMonitor: @unchecked Sendable {
                         status: nil, reportedPIDs: lastPIDs, sampleTime: sampleTime)
     }
 
-    private func runOnce() {
+    func resetBaseline() {
+        lock.lock(); defer { lock.unlock() }
+        generation &+= 1
+        running = false
+        lastStart = -.infinity
+        sampleTime = nil
+        inAcc.resetBaseline(); outAcc.resetBaseline()
+        packetsInAcc.resetBaseline(); packetsOutAcc.resetBaseline()
+    }
+
+    /// 手动刷新和导出独享的计数器副本，不推进定时采样的累计量或时间戳。
+    func oneShotCopy() -> NettopMonitor {
+        let copy = NettopMonitor()
+        lock.lock(); defer { lock.unlock() }
+        copy.inAcc = inAcc; copy.outAcc = outAcc
+        copy.packetsInAcc = packetsInAcc; copy.packetsOutAcc = packetsOutAcc
+        copy.useColumnArguments = useColumnArguments
+        return copy
+    }
+
+    /// 只在专用副本上调用。
+    func readOnce() -> Snapshot {
+        runOnce(token: generation, startedAt: ProcessInfo.processInfo.systemUptime)
+        if !succeeded && useColumnArguments {
+            useColumnArguments = false
+            runOnce(token: generation, startedAt: ProcessInfo.processInfo.systemUptime)
+        }
+        return currentSnapshot()
+    }
+
+    private func runOnce(token: UInt64, startedAt: TimeInterval) {
         lock.lock()
+        guard token == generation else { lock.unlock(); return }
         let columns = useColumnArguments
         lock.unlock()
         let arguments = ["-P", "-L", "1", "-x", "-n"] + (columns ? NettopParser.columnArguments : [])
         let output = Self.run(arguments: arguments, timeout: 8)
         let parsed = output.flatMap(NettopParser.parse)
         lock.lock()
+        guard token == generation else { lock.unlock(); return }
         defer {
             running = false
             lock.unlock()
@@ -119,7 +162,7 @@ public final class NettopMonitor: @unchecked Sendable {
         }
         hasPackets = withPackets
         lastPIDs = Set(parsed.keys)
-        sampleTime = ProcessInfo.processInfo.systemUptime
+        sampleTime = startedAt
     }
 
     /// 运行一次 nettop，超时则结束它。返回标准输出文本。
@@ -139,7 +182,7 @@ public final class NettopMonitor: @unchecked Sendable {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         timer.cancel()
-        guard process.terminationReason == .exit else { return nil }
+        guard process.terminationReason == .exit, process.terminationStatus == 0 else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -258,38 +301,33 @@ public enum WindowOwners {
 /// 可执行文件的代码签名中是否带 `com.apple.security.app-sandbox` 权利。按路径缓存；
 /// 每次最多解析少量新路径，避免首次采样卡顿。
 public final class SandboxCache: @unchecked Sendable {
-    private var cache: [String: Bool] = [:]
-    private let lock = NSLock()
+    private let cache = NSCache<NSString, NSNumber>()
 
-    public init() {}
+    public init() {
+        cache.countLimit = 2048
+    }
 
     public func lookup(_ path: String?, budget: inout Int) -> Measured<Bool> {
         guard let path, !path.isEmpty else { return .unavailable }
-        lock.lock()
-        if let v = cache[path] {
-            lock.unlock()
-            return .value(v)
-        }
-        lock.unlock()
+        let key = path as NSString
+        if let cached = cache.object(forKey: key) { return .value(cached.boolValue) }
         guard budget > 0 else { return .pending }
         budget -= 1
         let value = Self.isSandboxed(path)
-        lock.lock()
-        cache[path] = value
-        lock.unlock()
+        cache.setObject(NSNumber(value: value), forKey: key)
         return .value(value)
     }
 
     static func isSandboxed(_ path: String) -> Bool {
         var staticCode: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &staticCode) == errSecSuccess, let code = staticCode else {
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path, isDirectory: false) as CFURL, [], &staticCode) == errSecSuccess, let code = staticCode else {
             return false
         }
         var infoRef: CFDictionary?
-        let flags = SecCSFlags(rawValue: kSecCSSigningInformation | kSecCSRequirementInformation)
-        guard SecCodeCopySigningInformation(code, flags, &infoRef) == errSecSuccess,
-              let info = infoRef as? [String: Any],
-              let entitlements = info[kSecCodeInfoEntitlementsDict as String] as? [String: Any] else {
+        // EntitlementsDict 属于基础信息，逐进程查询无需构造证书链和指定要求。
+        guard SecCodeCopySigningInformation(code, [], &infoRef) == errSecSuccess,
+              let info = infoRef as NSDictionary?,
+              let entitlements = info[kSecCodeInfoEntitlementsDict] as? NSDictionary else {
             return false
         }
         return (entitlements["com.apple.security.app-sandbox"] as? Bool) == true

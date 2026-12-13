@@ -95,8 +95,8 @@ public enum CPUUsageCalculator {
 ///
 /// 以 `ProcessIdentity`（PID + 启动时间）为键保存上一轮的计数，PID 被复用时不会把
 /// 两个不同进程的计数拿来做差。
-public struct ProcessMetricsEngine {
-    struct Previous {
+public struct ProcessMetricsEngine: Sendable {
+    struct Previous: Sendable {
         var timestamp: TimeInterval
         var cpuNanos: UInt64?
         var diskRead: UInt64?
@@ -162,8 +162,12 @@ public struct ProcessMetricsEngine {
             let (wakeRate, _) = Self.rate(current: x.idleWakeups, previous: prev?.idleWakeups, interval: interval)
             let (energyRate, energyDelta) = Self.rate(current: x.energyNanojoules, previous: prev?.energy, interval: interval)
             // 网络和 GPU 的读数不是每轮都更新：同一份读数沿用上一次的速率，有新读数时按两次读数的真实间隔计算。
-            let netHeld = x.networkSampleTime != nil && x.networkSampleTime == prev?.netStamp
-            let netInterval = Self.sourceInterval(x.networkSampleTime, prev?.netStamp, fallback: interval)
+            // nettop 临时失败时只保留该进程上次成功的计数和来源时刻；本轮仍显示读取失败。
+            // 暂停更新会 reset，暂停历史由 HistoryWindow 单独划定边界，不在这里跨身份补差。
+            let netFailed = x.networkBytesIn.status == .unavailable && x.networkBytesOut.status == .unavailable
+            let netStamp = x.networkSampleTime ?? timestamp
+            let netHeld = !netFailed && x.networkSampleTime != nil && netStamp == prev?.netStamp
+            let netInterval = Self.sourceInterval(netStamp, prev?.netStamp, fallback: interval)
             let (netInRate, netInDelta) = netHeld ? (prev?.netInRate ?? .pending, nil)
                 : Self.rate(current: x.networkBytesIn, previous: prev?.netIn, interval: netInterval)
             let (netOutRate, netOutDelta) = netHeld ? (prev?.netOutRate ?? .pending, nil)
@@ -223,12 +227,12 @@ public struct ProcessMetricsEngine {
                 diskWrite: s.diskWrittenBytes.value,
                 idleWakeups: x.idleWakeups.value,
                 energy: x.energyNanojoules.value,
-                netIn: x.networkBytesIn.value,
-                netOut: x.networkBytesOut.value,
-                pktIn: x.networkPacketsIn.value,
-                pktOut: x.networkPacketsOut.value,
+                netIn: netFailed ? prev?.netIn : x.networkBytesIn.value,
+                netOut: netFailed ? prev?.netOut : x.networkBytesOut.value,
+                pktIn: netFailed ? prev?.pktIn : x.networkPacketsIn.value,
+                pktOut: netFailed ? prev?.pktOut : x.networkPacketsOut.value,
                 gpuTime: x.gpuTimeNanos.value,
-                netStamp: x.networkSampleTime,
+                netStamp: netFailed ? prev?.netStamp : netStamp,
                 gpuStamp: x.gpuSampleTime,
                 netInRate: netInRate,
                 netOutRate: netOutRate,

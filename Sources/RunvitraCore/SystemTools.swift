@@ -56,26 +56,26 @@ public enum TopParser {
 
     /// 解析 top 日志模式的输出，返回最后一次采样的表格。只有一次采样时 %CPU 不可信，置为 nil。
     /// 返回 nil 表示没有找到可识别的表头。
-    public static func parse(_ text: String) -> [Int32: TopProcessStats]? {
-        var tables: [[Int32: TopProcessStats]] = []
+    public static func parse(_ text: String, hasPreviousSample: Bool = false, includePower: Bool = true) -> [Int32: TopProcessStats]? {
+        var sampleCount = 0
         var columns: [String: Int]?
         var current: [Int32: TopProcessStats] = [:]
 
         for line in text.split(whereSeparator: \.isNewline) {
-            let fields = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-            guard let first = fields.first else { continue }
+            let tokens = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard let first = tokens.first else { continue }
             if first == "PID" {
-                if columns != nil { tables.append(current) }
+                sampleCount += 1
                 var map: [String: Int] = [:]
-                for (i, name) in fields.enumerated() { map[name] = i }
+                for (i, name) in tokens.enumerated() { map[String(name)] = i }
                 columns = map
-                current = [:]
+                current.removeAll(keepingCapacity: true)
                 continue
             }
-            guard let columns, let pid = Int32(first), fields.count >= columns.count else { continue }
+            guard let columns, let pid = Int32(first), tokens.count >= columns.count else { continue }
             func field(_ name: String) -> String? {
-                guard let i = columns[name], i < fields.count else { return nil }
-                return stripMarker(fields[i])
+                guard let i = columns[name], i < tokens.count else { return nil }
+                return stripMarker(String(tokens[i]))
             }
             current[pid] = TopProcessStats(
                 cpuPercent: field("%CPU").flatMap(Double.init),
@@ -84,21 +84,19 @@ public enum TopParser {
                 compressedBytes: field("CMPRS").flatMap(parseBytes),
                 ports: field("#PORTS").flatMap { Int($0) },
                 threads: field("#TH").flatMap { Int($0.split(separator: "/").first ?? "") },
-                power: field("POWER").flatMap(Double.init),
+                power: includePower ? field("POWER").flatMap(Double.init) : nil,
                 purgeableBytes: field("PURG").flatMap(parseBytes)
             )
         }
         guard columns != nil else { return nil }
-        tables.append(current)
-        guard var last = tables.last else { return nil }
-        if tables.count < 2 {
+        if sampleCount < 2 && !hasPreviousSample {
             // 只有一次采样时 %CPU 和 POWER 没有时间区间可言，top 填的是 0，不可信。
-            for key in last.keys {
-                last[key]?.cpuPercent = nil
-                last[key]?.power = nil
+            for key in current.keys {
+                current[key]?.cpuPercent = nil
+                current[key]?.power = nil
             }
         }
-        return last
+        return current
     }
 
     /// top 在数值后面加 + / - 表示与上次相比的变化方向。
@@ -266,6 +264,48 @@ public struct TopCPUTracker: Sendable {
     }
 }
 
+/// TIME 是进程自启动以来的累计量，不能把百分比按界面周期反推为历史用量。
+/// 同一份 top 表格被多次消费时保留实时值，但只产生一次增量。仅补 libproc 无权限的记录。
+public struct TopTimeDeltas: Sendable {
+    private struct Reading: Sendable {
+        let nanos: UInt64
+        let percent: Double?
+    }
+    private var previous: [ProcessIdentity: Reading] = [:]
+    private var stamp: TimeInterval?
+
+    public init() {}
+
+    public mutating func apply(to records: inout [ProcessRecord], sampleTime: TimeInterval) {
+        let elapsed = stamp.map { sampleTime - $0 }
+        let fresh = elapsed.map { $0 > 0 } ?? true
+        var next: [ProcessIdentity: Reading] = [:]
+        if fresh { next.reserveCapacity(previous.count) }
+        for i in records.indices where records[i].topFilledFields.contains(.cpuTime) {
+            let id = records[i].identity
+            guard let seconds = records[i].cpuTimeTotal.value, seconds.isFinite, seconds >= 0,
+                  let nanos = UInt64(exactly: (seconds * 1_000_000_000).rounded()) else { continue }
+            let old = previous[id]
+            var percent = records[i].cpuCorePercent.value
+            if fresh {
+                if let old, let elapsed, nanos >= old.nanos {
+                    let delta = nanos - old.nanos
+                    if records[i].cpuDeltaNanos == nil { records[i].cpuDeltaNanos = delta }
+                    if percent == nil && elapsed >= 0.5 { percent = Double(delta) / elapsed / 10_000_000 }
+                }
+                next[id] = Reading(nanos: nanos, percent: percent)
+            } else if elapsed == 0 && percent == nil {
+                percent = old?.percent
+            }
+            if records[i].cpuCorePercent.status == .denied, let percent {
+                records[i].cpuCorePercent = .value(percent)
+                records[i].topFilledFields.insert(.cpu)
+            }
+        }
+        if fresh { previous = next; stamp = sampleTime }
+    }
+}
+
 public enum TopMerge {
     /// - Parameters:
     ///   - stats: 最近一次 top 采样；nil 表示还没有数据或 top 不可用（见 `status`）。
@@ -274,7 +314,8 @@ public enum TopMerge {
     /// 被压缩内存、Mach 端口数、能耗分数对所有进程都来自 top。CPU、CPU 时间、内存、线程数
     /// 只在 libproc 无权限读取时用 top 的值补上，并在 `topFilledFields` 里记下来源。
     /// top 的数据比本轮采样最多早一个 top 周期；在那之后才启动的进程显示「等待首次采样」。
-    public static func apply(_ stats: [Int32: TopProcessStats]?, status: MeasurementStatus, to records: inout [ProcessRecord]) {
+    public static func apply(_ stats: [Int32: TopProcessStats]?, status: MeasurementStatus, to records: inout [ProcessRecord],
+                             sampledAt: Date? = nil, includePower: Bool = true) {
         for i in records.indices {
             guard let stats else {
                 let s: MeasurementStatus = status == .measured ? .unavailable : status
@@ -284,7 +325,7 @@ public enum TopMerge {
                 records[i].activity.purgeableMemory = .withoutValue(s)
                 continue
             }
-            guard let t = stats[records[i].pid] else {
+            guard let t = stats[records[i].pid], sampledAt.map({ records[i].startDate <= $0 }) ?? true else {
                 records[i].activity.compressedMemory = .pending
                 records[i].activity.machPorts = .pending
                 records[i].activity.powerScore = .pending
@@ -294,7 +335,7 @@ public enum TopMerge {
             records[i].activity.compressedMemory = t.compressedBytes.map { .value($0) } ?? .unavailable
             records[i].activity.machPorts = t.ports.map { .value($0) } ?? .unavailable
             // 能耗分数只在 top 采样两次时有（打开能耗视图时）；其余时候等下一次两次采样。
-            records[i].activity.powerScore = t.power.map { .value($0) } ?? .pending
+            records[i].activity.powerScore = includePower ? (t.power.map { .value($0) } ?? .pending) : .pending
             records[i].activity.purgeableMemory = t.purgeableBytes.map { .value($0) } ?? .unsupported
 
             if records[i].cpuCorePercent.status == .denied, let v = t.cpuPercent {

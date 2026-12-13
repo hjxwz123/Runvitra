@@ -58,6 +58,17 @@ final class TopParserTests: XCTestCase {
         XCTAssertEqual(TopParser.arguments(keys: ["pid"], samples: 1), ["-l", "1", "-stats", "pid"])
     }
 
+    func testStreamSampleRetainsCPUAndPowerAfterBaseline() throws {
+        let laterSample = """
+        PID   %CPU TIME     MEM    CMPRS PURG #PORTS #TH   POWER
+        42    12.5 00:01.25 1G     0B    16K  10     2     13.5
+        """
+        let table = try XCTUnwrap(TopParser.parse(laterSample, hasPreviousSample: true))
+        XCTAssertEqual(table[42]?.cpuPercent, 12.5)
+        XCTAssertEqual(table[42]?.power, 13.5)
+        XCTAssertEqual(table[42]?.memoryBytes, 1024 * 1024 * 1024)
+    }
+
     func testCPUFromTimeDeltaBetweenSingleSamples() {
         var tracker = TopCPUTracker()
         var first: [Int32: TopProcessStats] = [1: TopProcessStats(cpuTimeSeconds: 100), 2: TopProcessStats(cpuTimeSeconds: 50)]
@@ -135,6 +146,40 @@ final class TopMergeTests: XCTestCase {
         XCTAssertEqual(records[2].activity.machPorts.status, .pending)
         XCTAssertEqual(records[2].cpuCorePercent.status, .denied)
         XCTAssertEqual(records[2].activity.purgeableMemory.status, .pending)
+    }
+
+    func testStreamCPUIsIndependentOfDeliveryTime() throws {
+        let later = "PID %CPU TIME POWER\n20 37.5 00:04.11 16.0\n"
+        let stats = try XCTUnwrap(TopParser.parse(later, hasPreviousSample: true, includePower: false))
+        XCTAssertEqual(stats[20]?.cpuPercent, 37.5)
+        XCTAssertNil(stats[20]?.power)
+    }
+
+    func testTopTimeCountedOnceAndNeverInheritedAcrossIdentities() {
+        var tracker = TopTimeDeltas()
+        func tick(_ time: Double, _ seconds: Double, _ start: UInt64 = 1, _ percent: Double? = nil) -> ProcessRecord {
+            var rows = [record(pid: 20, denied: true)]
+            rows[0].identity = ProcessIdentity(pid: 20, startMicroseconds: start)
+            TopMerge.apply([20: TopProcessStats(cpuPercent: percent, cpuTimeSeconds: seconds)], status: .measured, to: &rows)
+            tracker.apply(to: &rows, sampleTime: time)
+            return rows[0]
+        }
+        XCTAssertNil(tick(1, 52).cpuDeltaNanos)
+        let native = tick(7, 52.37, 1, 6.2)
+        XCTAssertEqual(native.cpuDeltaNanos, 370_000_000)
+        XCTAssertEqual(native.cpuCorePercent.value, 6.2)
+        XCTAssertNil(tick(7, 52.37).cpuDeltaNanos)
+        let fallback = tick(13, 55.37)
+        XCTAssertEqual(fallback.cpuCorePercent.value, 50)
+        XCTAssertEqual(fallback.cpuDeltaNanos, 3_000_000_000)
+        XCTAssertEqual(tick(13, 55.37).cpuCorePercent.value, 50)
+        XCTAssertNil(tick(19, 66, 2).cpuDeltaNanos)
+        XCTAssertNil(tick(25, 6, 2).cpuDeltaNanos)
+        var rows = [record(pid: 20, denied: true)]
+        TopMerge.apply([20: TopProcessStats(cpuTimeSeconds: 80, memoryBytes: 999)], status: .measured,
+                       to: &rows, sampledAt: Date(timeIntervalSince1970: 0))
+        XCTAssertNil(rows[0].memoryFootprint.value)
+        XCTAssertTrue(rows[0].topFilledFields.isEmpty)
     }
 
     func testWithoutTopData() {

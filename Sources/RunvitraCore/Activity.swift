@@ -586,8 +586,13 @@ public struct MonotonicCounterAccumulator<Key: Hashable>: Sendable where Key: Se
 
     public var values: [Key: UInt64] { accumulated }
 
+    /// 暂停更新后保留已测的累计值，但不把暂停期的增长算在恢复后的第一轮。
+    public mutating func resetBaseline() { lastRaw.removeAll(keepingCapacity: true) }
+
     /// 删除不再存在的键。
     public mutating func retain(_ keys: Set<Key>) {
+        // 两个字典在 update 中始终写入相同的键。进程未退出时复用现有存储。
+        guard accumulated.keys.contains(where: { !keys.contains($0) }) else { return }
         lastRaw = lastRaw.filter { keys.contains($0.key) }
         accumulated = accumulated.filter { keys.contains($0.key) }
     }

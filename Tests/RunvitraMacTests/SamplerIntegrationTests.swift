@@ -3,6 +3,49 @@ import XCTest
 @testable import RunvitraCore
 @testable import RunvitraMac
 
+final class TopStreamDecoderTests: XCTestCase {
+    func testSplitLinesAndMultipleSamplesInOneChunk() {
+        var decoder = TopStreamDecoder()
+        var snapshots: [[Int32: TopProcessStats]] = []
+        let first = "Processes: 2 total, 2 sleeping\nPID %CPU TIME POWER\n1 0 00:02 0\n2 0 00:01 0\n"
+        let next = "Processes: 1 total, 1 running\nPID %CPU TIME POWER\n2 12.5 00:02 13.5\n"
+        func publish(_ text: String, _ hasPrevious: Bool) {
+            snapshots.append(TopParser.parse(text, hasPreviousSample: hasPrevious) ?? [:])
+        }
+        for byte in first.utf8 { decoder.append(Data([byte]), publish: publish) }
+        XCTAssertEqual(snapshots.count, 1)
+        XCTAssertEqual(snapshots.first?.count, 2)
+        XCTAssertNil(snapshots.first?[1]?.power)
+        decoder.append(Data((next + next).utf8), publish: publish)
+        XCTAssertEqual(snapshots.count, 3)
+        XCTAssertNil(snapshots.last?[1])
+        XCTAssertEqual(snapshots.last?[2]?.cpuPercent, 12.5)
+        XCTAssertEqual(snapshots.last?[2]?.power, 13.5)
+    }
+
+    func testShortTableAndNextTableRetainTheirOwnTimes() {
+        var decoder = TopStreamDecoder()
+        var times = [String]()
+        var cpu = [Double?]()
+        let text = "Processes: 2 total\n2026/12/13 01:02:03\nPID %CPU TIME\n1 0 00:01\n" +
+                   "Processes: 1 total\n2026/12/13 01:02:09\nPID %CPU TIME\n1 19.8 00:02\n"
+        decoder.appendTimed(Data(text.utf8)) { table, previous, time in
+            times.append(time ?? "")
+            cpu.append(TopParser.parse(table, hasPreviousSample: previous, includePower: false)?[1]?.cpuPercent)
+        }
+        XCTAssertEqual(times, ["2026/12/13 01:02:03", "2026/12/13 01:02:09"])
+        XCTAssertEqual(cpu, [nil, 19.8])
+    }
+
+    func testProcessExitsDuringSample() {
+        var decoder = TopStreamDecoder()
+        var snapshots: [String] = []
+        let text = "Processes: 2 total\nPID TIME\n1 00:01\nProcesses: 1 total\nPID TIME\n2 00:03\n"
+        decoder.append(Data(text.utf8)) { table, _ in snapshots.append(table) }
+        XCTAssertEqual(snapshots, ["PID TIME\n1 00:01\n", "PID TIME\n2 00:03\n"])
+    }
+}
+
 /// 在真实 macOS 上运行的集成测试（CI 的 macOS runner）。验证系统接口确实返回了合理的数据。
 final class ProcessSamplerTests: XCTestCase {
     func testSamplesOwnProcessWithMeasuredValues() throws {
@@ -82,6 +125,29 @@ final class SystemSamplerTests: XCTestCase {
         let interfaces = NetworkSampler().sample()
         XCTAssertTrue(interfaces.contains { $0.kind == .loopback }, "lo0 is always present")
         _ = GPUSampler().sample()
+    }
+
+    @MainActor
+    func testPausedRefreshWaitsForToolsAndPublishesOnlyOnce() throws {
+        let finished = expectation(description: "both requests completed")
+        finished.expectedFulfillmentCount = 2
+        var results: [SamplingResult] = []
+        let service = SamplingService { results.append($0) }
+        defer { service.stop() }
+        service.stop()
+        service.sampleOnce { finished.fulfill() }
+        service.sampleOnce { finished.fulfill() }
+        wait(for: [finished], timeout: 45)
+        XCTAssertEqual(results.count, 1)
+        let result = try XCTUnwrap(results.first)
+        XCTAssertEqual(result.sequence, 1)
+        let own = try XCTUnwrap(result.processes.first { $0.pid == getpid() })
+        XCTAssertNotNil(own.cpuCorePercent.value)
+        XCTAssertNotNil(result.system.cpu.value)
+        XCTAssertNotEqual(own.activity.networkReceivedTotal.status, .pending)
+        XCTAssertNotEqual(own.activity.machPorts.status, .pending)
+        if result.topSampleTime != nil { XCTAssertNotNil(own.activity.machPorts.value) }
+        if result.networkSampleTime != nil { XCTAssertNotNil(own.activity.networkReceivedTotal.value) }
     }
 
     func testSamplingServiceDeliversResults() {

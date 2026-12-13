@@ -107,7 +107,7 @@ final class SnapshotDriver {
             for lens in ProcessLens.allCases where lens != .overview {
                 model.processLens = lens
                 await sleep(1.6)
-                // 能耗分数要等 top 采样两次（打开能耗透镜后约 1–3 秒）。
+                // 能耗分数从连续采样的第二份表格开始有值。
                 if lens == .energy {
                     await waitUntil(8) { (model.store.result?.processes ?? []).contains { $0.activity.powerScore.value != nil } }
                     await sleep(0.4)
@@ -594,6 +594,7 @@ final class SnapshotDriver {
         var me = rusage()
         getrusage(RUSAGE_SELF, &me)
         var children = rusage()
+        // RUSAGE_CHILDREN 只包含已经退出并被回收的子进程，不含正在连续采样的 top。
         getrusage(RUSAGE_CHILDREN, &children)
         var info = rusage_info_v6()
         let ok = withUnsafeMutablePointer(to: &info) { p in
@@ -642,7 +643,7 @@ final class SnapshotDriver {
         info("CPU 细分（\(label)）", String(format: "主线程 %.1f%%（其中处理采样结果 %.1f%%%@）· 其他线程 %.1f%% · 重绘：%@",
                                          mainPercent, processingPercent, timings.isEmpty ? "" : "，" + timings,
                                          selfPercentOf(a, b, wall) - mainPercent, redraws.isEmpty ? "无" : redraws))
-        info("CPU 占用（\(label)）", String(format: "Runvitra %.1f%% · 子进程 %.1f%% · 唤醒 %.0f 次/秒 · 采样 %d 次、平均 %.0f ms%@",
+        info("CPU 占用（\(label)）", String(format: "Runvitra %.1f%% · 已回收子进程 %.1f%%（不含运行中的 top）· 唤醒 %.0f 次/秒 · 采样 %d 次、平均 %.0f ms%@",
                                            selfPercent, childPercent, Double(b.wakeups &- a.wakeups) / wall, durations.count, average * 1000,
                                            b.energyNJ > a.energyNJ ? String(format: " · 能耗 %.2f W", Double(b.energyNJ - a.energyNJ) / 1e9 / wall) : ""))
         return selfPercent + childPercent
@@ -681,7 +682,7 @@ final class SnapshotDriver {
         model.processLens = .network
         await sleep(3)
         await measureCPU(model, "进程页 · 网络透镜")
-        // 平时 top 只采样一次（没有能耗分数）；打开能耗透镜后改为采样两次，几秒内应有实测值。
+        // 仅在能耗透镜上消费相邻两次采样得出的 POWER。
         model.processLens = .energy
         await waitUntil(10) { (model.store.result?.processes ?? []).contains { $0.activity.powerScore.value != nil } }
         let scored = (model.store.result?.processes ?? []).filter { $0.activity.powerScore.value != nil }.count
@@ -707,6 +708,9 @@ final class SnapshotDriver {
             check("后台运行：主窗口存在", false)
             return
         }
+        let foreground = model.samplingProfile()
+        let sequenceBeforeClose = model.store.result?.sequence ?? 0
+        let coverageBeforeClose = model.history.database.coverage.last?.end ?? .distantPast
         let wantsBackground = model.keepsRunningInBackground
         check("后台运行：默认开启", wantsBackground)
         check("后台运行：关闭最后一个窗口时不退出", NSApp.delegate?.applicationShouldTerminateAfterLastWindowClosed?(NSApp) == false)
@@ -716,16 +720,22 @@ final class SnapshotDriver {
         check("后台运行：点按关闭按钮后窗口关闭、应用仍在运行", closed, "激活策略 \(NSApp.activationPolicy().rawValue)")
         check("后台运行：程序坞图标隐藏（accessory）", NSApp.activationPolicy() == .accessory)
         await sleep(3)
-        let samples = model.performance.cpu.values.compactMap { $0 }.count
+        let closedSequence = model.store.result?.sequence ?? 0
         await sleep(4)
-        check("后台运行：继续采样", model.performance.cpu.values.compactMap { $0 }.count >= samples, "")
         memory(model, "后台")
         let rendersBeforeClosed = RenderCounter.counts
         await measureCPU(model, "关闭窗口后")
         let closedRedraws = ["ProcessesView", "LensBar", "PulseCard", "PerformanceView"]
             .map { (RenderCounter.counts[$0] ?? 0) - (rendersBeforeClosed[$0] ?? 0) }.reduce(0, +)
         check("关闭窗口后主窗口的视图不再重绘", closedRedraws == 0, "\(closedRedraws) 次")
-        check("关闭窗口后只采整机指标", !model.samplingProfile().processes)
+        if model.settings.historyEnabled && model.settings.historyInBackground && !model.history.pausedByUser {
+            check("关窗后保持前台逐进程采样档位", foreground.processes && model.samplingProfile() == foreground)
+            check("关窗后继续产生逐进程快照", (model.store.result?.sequence ?? 0) > max(closedSequence, sequenceBeforeClose))
+            check("关窗后应用历史覆盖时间继续增加", model.history.state.isRecording &&
+                  (model.history.database.coverage.last?.end ?? .distantPast) > coverageBeforeClose)
+        } else {
+            check("未启用后台记录时不累计资源历史", !model.history.state.isRecording)
+        }
         model.showMainWindow()
         await waitUntil(5) { model.window?.isVisible == true }
         check("后台运行：从菜单栏重新打开主窗口", model.window?.isVisible == true && NSApp.activationPolicy() == .regular)
@@ -733,15 +743,20 @@ final class SnapshotDriver {
         shot(model.window, "reopened-light")
         memory(model, "重新打开后")
 
-        // 最小化：窗口不在屏幕上时按后台档位采样，进程表和性能图不重绘；还原后立即恢复。
+        // 最小化只暂停主窗口绘制，不中断历史。
         if let window = model.window {
+            let beforeMiniaturize = model.samplingProfile()
+            let lastCoverage = model.history.database.coverage.last?.end ?? .distantPast
             window.miniaturize(nil)
             await waitUntil(6) { !model.mainWindowOnScreen }
-            check("最小化后按后台档位采样", !model.uiActive && !model.samplingProfile().processes,
-                  "窗口在屏幕上：\(model.mainWindowOnScreen)")
+            check("最小化后主窗口不可见", !model.uiActive)
             await sleep(2)
             let before = RenderCounter.counts
             await measureCPU(model, "最小化后", seconds: 12)
+            if model.settings.historyEnabled && !model.history.pausedByUser {
+                check("最小化不中断采样和应用历史", model.samplingProfile() == beforeMiniaturize &&
+                      (model.history.database.coverage.last?.end ?? .distantPast) > lastCoverage)
+            }
             let tableRedraws = (RenderCounter.counts["ProcessesView"] ?? 0) - (before["ProcessesView"] ?? 0)
             check("最小化后进程表不重绘", tableRedraws == 0, "\(tableRedraws) 次")
             window.deminiaturize(nil)
@@ -956,7 +971,7 @@ final class SnapshotDriver {
     /// top：被压缩内存、Mach 端口数对所有进程可读；其他用户（root）的进程 CPU / 内存由 top 补上，
     /// 其余读不到的项仍是「无权限」而不是 0。
     private func topTests(_ model: AppModel) async {
-        // top 每几秒运行一次、只采样一次时，root 进程的 CPU 要等第二次运行（用 TIME 的差值计算）。
+        // 普通视图用相邻两份 top 表格的 TIME 差值补齐 root 进程的 CPU。
         await waitUntil(20) {
             (model.store.result?.processes ?? []).contains { $0.uid == 0 && $0.topFilledFields.contains(.memory) }
                 && (model.store.result?.processes ?? []).contains { $0.uid == 0 && $0.topFilledFields.contains(.cpu) }

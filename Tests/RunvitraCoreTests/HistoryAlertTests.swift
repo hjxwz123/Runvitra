@@ -9,6 +9,44 @@ final class HistoryTests: XCTestCase {
                      usage: HistoryUsage(cpuNanos: cpu, diskReadBytes: read, peakMemoryBytes: 100, observedSeconds: 1))
     }
 
+    func testRecordingBoundaryRejectsCachedAndStraddlingDeltas() throws {
+        var window = HistoryWindow(start: 100)
+        XCTAssertNil(window.advance(at: 99, networkTime: 98, topTime: 92))
+        XCTAssertNil(window.advance(at: 101, networkTime: 98, topTime: 92))
+        let baseline = try XCTUnwrap(window.advance(at: 102, networkTime: 101, topTime: 100))
+        XCTAssertTrue(baseline.newSegment)
+        var denied = Fixtures.record(pid: 8, cpuDelta: 900)
+        denied.topFilledFields = [.cpuTime]
+        denied.networkDelta = 500
+        let own = Fixtures.record(pid: 9, cpuDelta: 33)
+        let rows = [ProcessSection(category: .system, items: [.single(denied), .single(own)])]
+        let first = HistoryDeltaBuilder.deltas(from: rows, interval: 1, window: baseline)
+        XCTAssertEqual(first.reduce(0) { $0 + $1.usage.cpuNanos }, 33)
+        XCTAssertTrue(first.allSatisfy { $0.usage.networkBytes == nil })
+        let cached = try XCTUnwrap(window.advance(at: 103, networkTime: 101, topTime: 100))
+        XCTAssertFalse(cached.includeNetwork)
+        XCTAssertFalse(cached.includeTopCPU)
+        let live = try XCTUnwrap(window.advance(at: 109, networkTime: 107, topTime: 106))
+        let next = HistoryDeltaBuilder.deltas(from: rows, interval: 1, window: live)
+        XCTAssertEqual(next.reduce(0) { $0 + $1.usage.cpuNanos }, 933)
+        XCTAssertEqual(next.compactMap { $0.usage.networkBytes }, [500])
+        XCTAssertFalse(live.newSegment)
+        var db = HistoryDatabase(createdAt: t0)
+        db.record([], at: t0, interval: 1)
+        db.record([], at: t0.addingTimeInterval(1.5), interval: 1, newSegment: baseline.newSegment)
+        XCTAssertEqual(db.coverage.count, 2)
+        XCTAssertEqual(db.coverage.reduce(0) { $0 + $1.duration }, 2)
+    }
+
+    func testPauseRebasesRawCountersButKeepsAccumulatedNetwork() {
+        var counter = MonotonicCounterAccumulator<Int32>()
+        counter.update([42: 50])
+        XCTAssertEqual(counter.update([42: 80])[42], 30)
+        counter.resetBaseline()
+        XCTAssertEqual(counter.update([42: 40_000])[42], 30)
+        XCTAssertEqual(counter.update([42: 40_050])[42], 80)
+    }
+
     func testRecordsIntoHourlyBuckets() {
         var db = HistoryDatabase(createdAt: t0)
         db.record([delta("app:a", cpu: 1_000_000_000)], at: t0, interval: 1)
@@ -76,6 +114,96 @@ final class HistoryTests: XCTestCase {
         db.clear(now: t0)
         XCTAssertTrue(db.buckets.isEmpty)
         XCTAssertTrue(db.coverage.isEmpty)
+    }
+
+    func testRecentAppLaunchesIgnorePollingOrderAndDuplicatePIDs() throws {
+        var db = HistoryDatabase(createdAt: t0)
+        let a = Fixtures.app(pid: 10, name: "Foo", bundle: "/Applications/Foo.app", id: "com.foo")
+        let b = Fixtures.app(pid: 11, name: "Foo 2", bundle: nil, id: "com.foo")
+        let helper = Fixtures.app(pid: 12, name: "Helper", bundle: nil, id: "com.foo", regular: false)
+        let samples = [[a, b], [a, b], [b, a], [b, a, b, helper]]
+        for (index, apps) in samples.enumerated() {
+            let now = t0.addingTimeInterval(Double(index))
+            db.observeApps(apps, at: now)
+            let record = try XCTUnwrap(db.recentApps?[a.historyKey])
+            XCTAssertEqual(record.launches, 2)
+            XCTAssertEqual(record.firstSeen, t0)
+            XCTAssertEqual(record.lastSeen, now)
+            XCTAssertEqual(record.lastPID, apps.last(where: { $0.isRegular })?.pid)
+            XCTAssertEqual(record.bundlePath, a.bundlePath)
+        }
+        XCTAssertEqual(db.recentApps?.count, 1)
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.name, b.name)
+        XCTAssertEqual(db.appsCoveredSeconds(last: 60, now: t0.addingTimeInterval(3)), 3)
+        XCTAssertTrue(db.coverage.isEmpty)
+    }
+
+    func testRecentAppPIDDisappearanceAndReturnAcrossCodableRoundTrips() throws {
+        var db = HistoryDatabase(createdAt: t0)
+        let a = Fixtures.app(pid: 10, name: "Foo", bundle: "/Applications/Foo.app")
+        let b = Fixtures.app(pid: 11, name: "Foo", bundle: a.bundlePath)
+        let c = Fixtures.app(pid: 12, name: "Foo", bundle: a.bundlePath)
+        db.observeApps([a, b], at: t0)
+        db = try JSONDecoder().decode(HistoryDatabase.self, from: JSONEncoder().encode(db))
+        db.observeApps([b, a], at: t0.addingTimeInterval(1))
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.launches, 2)
+        db.observeApps([b, c], at: t0.addingTimeInterval(2))
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.launches, 3)
+        db.observeApps([a, c, b], at: t0.addingTimeInterval(3))
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.launches, 4, "只有中断后返回的 a 算新启动")
+
+        let now = t0.addingTimeInterval(4)
+        db.observeApps([], at: now)
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.lastPID, b.pid)
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.lastSeen, t0.addingTimeInterval(3))
+        db = try JSONDecoder().decode(HistoryDatabase.self, from: JSONEncoder().encode(db))
+        db.observeApps([b, b], at: now)
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.launches, 5, "观察到全部退出后，同 PID 重新出现也只计一次")
+    }
+
+    func testLegacyRecentAppRecordsUseLastPIDAndLastObservation() throws {
+        let json = """
+        {"version":1,"createdAt":0,"buckets":[],"labels":{},"coverage":[],
+         "appCoverage":[{"start":0,"end":10}],"recentApps":{
+            "app:foo":{"key":"app:foo","name":"Foo","firstSeen":0,"lastSeen":10,"lastPID":10,"launches":7},
+            "app:bar":{"key":"app:bar","name":"Bar","firstSeen":0,"lastSeen":9,"lastPID":20,"launches":3}
+         }}
+        """
+        var db = try JSONDecoder().decode(HistoryDatabase.self, from: Data(json.utf8))
+        let a = Fixtures.app(pid: 10, name: "Foo", bundle: nil, id: "foo")
+        let b = Fixtures.app(pid: 11, name: "Foo", bundle: nil, id: "foo")
+        let bar = Fixtures.app(pid: 20, name: "Bar", bundle: nil, id: "bar")
+        let now = Date(timeIntervalSinceReferenceDate: 11)
+        var withoutCoverage = db
+        withoutCoverage.appCoverage = nil
+        withoutCoverage.observeApps([bar], at: now)
+        XCTAssertEqual(withoutCoverage.recentApps?[bar.historyKey]?.launches, 3)
+
+        db.observeApps([b, a, bar], at: now)
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.launches, 8, "旧 lastPID 仍在运行，只加另一个实例")
+        XCTAssertEqual(db.recentApps?[bar.historyKey]?.launches, 4, "旧记录在上次观察时已经退出")
+        XCTAssertEqual(db.appsCoveredSeconds(last: 60, now: now), 11)
+    }
+
+    func testRecentAppClearAndTwelveHourExpiryResetLaunches() {
+        var db = HistoryDatabase(createdAt: t0)
+        let a = Fixtures.app(pid: 10, name: "Foo", bundle: nil, id: "foo")
+        let b = Fixtures.app(pid: 11, name: "Foo", bundle: nil, id: "foo")
+        db.observeApps([a, b], at: t0)
+        let start = t0.addingTimeInterval(1)
+        db.clear(now: start)
+        XCTAssertEqual(db, HistoryDatabase(createdAt: start))
+        db.observeApps([a, b], at: start)
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.launches, 2)
+        let boundary = start.addingTimeInterval(12 * 3600)
+        db.observeApps([], at: boundary)
+        XCTAssertEqual(db.recentApps(now: boundary).first?.launches, 2)
+        let expired = boundary.addingTimeInterval(1)
+        db.observeApps([], at: expired)
+        XCTAssertEqual(db.recentApps?.count, 0)
+        db.observeApps([b], at: expired)
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.launches, 1)
+        XCTAssertEqual(db.recentApps?[a.historyKey]?.firstSeen, expired)
     }
 
     func testDeltaBuilderGroupsHelpersIntoApp() {

@@ -224,7 +224,7 @@ final class PerformanceStore: ObservableObject {
         Task.detached(priority: .utility) {
             let list = DiskSampler.volumes()
             await MainActor.run { [weak self] in
-                guard let self else { return }
+                guard let self, self.volumes != list else { return }
                 if self.publishes { self.objectWillChange.send() }
                 self.volumes = list
             }
@@ -315,6 +315,10 @@ final class HistoryController: ObservableObject {
         var isRecording: Bool { self == .recording }
     }
 
+    /// 窗口不可见时仍照常记账；只暂停历史视图的汇总和重绘通知。
+    var publishes = true {
+        didSet { if publishes && !oldValue { revision += 1 } }
+    }
     /// 数据变化时递增，界面据此刷新（约每 5 秒一次，避免每次采样都重绘）。
     @Published private(set) var revision = 0
     @Published private(set) var lastError: String?
@@ -327,7 +331,9 @@ final class HistoryController: ObservableObject {
     private var lastPublish = Date.distantPast
     private var lastSave = Date()
     private var lastCompact = Date.distantPast
+    private var recordingWindow = HistoryWindow(start: ProcessInfo.processInfo.systemUptime)
     private var dirty = false
+    private let saveQueue = DispatchQueue(label: "Runvitra.history.save", qos: .utility)
     let fileURL: URL
 
     init() {
@@ -363,29 +369,37 @@ final class HistoryController: ObservableObject {
         } else {
             next = .recording
         }
-        if next != state { state = next }
+        if next != state {
+            if next == .recording { recordingWindow = HistoryWindow(start: ProcessInfo.processInfo.systemUptime) }
+            state = next
+        }
     }
 
     /// - Parameter usageSampled: 这一轮是否采了逐进程数据；没有时只记「最近的应用」，不把这段时间算作已采集。
-    func ingest(sections: [ProcessSection], apps: [AppDescriptor], interval: TimeInterval, date: Date, expectedInterval: TimeInterval, retentionDays: Int, usageSampled: Bool = true) {
+    func ingest(sections: [ProcessSection], result: SamplingResult, expectedInterval: TimeInterval, retentionDays: Int) {
+        let interval = result.interval, date = result.date
         // 「过去 12 小时内的应用」只记应用名称和起止时间：在后台运行（窗口关闭）时也记，
         // 用户暂停或在设置里关闭历史记录时不记。第一轮采样（interval 为 0）也记。
         if state != .pausedByUser && state != .disabledInSettings {
-            database.observeApps(apps, at: date, interval: max(interval, expectedInterval))
+            database.observeApps(result.apps, at: date, interval: max(interval, expectedInterval))
             dirty = true
         }
-        guard state == .recording, usageSampled else { return }
-        guard interval > 0 else { return }
-        // 系统睡眠等导致的长间隔：不把这段时间算作已采集。
-        guard interval <= max(10, expectedInterval * 3) else { return }
-        let deltas = HistoryDeltaBuilder.deltas(from: sections, interval: interval)
-        database.record(deltas, at: date, interval: interval)
+        guard state == .recording else { return }
+        guard result.processesSampled else {
+            recordingWindow = HistoryWindow(start: result.sampledAt)
+            return
+        }
+        if interval > max(10, expectedInterval * 3) { recordingWindow = HistoryWindow(start: result.sampledAt) }
+        guard let window = recordingWindow.advance(at: result.sampledAt, networkTime: result.networkSampleTime,
+                                                   topTime: result.topSampleTime), interval > 0 else { return }
+        let deltas = HistoryDeltaBuilder.deltas(from: sections, interval: interval, window: window)
+        database.record(deltas, at: date, interval: interval, newSegment: window.newSegment)
         dirty = true
         if date.timeIntervalSince(lastCompact) > 3600 {
             database.compact(now: date, retentionDays: retentionDays)
             lastCompact = date
         }
-        if date.timeIntervalSince(lastPublish) >= 5 {
+        if publishes && date.timeIntervalSince(lastPublish) >= 5 {
             lastPublish = date
             revision += 1
         }
@@ -394,32 +408,42 @@ final class HistoryController: ObservableObject {
         }
     }
 
+    private nonisolated static func write(_ snapshot: HistoryDatabase, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(snapshot).write(to: url, options: [.atomic])
+    }
+
     func saveNow() {
         guard dirty else { return }
         dirty = false
         lastSave = Date()
         let snapshot = database
         let url = fileURL
-        Task.detached(priority: .utility) {
+        // 关窗、定期保存和退出必须按顺序落盘，避免旧快照晚于新快照写入。
+        saveQueue.async { [weak self] in
+            let message: String?
             do {
-                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                let data = try JSONEncoder().encode(snapshot)
-                try data.write(to: url, options: [.atomic])
-                await MainActor.run { [weak self] in self?.lastError = nil }
+                try Self.write(snapshot, to: url)
+                message = nil
             } catch {
-                let message = error.localizedDescription
-                await MainActor.run { [weak self] in self?.lastError = message }
+                message = error.localizedDescription
+            }
+            DispatchQueue.main.async { [weak self] in
+                if message != nil { self?.dirty = true }
+                if self?.lastError != message { self?.lastError = message }
             }
         }
     }
 
-    /// 退出前同步保存。
+    /// 即使刚关窗已把 dirty 清零，退出前也要等已排队的保存完成。
     func saveSynchronously() {
-        guard dirty else { return }
-        dirty = false
+        let snapshot = dirty ? database : nil
+        let url = fileURL
         do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(database).write(to: fileURL, options: [.atomic])
+            try saveQueue.sync {
+                if let snapshot { try Self.write(snapshot, to: url) }
+            }
+            dirty = false
         } catch {
             lastError = error.localizedDescription
         }
@@ -427,6 +451,7 @@ final class HistoryController: ObservableObject {
 
     func clear() {
         database.clear(now: Date())
+        recordingWindow = HistoryWindow(start: ProcessInfo.processInfo.systemUptime)
         dirty = true
         saveNow()
         revision += 1

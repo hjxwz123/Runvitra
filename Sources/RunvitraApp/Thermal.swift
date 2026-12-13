@@ -6,7 +6,13 @@ import RunvitraMac
 /// 风扇与温度：定时读取、保留最近一分钟的曲线，调节时经系统管理员授权运行 runvitra-fan。
 @MainActor
 final class ThermalStore: ObservableObject {
-    @Published private(set) var snapshot: ThermalSnapshot?
+    /// 关闭窗口只抑制界面通知，传感器和曲线仍按同一节奏更新。
+    var publishes = true {
+        didSet { if publishes && !oldValue { objectWillChange.send() } }
+    }
+    private(set) var snapshot: ThermalSnapshot? {
+        willSet { if publishes { objectWillChange.send() } }
+    }
     @Published private(set) var busy = false
     /// 仅用于界面自检截图的模拟数据（界面上会标明「预览」）。
     @Published private(set) var isPreview = false
@@ -30,7 +36,7 @@ final class ThermalStore: ObservableObject {
         setInterval(interval)
     }
 
-    /// 读取间隔：只在界面上有地方显示风扇或温度时读（性能页勤一些），nil 表示停止。
+    /// 读取间隔由采样档位决定，nil 表示停止。
     /// SMC 读取要经过系统管理控制器，读得越勤越费电。
     func setInterval(_ newValue: TimeInterval?) {
         guard newValue != interval else { return }

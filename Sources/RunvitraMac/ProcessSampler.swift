@@ -24,7 +24,7 @@ public final class ProcessSampler {
 
     // MARK: 采样
 
-    public func sample() -> [RawProcessSample] {
+    public func sample(includeTaskInfo: Bool = true) -> [RawProcessSample] {
         let list = Self.allProcesses()
         var result: [RawProcessSample] = []
         result.reserveCapacity(list.count)
@@ -54,7 +54,7 @@ public final class ProcessSampler {
 
             var extras = RawProcessExtras(processGroupID: kp.kp_eproc.e_pgid)
             let usage = readUsage(pid: pid, extras: &extras)
-            let threads = Self.readTaskInfo(pid: pid, extras: &extras)
+            let threads = includeTaskInfo ? Self.readTaskInfo(pid: pid, extras: &extras) : .pending
 
             result.append(RawProcessSample(
                 identity: identity,
