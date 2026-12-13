@@ -9,7 +9,7 @@ import RunvitraMac
 struct LensSummary: View {
     let lens: ProcessLens
     @ObservedObject var performance: PerformanceStore
-    @ObservedObject var store: ProcessStore
+    let thermal: ThermalStore
     var height: CGFloat = 150
     @State private var diskShowsData = true
     @State private var networkShowsData = true
@@ -94,11 +94,9 @@ struct LensSummary: View {
                 (L("状态"), b.stateTitle, nil),
                 (L("电池功率"), b.power.map { Format.signedWatts($0) } ?? L("未报告"), nil),
             ])
-            SummaryColumn(rows: [
-                (L("电池状况"), b.health ?? L("未报告"), nil),
-                (L("循环次数"), b.cycleCount.map(String.init) ?? L("未报告"), nil),
-                (L("电池温度"), b.temperature.map { Format.fixed($0, 1) + " °C" } ?? L("未报告"), nil),
-            ])
+            BatterySummaryColumn(battery: b, health: performance.batteryHealth, thermal: thermal)
+                .onAppear { performance.batteryHealth.refreshIfNeeded() }
+                .onReceive(performance.objectWillChange) { performance.batteryHealth.refreshIfNeeded() }
         } else {
             SummaryColumn(rows: [(L("电池"), s.battery.status == .unsupported ? L("无") : s.battery.status.shortLabel, nil)])
         }
@@ -189,6 +187,27 @@ struct LensSummary: View {
         case .critical: return .red
         default: return .green
         }
+    }
+}
+
+private struct BatterySummaryColumn: View {
+    let battery: BatteryStatus
+    @ObservedObject var health: BatteryHealthStore
+    @ObservedObject var thermal: ThermalStore
+
+    var body: some View {
+        let info = health.report
+        let status = battery.health ?? info?.condition
+        let temperature = battery.temperature ?? thermal.snapshot?.batteryTemperature
+        let column = SummaryColumn(rows: [
+            (L("电池状况"), status.map(BatteryHealthReport.localizedCondition) ?? L("未报告"), nil),
+            (L("最大容量"), info?.maximumCapacity.map { String($0) + "%" } ?? L("未报告"), nil),
+            (L("循环次数"), (battery.cycleCount ?? info?.cycles).map(String.init) ?? L("未报告"), nil),
+            (L("电池温度"), temperature.map { Format.fixed($0, 1) + " °C" } ?? L("未报告"), nil),
+        ])
+        if battery.temperature == nil && temperature != nil {
+            column.help(L("电池温度来自可用的 SMC 电池传感器（TB1T、TB2T）平均值。"))
+        } else { column }
     }
 }
 

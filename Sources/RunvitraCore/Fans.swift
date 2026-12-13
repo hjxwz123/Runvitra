@@ -134,10 +134,13 @@ public struct ThermalSnapshot: Codable, Sendable, Equatable {
     public var available: Bool
     public var fans: [FanReading]
     public var temperature: TemperatureSummary?
+    /// 独立的电池传感器读数，不以整机温度代替。
+    public var batteryTemperature: Double?
     /// 写入时是否需要先解锁（Apple 芯片的 `Ftst` 键）。只用于提示。
     public var needsUnlock: Bool
 
-    public init(available: Bool, fans: [FanReading], temperature: TemperatureSummary?, needsUnlock: Bool = false) {
+    public init(available: Bool, fans: [FanReading], temperature: TemperatureSummary?, batteryTemperature: Double? = nil, needsUnlock: Bool = false) {
+        self.batteryTemperature = batteryTemperature
         self.available = available
         self.fans = fans
         self.temperature = temperature

@@ -299,6 +299,13 @@ public final class SandboxCache: @unchecked Sendable {
 // MARK: - 电池
 
 public enum PowerSources {
+    /// 仅读电源报告，调用方在后台按需运行。报告还包含设备信息，只保留所需字段。
+    public static func healthReport() -> BatteryHealthReport? {
+        guard let output = ToolRunner.output(executable: "/usr/sbin/system_profiler",
+                                             arguments: ["SPPowerDataType", "-json"], timeout: 12) else { return nil }
+        return BatteryHealthReport.parse(Data(output.utf8))
+    }
+
     public static func battery() -> Measured<BatteryStatus> {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else {

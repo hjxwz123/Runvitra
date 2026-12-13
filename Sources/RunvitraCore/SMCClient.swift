@@ -75,7 +75,16 @@ public final class SMCClient {
     public func snapshot(temperatureKeys: [String]) -> ThermalSnapshot {
         let read: FanReader.KeyRead = { [self] key in self.read(key) }
         let fans = FanReader.fans(read)
-        let temps = temperatureKeys.compactMap { FanReader.value($0, read) }
-        return ThermalSnapshot(available: true, fans: fans, temperature: TemperatureSummary.make(temps), needsUnlock: self.read("Ftst") != nil)
+        var total = 0.0, count = 0
+        let temps = temperatureKeys.compactMap { key -> Double? in
+            guard let c = FanReader.value(key, read) else { return nil }
+            if (key == "TB1T" || key == "TB2T"), c.isFinite, c > 0, c < 80 {
+                total += c
+                count += 1
+            }
+            return c
+        }
+        return ThermalSnapshot(available: true, fans: fans, temperature: TemperatureSummary.make(temps),
+                               batteryTemperature: count > 0 ? total / Double(count) : nil, needsUnlock: self.read("Ftst") != nil)
     }
 }

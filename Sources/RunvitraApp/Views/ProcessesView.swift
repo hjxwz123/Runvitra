@@ -223,7 +223,7 @@ struct ProcessesView: View {
                     }
                     if model.showSummary && model.processLens != .overview, let height = summaryHeight {
                         Rectangle().fill(Theme.hairline).frame(height: 1)
-                        LensSummary(lens: model.processLens, performance: performance, store: store, height: height)
+                        LensSummary(lens: model.processLens, performance: performance, thermal: model.thermal, height: height)
                     }
                 }
                 .cardContainer()

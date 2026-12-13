@@ -109,9 +109,29 @@ enum PerfDevice: Hashable, Identifiable {
     }
 }
 
+/// 只在能耗面板可见时请求；多个自适应布局共享一次后台查询。
+@MainActor
+final class BatteryHealthStore: ObservableObject {
+    @Published private(set) var report: BatteryHealthReport?
+    private var nextRead = Date.distantPast
+
+    func refreshIfNeeded() {
+        guard Date() >= nextRead else { return }
+        nextRead = .distantFuture
+        Task { [weak self] in
+            let value = await Task.detached(priority: .utility) { PowerSources.healthReport() }.value
+            guard let self else { return }
+            // 失败时保留已有读数，稍后再试，不在每次刷新时启动系统工具。
+            self.nextRead = Date().addingTimeInterval(value == nil ? 600 : 6 * 3600)
+            if let value, value != self.report { self.report = value }
+        }
+    }
+}
+
 @MainActor
 final class PerformanceStore: ObservableObject {
     static let capacity = 60
+    let batteryHealth = BatteryHealthStore()
 
     // 这些属性的变化只在 `publishes` 为真时通知界面（主窗口或浮动窗口在屏幕上）；菜单栏图标和面板各有自己的刷新信号。
     private(set) var system: SystemMetrics = .empty

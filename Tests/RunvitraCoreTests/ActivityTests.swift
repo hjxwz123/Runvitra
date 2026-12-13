@@ -242,6 +242,39 @@ final class NettopTests: XCTestCase {
 }
 
 final class BatteryAndSignalTests: XCTestCase {
+    func testBatteryHealthReport() throws {
+        let data = Data(#"{"SPPowerDataType":[{}, {"sppower_battery_health_info":{"sppower_battery_health":"Good","sppower_battery_health_maximum_capacity":"97%","sppower_battery_cycle_count":27}}]}"#.utf8)
+        let report = try XCTUnwrap(BatteryHealthReport.parse(data))
+        XCTAssertEqual(report.condition, "Good")
+        XCTAssertEqual(report.maximumCapacity, 97)
+        XCTAssertEqual(report.cycles, 27)
+        let numeric = Data(#"{"SPPowerDataType":[{"sppower_battery_health_info":{"sppower_battery_health_maximum_capacity":96}}]}"#.utf8)
+        XCTAssertEqual(BatteryHealthReport.parse(numeric)?.maximumCapacity, 96)
+        let invalid = Data(#"{"SPPowerDataType":[{"sppower_battery_health_info":{"sppower_battery_health_maximum_capacity":false}}]}"#.utf8)
+        XCTAssertNil(BatteryHealthReport.parse(invalid))
+        XCTAssertNil(BatteryHealthReport.parse(Data("invalid".utf8)))
+        XCTAssertNil(BatteryHealthReport.parse(Data(#"{"SPPowerDataType":[]}"#.utf8)))
+        XCTAssertNil(BatteryHealthReport.parse(Data(#"{"SPPowerDataType":[{"sppower_battery_health_info":{"sppower_battery_health_maximum_capacity":"120%"}}]}"#.utf8)))
+    }
+
+    func testBatteryTemperatureSources() throws {
+        var source: [String: Any] = ["Type": "InternalBattery", "Current Capacity": 42, "Max Capacity": 100]
+        let raw = ["Temperature": 2610]
+        let reading = try XCTUnwrap(BatteryStatus.from(description: source, smartBattery: raw))
+        XCTAssertEqual(reading.temperature, 26.1)
+        XCTAssertNil(reading.health)
+        XCTAssertNil(BatteryStatus.from(description: source, smartBattery: ["Temperature": 0])?.temperature)
+        source["BatteryHealth"] = " "
+        source["BatteryHealthCondition"] = "Check Battery"
+        XCTAssertEqual(BatteryStatus.from(description: source)?.health, "Check Battery")
+        XCTAssertNil(BatteryStatus.from(description: source, smartBattery: ["CycleCount": -1])?.cycleCount)
+        XCTAssertNil(BatteryStatus.from(description: ["Type": "UPS", "Current Capacity": 54]))
+        source["Temperature"] = 27
+        XCTAssertEqual(BatteryStatus.from(description: source, smartBattery: raw)?.temperature, 27)
+        source["Temperature"] = 999
+        XCTAssertEqual(BatteryStatus.from(description: source, smartBattery: raw)?.temperature, 26.1)
+    }
+
     func testBatteryFromDescription() throws {
         let d: [String: Any] = [
             "Type": "InternalBattery", "Name": "InternalBattery-0", "Is Present": true,

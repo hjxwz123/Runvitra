@@ -645,6 +645,49 @@ public struct ProcessMemoryBreakdown: Sendable, Equatable {
 
 // MARK: - 电池
 
+// JSON 和 IOKit 都可能把布尔值桥接成 NSNumber，不能把 false 当作真实的 0%。
+private func batteryNumber(_ value: Any?) -> NSNumber? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+    return number
+}
+
+/// 系统信息中的健康度与当前剩余电量是不同指标。
+public struct BatteryHealthReport: Sendable, Equatable {
+    public let condition: String?
+    public let maximumCapacity: Int?
+    public let cycles: Int?
+
+    public static func parse(_ data: Data) -> BatteryHealthReport? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = root["SPPowerDataType"] as? [[String: Any]],
+              let health = entries.compactMap({ $0["sppower_battery_health_info"] as? [String: Any] }).first else { return nil }
+        let condition = (health["sppower_battery_health"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = health["sppower_battery_health_maximum_capacity"]
+        let text = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let capacity = (batteryNumber(raw) as? Int) ?? text.flatMap { value in
+            let number = value.hasSuffix("%") || value.hasSuffix("％") ? String(value.dropLast()) : value
+            return Int(number.trimmingCharacters(in: .whitespaces))
+        }
+        let percent = capacity.flatMap { (0...100).contains($0) ? $0 : nil }
+        let name = condition.flatMap { $0.isEmpty ? nil : $0 }
+        guard name != nil || percent != nil else { return nil }
+        let cycles = (batteryNumber(health["sppower_battery_cycle_count"]) as? Int).flatMap { $0 >= 0 ? $0 : nil }
+        return BatteryHealthReport(condition: name, maximumCapacity: percent, cycles: cycles)
+    }
+
+    public static func localizedCondition(_ value: String) -> String {
+        switch value.lowercased() {
+        case "good", "normal": return L("正常")
+        case "fair": return L("一般@@电池")
+        case "poor": return L("较差@@电池")
+        case "service recommended", "service battery": return L("建议维修")
+        case "check battery": return L("检查电池")
+        case "permanent battery failure": return L("电池永久故障")
+        default: return value
+        }
+    }
+}
+
 public struct BatteryStatus: Sendable, Equatable {
     public enum PowerSource: String, Sendable {
         case ac, battery, unknown
@@ -732,9 +775,19 @@ public struct BatteryStatus: Sendable, Equatable {
     public static let smartBatteryKeys = ["ExternalConnected", "IsCharging", "FullyCharged", "InstantAmperage", "Amperage",
                                           "Voltage", "CycleCount", "Temperature"]
 
+    /// IOPS 为摄氏度，AppleSmartBattery 的 Temperature 为百分之一摄氏度。
+    private static func temperatureCelsius(_ d: [String: Any], _ b: [String: Any]?) -> Double? {
+        if let c = batteryNumber(d["Temperature"])?.doubleValue, c.isFinite, c > 0, c < 80 { return c }
+        guard let raw = batteryNumber(b?["Temperature"])?.doubleValue else { return nil }
+        let c = raw / 100
+        return c.isFinite && c > 0 && c < 80 ? c : nil
+    }
+
     /// 由 IOPowerSources 的描述字典（键名见 IOPSKeys.h，公开头文件）和电池控制器的属性构造。
     public static func from(description d: [String: Any], smartBattery b: [String: Any]? = nil, lowPowerMode: Bool = false) -> BatteryStatus? {
-        guard (d["Type"] as? String) == "InternalBattery" || d["Current Capacity"] != nil else { return nil }
+        if let type = d["Type"] as? String {
+            guard type == "InternalBattery" else { return nil }
+        } else if d["Current Capacity"] == nil { return nil }
         guard (d["Is Present"] as? Bool) ?? true else { return nil }
         let current = (d["Current Capacity"] as? NSNumber)?.doubleValue ?? 0
         let max = (d["Max Capacity"] as? NSNumber)?.doubleValue ?? 100
@@ -771,24 +824,20 @@ public struct BatteryStatus: Sendable, Equatable {
             }
         }
         let millivolts = (b?["Voltage"] as? NSNumber)?.doubleValue
-        let centiKelvin = (b?["Temperature"] as? NSNumber)?.doubleValue
+        let health = ["BatteryHealth", "BatteryHealthCondition"].lazy.compactMap { key in
+            (d[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.first { !$0.isEmpty }
         return BatteryStatus(
             name: (d["Name"] as? String) ?? L("电池"),
             chargePercent: percent,
             powerSource: source,
             chargeState: chargeState,
             timeRemaining: remaining,
-            health: d["BatteryHealth"] as? String,
+            health: health,
             amperage: amperage,
             voltage: millivolts.flatMap { $0 > 0 ? $0 / 1000 : nil },
-            cycleCount: (b?["CycleCount"] as? NSNumber)?.intValue,
-            // 电池控制器的温度单位是 0.01 °C（部分机型为 0.1 K），按合理范围换算。
-            temperature: centiKelvin.flatMap { v in
-                let c = v / 100
-                if c > 0 && c < 80 { return c }
-                let k = v / 10 - 273.15
-                return k > 0 && k < 80 ? k : nil
-            },
+            cycleCount: (batteryNumber(b?["CycleCount"]) as? Int).flatMap { $0 >= 0 ? $0 : nil },
+            temperature: temperatureCelsius(d, b),
             lowPowerMode: lowPowerMode
         )
     }
