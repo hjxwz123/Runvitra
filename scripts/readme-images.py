@@ -5,8 +5,8 @@
     python3 scripts/readme-images.py /tmp/shots
 
 Writes docs/images/hero-{light,dark}.png and the gallery cards from the Chinese
-screenshots (README.zh-CN.md), and docs/images/en/ from the English ones in
-<shots>/en (README.md). A shot missing from en/ falls back to the Chinese one. Screenshots are
+screenshots (README.md), and docs/images/en/ from the English ones in
+<shots>/en (README.en.md). A shot missing from en/ falls back to the Chinese one. Screenshots are
 used at their native size (never upscaled); only rounded corners, a hairline
 border and a shadow are added. Needs Pillow.
 """
