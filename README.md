@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo/icon.svg" width="132" height="132" alt="Runvitra 应用图标">
+<img src="assets/logo/icon-512.png" width="132" height="132" alt="Runvitra 应用图标">
 
 # Runvitra
 
@@ -47,7 +47,7 @@
 | **启动项** | 能可靠识别的 launchd 登录项和代理。Runvitra 自己的开机启动在「设置 › 通用」里开关（可选登录时只在菜单栏运行）；其他项跳转到「系统设置 › 登录项与扩展」。 |
 | **用户** | 区分已登录的用户和只拥有后台进程的系统账号，按用户汇总资源。 |
 | **服务** | 列出 launchd 服务和状态，分用户和系统两个范围，只读。 |
-| **设置** | 在主窗口里（<kbd>⌘,</kbd>）。界面语言（跟随系统 / English / 简体中文）、外观（跟随系统 / 浅色 / 深色，九种强调色）、开机启动与关闭窗口后的行为、更新速度、菜单栏图标和程序坞图标、免密码调节风扇、应用历史、提醒和检查更新。 |
+| **设置** | 在主窗口里（<kbd>⌘,</kbd>）。界面语言（跟随系统 / English / 简体中文）、外观（跟随系统 / 浅色 / 深色，九种强调色、四款内置图标或本地 PNG、JPEG、HEIC、TIFF、ICNS、WebP 图片，用于应用内及运行中的程序坞图标）、开机启动与关闭窗口后的行为、更新速度、菜单栏图标和程序坞图标、免密码调节风扇、应用历史、提醒和检查更新。自定义图片只在本机处理和保存；访达仍显示应用包内的默认图标。 |
 | **关于** | 版本号、检查更新，以及仓库、问题反馈和许可证的链接。 |
 | **菜单栏** | 托盘图标有四种样式：图标、CPU 百分比、CPU 加内存、CPU 小图。点开是 CPU、内存、网络、磁盘小磁贴、风扇、电池和占用最高的进程，以及「打开 Runvitra」「设置」「退出」。 |
 | **电池** | 按实际电量填充、按电量着色的电池图标（接通电源绿色；使用电池时一半以上绿色、一半以下黄色、低于 20% 橙色、低于 10% 红色），充电时带闪电，接通电源但没有充电（优化电池充电、充电上限）时带插头。是否在充电以电池控制器报告的实际电流为准，插拔电源后立即更新；能耗视图还显示电池功率、循环次数和温度。 |
@@ -216,7 +216,7 @@ Sources/RunvitraSMC    读写 SMC 的 C 代码（风扇、温度）
 Sources/RunvitraFanHelper  runvitra-fan：调节风扇时经管理员授权运行一次
 Sources/RunvitraApp    SwiftUI 应用、菜单栏、浮动窗口、CI 自检
 Tests/                  核心单元测试和 macOS 集成测试
-assets/logo             图标源文件（SVG），由 scripts/logo.py 渲染成 iconset
+assets/logo             默认图标预览（PNG）和经典图标源文件（SVG）；scripts/logo.py --png 生成 iconset 和备选预览
 docs/feature-parity.md  Windows 11 任务管理器与活动监视器功能对照
 docs/releases           版本说明，每个标签一个文件
 site/                   官网（静态 HTML，发布到 GitHub Pages）

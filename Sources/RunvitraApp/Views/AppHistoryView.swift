@@ -80,55 +80,28 @@ struct AppHistoryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6)
             }
 
-            Table(rows, sortOrder: $sortOrder) {
-                TableColumn(L("名称"), value: \HistoryTableRow.name) { row in
-                    HStack(spacing: 6) {
-                        FileIcon(path: row.iconPath)
-                        Text(row.name).lineLimit(1)
-                        if !row.isApp {
-                            Pill(text: L("进程@@标签"))
-                        }
-                    }
-                    .help(row.id)
+            DetailTable(rows: rows, sortOrder: $sortOrder, columns: [
+                .init(L("名称"), .init(\.name), 180, 204) {
+                    .label($0.name, icon: $0.iconPath, badge: $0.isApp ? nil : L("进程@@标签"), help: $0.id)
+                },
+                .init(L("CPU 时间"), .init(\.cpuSeconds), 72, 75, numeric: true) { .number(Format.duration($0.cpuSeconds)) },
+                .init(L("磁盘读取"), .init(\.diskRead), 72, 75, numeric: true) {
+                    .number($0.diskReadText, help: L("— 表示未测得，* 表示只统计了可读取的部分。"))
+                },
+                .init(L("磁盘写入"), .init(\.diskWrite), 72, 75, numeric: true) {
+                    .number($0.diskWriteText, help: L("— 表示未测得，* 表示只统计了可读取的部分。"))
+                },
+                .init(L("内存峰值"), .init(\.peakMemory), 72, 75, numeric: true) { .number(Format.bytes($0.peakMemory)) },
+                .init(L("网络"), .init(\.network), 64, 68, numeric: true) {
+                    .number($0.hasNetwork ? Format.bytes(UInt64($0.network)) : "—", secondary: !$0.hasNetwork)
+                },
+                .init(L("CPU 能耗"), .init(\.energy), 108, 112, numeric: true) {
+                    .number($0.hasEnergy ? Format.energy(joules: $0.energy) : "—", secondary: !$0.hasEnergy)
+                },
+                .init(L("运行时长"), .init(\.observed), 72, 75, numeric: true) {
+                    .number(Format.duration($0.observed), secondary: true)
                 }
-                .width(min: 180, ideal: 204)
-                TableColumn(L("CPU 时间"), value: \HistoryTableRow.cpuSeconds) { row in
-                    Text(Format.duration(row.cpuSeconds)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 72, ideal: 75)
-                TableColumn(L("磁盘读取"), value: \HistoryTableRow.diskRead) { row in
-                    Text(row.diskReadText).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                        .help(L("— 表示未测得，* 表示只统计了可读取的部分。"))
-                }
-                .width(min: 72, ideal: 75)
-                TableColumn(L("磁盘写入"), value: \HistoryTableRow.diskWrite) { row in
-                    Text(row.diskWriteText).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                        .help(L("— 表示未测得，* 表示只统计了可读取的部分。"))
-                }
-                .width(min: 72, ideal: 75)
-                TableColumn(L("内存峰值"), value: \HistoryTableRow.peakMemory) { row in
-                    Text(Format.bytes(row.peakMemory)).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 72, ideal: 75)
-                TableColumn(L("网络"), value: \HistoryTableRow.network) { row in
-                    Text(row.hasNetwork ? Format.bytes(UInt64(row.network)) : "—")
-                        .monospacedDigit()
-                        .foregroundStyle(row.hasNetwork ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 64, ideal: 68)
-                TableColumn(L("CPU 能耗"), value: \HistoryTableRow.energy) { row in
-                    Text(row.hasEnergy ? Format.energy(joules: row.energy) : "—")
-                        .monospacedDigit()
-                        .foregroundStyle(row.hasEnergy ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 64, ideal: 68)
-                TableColumn(L("运行时长"), value: \HistoryTableRow.observed) { row in
-                    Text(Format.duration(row.observed)).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 72, ideal: 75)
-            }
+            ])
             .overlay {
                 if rows.isEmpty {
                     Text(L("没有记录")).font(.system(size: 12)).foregroundStyle(.secondary)

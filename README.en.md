@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo/icon.svg" width="132" height="132" alt="Runvitra app icon">
+<img src="assets/logo/icon-512.png" width="132" height="132" alt="Runvitra app icon">
 
 # Runvitra
 
@@ -47,7 +47,7 @@
 | **Startup items** | launchd login items and agents that can be identified reliably. Runvitra's own login item is in *Settings › General* (with an optional menu-bar-only start); everything else links to *System Settings › Login Items & Extensions*. |
 | **Users** | Logged-in users next to accounts that only own background processes, with resources totalled per user. |
 | **Services** | launchd services and their state, per user and system-wide. Read-only. |
-| **Settings** | Inside the main window (<kbd>⌘,</kbd>). Language (system / English / 简体中文), appearance (system / light / dark, nine accent colours), launch at login and what the close button does, update speed, menu bar and Dock icons, passwordless fan control, app history, alerts and updates. |
+| **Settings** | Inside the main window (<kbd>⌘,</kbd>). Language (system / English / 简体中文), appearance (system / light / dark, nine accent colours, four built-in icons or a local PNG, JPEG, HEIC, TIFF, ICNS or WebP image for the app and running Dock icon), launch at login and what the close button does, update speed, menu bar and Dock icons, passwordless fan control, app history, alerts and updates. The chosen image stays on your Mac; Finder continues to show the packaged default icon. |
 | **About** | Version, *Check for Updates*, and links to the repository, issues and licence. |
 | **Menu bar** | A tray icon with four styles (icon, CPU %, CPU + memory, CPU graph). The panel shows CPU, memory, network and disk tiles, fans, the battery and the top processes, with *Open Runvitra*, *Settings* and *Quit*. |
 | **Battery** | A battery icon filled to the actual charge and coloured by level (green on power; on battery green above half, yellow below, orange under 20%, red under 10%), with a bolt while charging and a plug when it's on power but not charging (optimized charging or a charge limit). Whether it's charging comes from the current the battery controller reports, and it updates as soon as you plug in or unplug; the Energy lens also shows battery power, cycle count and temperature. |
@@ -217,7 +217,7 @@ Sources/RunvitraSMC        C code that reads and writes the SMC (fans, temperatu
 Sources/RunvitraFanHelper  runvitra-fan: run once with admin authorization to change fan speed
 Sources/RunvitraApp        SwiftUI app, menu bar, floating windows, CI self-test
 Tests/                     core unit tests and macOS integration tests
-assets/logo                icon sources (SVG), rendered into an iconset by scripts/logo.py
+assets/logo               default icon preview (PNG) and classic icon sources (SVG); scripts/logo.py --png builds the iconset and variant previews
 docs/feature-parity.md     feature-by-feature comparison with Task Manager and Activity Monitor
 docs/releases              release notes, one file per tag
 site/                      the website (static HTML, published to GitHub Pages)

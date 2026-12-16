@@ -470,36 +470,15 @@ struct Pill: View {
 
 // MARK: - 品牌标记
 
-/// 侧栏和菜单栏面板里的小号品牌标记：与应用图标同一造型（四段镜圈 + 脉搏线）。
+/// 使用同一套应用图标预览，不在菜单栏的每轮更新中解码大图。
 struct BrandMark: View {
+    @EnvironmentObject private var settings: AppSettings
     var size: CGFloat = 20
 
     var body: some View {
-        Canvas { context, canvasSize in
-            let s = canvasSize.width / 20
-            let center = CGPoint(x: 8.6 * s, y: 8.4 * s)
-            let radius = 6.0 * s
-            let segments: [(Double, Double, Color)] = [(-36, 52, Theme.cpu), (60, 128, Theme.memory), (136, 214, Theme.diskRead), (222, 316, Theme.diskWrite)]
-            for (start, end, color) in segments {
-                var arc = Path()
-                arc.addArc(center: center, radius: radius, startAngle: .degrees(-end), endAngle: .degrees(-start), clockwise: false)
-                context.stroke(arc, with: .color(color), style: StrokeStyle(lineWidth: 2.1 * s, lineCap: .round))
-            }
-            var handle = Path()
-            let d = 0.7071
-            handle.move(to: CGPoint(x: center.x + (radius + 1.6 * s) * d, y: center.y + (radius + 1.6 * s) * d))
-            handle.addLine(to: CGPoint(x: 18.4 * s, y: 18.2 * s))
-            context.stroke(handle, with: .color(.primary.opacity(0.8)), style: StrokeStyle(lineWidth: 2.6 * s, lineCap: .round))
-            var pulse = Path()
-            let pts: [(Double, Double)] = [(-3.8, 0.2), (-1.8, 0.2), (-0.8, -2.8), (0.6, 2.8), (1.6, -0.4), (3.8, -0.4)]
-            for (i, p) in pts.enumerated() {
-                let pt = CGPoint(x: center.x + p.0 * s, y: center.y + p.1 * s)
-                if i == 0 { pulse.move(to: pt) } else { pulse.addLine(to: pt) }
-            }
-            context.stroke(pulse, with: .color(.primary.opacity(0.85)), style: StrokeStyle(lineWidth: 1.4 * s, lineCap: .round, lineJoin: .round))
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        Image(nsImage: settings.appIcon.preview)
+            .resizable().interpolation(.high).frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 

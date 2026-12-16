@@ -100,12 +100,22 @@ public enum Format {
         return sign + fixed(abs(watts), 1) + " W"
     }
 
-    /// 能量：焦耳 → 「12.3 J」「4.56 kJ」「1.20 Wh」。
+    /// 能量统一用 Wh 显示；最多 6 位小数，低于显示精度时明确标出，不把非零值伪装成 0。
     public static func energy(joules: Double) -> String {
-        let j = max(0, joules)
-        if j < 1000 { return fixed(j, j < 10 ? 2 : 1) + " J" }
-        if j < 36_000 { return fixed(j / 1000, 2) + " kJ" }
-        return fixed(j / 3600, 2) + " Wh"
+        guard joules.isFinite, joules >= 0 else { return "—" }
+        if joules == 0 { return "0 Wh" }
+        let wh = joules / 3600
+        if wh < 0.000001 { return "<0.000001 Wh" }
+        let order = Int(floor(log10(wh)))
+        let digits = max(4, min(6, 6 - order))
+        let minimumDigits = max(4, min(6, -order))
+        var value = fixed(wh, digits)
+        if let point = value.firstIndex(of: ".") {
+            while value.count - value.distance(from: value.startIndex, to: point) - 1 > minimumDigits, value.last == "0" {
+                value.removeLast()
+            }
+        }
+        return value + " Wh"
     }
 
     /// 带千位分隔的整数。

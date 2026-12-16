@@ -17,7 +17,7 @@ if [[ "$(uname)" != "Darwin" ]]; then
 fi
 
 CONFIG="${CONFIG:-release}"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.1}"
 BUILD="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 BUNDLE_ID="${BUNDLE_ID:-com.runvitra.Runvitra}"
 ARCHS="${ARCHS:-arm64 x86_64}"
@@ -65,12 +65,9 @@ for bundle in "$BIN_DIR"/*.bundle; do
 done
 
 echo "==> icon"
-# 图标源文件是 assets/logo/*.svg，Resources/AppIcon.iconset 由 scripts/logo.py --png 渲染后提交。
-if iconutil -c icns Resources/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"; then
-  echo "icon: AppIcon.icns"
-else
-  echo "warning: 图标转换失败，继续打包（使用系统默认图标）" >&2
-fi
+# 默认图标用于 Finder 和程序坞，备选图标及设置预览只在需要时加载。
+iconutil -c icns Resources/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+cp -R Resources/IconVariants "$APP/Contents/Resources/"
 
 echo "==> codesign ($IDENTITY)"
 codesign --force --deep --sign "$IDENTITY" --timestamp=none "$APP"

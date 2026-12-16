@@ -65,55 +65,30 @@ struct StartupView: View {
                     .padding(.vertical, 6)
             }
 
-            Table(rows, selection: $selection, sortOrder: $sortOrder) {
-                TableColumn(L("名称"), value: \StartupTableRow.name) { row in
-                    HStack(spacing: 6) {
-                        FileIcon(path: row.item.appBundlePath ?? row.item.executablePath)
-                        Text(row.name).lineLimit(1)
+            DetailTable(rows: rows, sortOrder: $sortOrder, selection: $selection, columns: [
+                .init(L("名称"), .init(\.name), 160, 187) { .label($0.name, icon: $0.item.appBundlePath ?? $0.item.executablePath) },
+                .init(L("发布者"), .init(\.publisher), 100, 136) { .text($0.publisher, secondary: true) },
+                .init(L("类型"), .init(\.kind), 120, 153) { .text($0.kind) },
+                .init(L("状态"), .init(\.status), 60, 68) { .text($0.status, secondary: $0.item.status != .enabled) },
+                .init(L("运行时机"), .init(\.trigger), 90, 119) { .text($0.trigger, secondary: true) },
+                .init(L("路径"), .init(\.path), 140, 255) { .text($0.path, secondary: true, path: true) }
+            ]) { selected in
+                let items = selected.map(\.item)
+                let plists = items.compactMap { $0.plistPath.map(URL.init(fileURLWithPath:)) }
+                let programs = items.compactMap { ($0.appBundlePath ?? $0.executablePath).map(URL.init(fileURLWithPath:)) }
+                return [
+                    ActionMenuItem(L("在访达中显示定义文件"), enabled: !plists.isEmpty) {
+                        NSWorkspace.shared.activateFileViewerSelecting(plists)
+                    },
+                    ActionMenuItem(L("在访达中显示程序"), enabled: !programs.isEmpty) {
+                        NSWorkspace.shared.activateFileViewerSelecting(programs)
+                    },
+                    .separator(),
+                    ActionMenuItem(L("拷贝路径"), enabled: items.contains { $0.plistPath != nil || $0.executablePath != nil }) {
+                        model.copyToPasteboard(items.compactMap { $0.plistPath ?? $0.executablePath }.joined(separator: "\n"))
                     }
-                }
-                .width(min: 160, ideal: 187)
-                TableColumn(L("发布者"), value: \StartupTableRow.publisher) { row in
-                    Text(row.publisher).lineLimit(1).foregroundStyle(.secondary)
-                }
-                .width(min: 100, ideal: 136)
-                TableColumn(L("类型"), value: \StartupTableRow.kind) { row in
-                    Text(row.kind).lineLimit(1)
-                }
-                .width(min: 120, ideal: 153)
-                TableColumn(L("状态"), value: \StartupTableRow.status) { row in
-                    Text(row.status).foregroundStyle(row.item.status == .enabled ? Color.primary : Color.secondary)
-                }
-                .width(min: 60, ideal: 68)
-                TableColumn(L("运行时机"), value: \StartupTableRow.trigger) { row in
-                    Text(row.trigger).lineLimit(1).foregroundStyle(.secondary)
-                }
-                .width(min: 90, ideal: 119)
-                TableColumn(L("路径"), value: \StartupTableRow.path) { row in
-                    Text(row.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.path)
-                }
-                .width(min: 140, ideal: 255)
+                ]
             }
-            // 首次异步装载完成时以完整数据建立表格，避免空表在 AppKit 布局回调内重载。
-            .id(store.hasSnapshot)
-            .contextMenu(forSelectionType: String.self) { ids in
-                let items = rows.filter { ids.contains($0.id) }.map(\.item)
-                Button(L("在访达中显示定义文件")) {
-                    NSWorkspace.shared.activateFileViewerSelecting(items.compactMap { $0.plistPath.map(URL.init(fileURLWithPath:)) })
-                }
-                .disabled(items.allSatisfy { $0.plistPath == nil })
-                Button(L("在访达中显示程序")) {
-                    NSWorkspace.shared.activateFileViewerSelecting(items.compactMap { item in
-                        (item.appBundlePath ?? item.executablePath).map(URL.init(fileURLWithPath:))
-                    })
-                }
-                .disabled(items.allSatisfy { $0.executablePath == nil })
-                Divider()
-                Button(L("拷贝路径")) {
-                    model.copyToPasteboard(items.map { $0.plistPath ?? $0.executablePath ?? "" }.joined(separator: "\n"))
-                }
-            }
-
         }
         .onAppear { store.loadIfNeeded() }
     }

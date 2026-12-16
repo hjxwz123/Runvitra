@@ -38,44 +38,22 @@ struct UsersView: View {
             .filter { search.isEmpty || $0.name.lowercased().contains(search) || ($0.fullName?.lowercased().contains(search) ?? false) }
             .map(makeRow)
         let sorted = sortOrder.isEmpty ? rows : rows.sorted(using: sortOrder)
-        let selected = summaries.first { $0.uid == selection }
+        let selected = sorted.first { $0.id == selection }?.summary
 
         VStack(spacing: 0) {
-            Table(sorted, selection: $selection, sortOrder: $sortOrder) {
-                TableColumn(L("用户"), value: \UserTableRow.name) { row in
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(row.name)
-                        if let full = row.summary.fullName, full != row.name {
-                            Text(full).font(.system(size: 11)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .width(min: 120, ideal: 180)
-                TableColumn(L("类型"), value: \UserTableRow.kind) { row in
-                    Text(row.kind).foregroundStyle(row.summary.kind.isLoggedIn ? Color.primary : Color.secondary)
-                }
-                .width(min: 120, ideal: 170)
-                TableColumn(L("会话"), value: \UserTableRow.sessionsCount) { row in
-                    Text(row.sessionsCount == 0 ? "—" : "\(row.sessionsCount)").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 40, ideal: 50)
-                TableColumn(L("进程"), value: \UserTableRow.processCount) { row in
-                    Text("\(row.processCount)").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .width(min: 40, ideal: 56)
-                TableColumn("CPU", value: \UserTableRow.cpuValue) { row in
-                    MetricCell(metric: row.cpu, heatEnabled: settings.heatColoring)
-                }
-                .width(min: 60, ideal: 80)
-                TableColumn(L("内存"), value: \UserTableRow.memoryValue) { row in
-                    MetricCell(metric: row.memory, heatEnabled: false)
-                }
-                .width(min: 70, ideal: 90)
-                TableColumn(L("磁盘"), value: \UserTableRow.diskValue) { row in
-                    MetricCell(metric: row.disk, heatEnabled: false)
-                }
-                .width(min: 70, ideal: 90)
-            }
+            DetailTable(rows: sorted, sortOrder: $sortOrder,
+                        selection: Binding(get: { selection.map { [$0] } ?? [] }, set: { selection = $0.first }),
+                        singleSelection: true, rowHeight: 36, columns: [
+                .init(L("用户"), .init(\.name), 120, 180) { .user($0.name, fullName: $0.summary.fullName) },
+                .init(L("类型"), .init(\.kind), 120, 170) { .text($0.kind, secondary: !$0.summary.kind.isLoggedIn) },
+                .init(L("会话"), .init(\.sessionsCount), 40, 50, numeric: true) {
+                    .number($0.sessionsCount == 0 ? "—" : String($0.sessionsCount))
+                },
+                .init(L("进程"), .init(\.processCount), 40, 56, numeric: true) { .number(String($0.processCount)) },
+                .init("CPU", .init(\.cpuValue), 60, 80, numeric: true) { .metric($0.cpu, heat: settings.heatColoring) },
+                .init(L("内存"), .init(\.memoryValue), 70, 90, numeric: true) { .metric($0.memory) },
+                .init(L("磁盘"), .init(\.diskValue), 70, 90, numeric: true) { .metric($0.disk) }
+            ])
             .frame(minHeight: 200)
 
             Rectangle().fill(Theme.hairline).frame(height: 1)

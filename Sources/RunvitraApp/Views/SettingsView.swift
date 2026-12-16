@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import RunvitraCore
 import RunvitraMac
 
@@ -279,7 +280,10 @@ private struct LaunchAtLoginRow: View {
     }
 
     private func detail(_ status: StartupItem.Status?) -> String? {
-        if startup.thisApp == nil { return L("需要以 Runvitra.app 运行") }
+        if startup.thisApp == nil {
+            if startup.isRefreshingThisApp { return L("正在检查…") }
+            return L("需要以 Runvitra.app 运行")
+        }
         if status == .requiresApproval { return L("等待在「登录项与扩展」中批准") }
         return startup.message
     }
@@ -289,6 +293,9 @@ private struct LaunchAtLoginRow: View {
 
 private struct AppearanceSettings: View {
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var model: AppModel
+    @State private var choosingIcon = false
+    @State private var removingIcon = false
 
     var body: some View {
         SettingsSection(L("主题")) {
@@ -302,6 +309,68 @@ private struct AppearanceSettings: View {
             }
             .padding(14)
             .settingsRowSeparator()
+        }
+        SettingsSection(L("应用图标")) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    ForEach(AppIconChoice.allCases.filter { $0 != .custom || settings.hasCustomIcon }) { choice in
+                        let selected = choice == settings.appIcon
+                        Button {
+                            if !selected { settings.appIcon = choice }
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(nsImage: choice.preview)
+                                    .resizable().interpolation(.high).frame(width: 64, height: 64)
+                                    .accessibilityHidden(true)
+                                Text(choice.title).font(.system(size: 11.5, weight: selected ? .semibold : .regular))
+                            }
+                            .frame(width: 80).padding(.vertical, 7)
+                            .background(selected ? Theme.accent.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Theme.accent : Theme.hairline, lineWidth: selected ? 2 : 1))
+                            .overlay(alignment: .topTrailing) {
+                                if selected {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, Theme.accent)
+                                        .padding(5).accessibilityHidden(true)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                HStack(spacing: 12) {
+                    Button {
+                        choosingIcon = true
+                    } label: {
+                        Label(settings.hasCustomIcon ? L("更换图片…") : L("选择图片…"), systemImage: "photo")
+                    }
+                    .buttonStyle(SoftButtonStyle())
+                    if settings.importingIcon { ProgressView().controlSize(.small) }
+                    if settings.hasCustomIcon {
+                        Button(L("移除自定义图标"), role: .destructive) { removingIcon = true }
+                            .buttonStyle(.link)
+                            .confirmationDialog(L("移除自定义图标？"), isPresented: $removingIcon) {
+                                Button(L("移除自定义图标"), role: .destructive) {
+                                    do { try settings.removeCustomIcon() }
+                                    catch { model.show(error.localizedDescription, isError: true) }
+                                }
+                            }
+                    }
+                }
+                .fileImporter(isPresented: $choosingIcon, allowedContentTypes: [.png, .jpeg, .heic, .tiff, .icns, .webP]) { result in
+                    Task { @MainActor in
+                        do { try await settings.importIcon(from: result.get()) }
+                        catch { model.show(L("无法导入图标，请选择有效的图片或 ICNS 文件。"), isError: true) }
+                    }
+                }
+                Text(settings.dockIconMode == .appIcon
+                     ? L("用于应用内和运行时的程序坞。访达仍显示默认图标。")
+                     : L("程序坞正在显示实时图表。切回「应用图标」后会使用所选图标。"))
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .disabled(settings.importingIcon)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(14).settingsRowSeparator()
         }
         SettingsSection(L("强调色")) {
             VStack(alignment: .leading, spacing: 10) {

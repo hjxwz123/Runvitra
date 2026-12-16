@@ -58,47 +58,25 @@ struct ServicesView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Table(rows, selection: $selection, sortOrder: $sortOrder) {
-                    TableColumn(L("标签"), value: \ServiceTableRow.label) { row in
-                        Text(row.label).lineLimit(1).truncationMode(.middle).help(row.label)
-                    }
-                    .width(min: 200, ideal: 272)
-                    TableColumn("PID", value: \ServiceTableRow.pid) { row in
-                        Text(row.pid > 0 ? String(row.pid) : "—").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    .width(min: 44, ideal: 51, max: 90)
-                    TableColumn(L("状态"), value: \ServiceTableRow.state) { row in
-                        Text(row.state).foregroundStyle(row.service.status.isRunning ? Color.primary : Color.secondary)
-                    }
-                    .width(min: 60, ideal: 94)
-                    TableColumn(L("上次退出"), value: \ServiceTableRow.lastExit) { row in
-                        Text(row.lastExit).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    .width(min: 50, ideal: 60, max: 100)
-                    TableColumn(L("程序"), value: \ServiceTableRow.program) { row in
-                        Text(row.program.isEmpty ? "—" : row.program).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.program)
-                    }
-                    .width(min: 120, ideal: 204)
-                    TableColumn(L("定义文件"), value: \ServiceTableRow.plist) { row in
-                        Text(row.plist.isEmpty ? "—" : row.plist).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(row.plist)
-                    }
-                    .width(min: 120, ideal: 204)
-                }
-                // 仅跨越首次加载时切换表格，后续刷新保留列宽、滚动位置和选择。
-                .id(listedAt != nil)
-                .contextMenu(forSelectionType: String.self) { ids in
-                    let selected = rows.filter { ids.contains($0.id) }
-                    Button(L("拷贝标签")) { model.copyToPasteboard(selected.map(\.label).joined(separator: "\n")) }
-                    Button(L("在访达中显示定义文件")) {
-                        NSWorkspace.shared.activateFileViewerSelecting(selected.compactMap { $0.plist.isEmpty ? nil : URL(fileURLWithPath: $0.plist) })
-                    }
-                    .disabled(selected.allSatisfy { $0.plist.isEmpty })
-                    Button(L("检查进程")) {
-                        if let pid = selected.first?.service.status.pid {
-                            model.inspectService(pid: pid, listedAt: listedAt)
+                DetailTable(rows: rows, sortOrder: $sortOrder, selection: $selection, columns: [
+                    .init(L("标签"), .init(\.label), 200, 272) { .text($0.label, path: true) },
+                    .init("PID", .init(\.pid), 44, 51, max: 90, numeric: true) { .number($0.pid > 0 ? String($0.pid) : "—") },
+                    .init(L("状态"), .init(\.state), 60, 94) { .text($0.state, secondary: !$0.service.status.isRunning) },
+                    .init(L("上次退出"), .init(\.lastExit), 50, 60, max: 100, numeric: true) { .number($0.lastExit) },
+                    .init(L("程序"), .init(\.program), 120, 204) { .text($0.program.isEmpty ? "—" : $0.program, secondary: true, path: true) },
+                    .init(L("定义文件"), .init(\.plist), 120, 204) { .text($0.plist.isEmpty ? "—" : $0.plist, secondary: true, path: true) }
+                ]) { selected in
+                    let plists = selected.compactMap { $0.plist.isEmpty ? nil : URL(fileURLWithPath: $0.plist) }
+                    let pid = selected.count == 1 ? selected.first?.service.status.pid : nil
+                    return [
+                        ActionMenuItem(L("拷贝标签")) { model.copyToPasteboard(selected.map(\.label).joined(separator: "\n")) },
+                        ActionMenuItem(L("在访达中显示定义文件"), enabled: !plists.isEmpty) {
+                            NSWorkspace.shared.activateFileViewerSelecting(plists)
+                        },
+                        ActionMenuItem(L("检查进程"), enabled: pid != nil) {
+                            if let pid { model.inspectService(pid: pid, listedAt: listedAt) }
                         }
-                    }
-                    .disabled(selected.count != 1 || selected.first?.service.status.pid == nil)
+                    ]
                 }
             }
 

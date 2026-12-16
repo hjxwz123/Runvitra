@@ -207,8 +207,12 @@ struct ProcessesView: View {
     @ObservedObject var store: ProcessStore
     let performance: PerformanceStore
 
-    @State private var sortOrder: [ProcSort] = [ProcSort(.cpu, order: .reverse)]
-    @State private var loadedLens: ProcessLens?
+    @State private var userSort: (lens: ProcessLens, order: ProcSort)?
+    // 切换透镜时第一次布局就采用该页默认排序，不按上一列重排两次。
+    private var activeSort: ProcSort {
+        if let userSort, userSort.lens == model.processLens { return userSort.order }
+        return ProcSort(model.processLens.defaultSort, order: .reverse)
+    }
     @State private var pageLayout = PageLayout(size: .zero)
     @State private var rowCache = RowCache()
 
@@ -310,8 +314,7 @@ struct ProcessesView: View {
         } message: { items in
             Text(stopMessage(items))
         }
-        .onAppear { switchLens(to: model.processLens) }
-        .onChange(of: model.processLens) { _, lens in switchLens(to: lens) }
+        .onChange(of: model.processLens) { _, _ in if userSort != nil { userSort = nil } }
     }
 
     // MARK: 工具条
@@ -384,7 +387,8 @@ struct ProcessesView: View {
             let rows = currentRows()
             ProcessTable(rows: rows, rowRevision: rowCache.revision, model: model, lens: model.processLens, layout: model.processLayout,
                          heat: settings.heatColoring, resetToken: model.columnsResetToken,
-                         selection: model.processSelection, selectedIndexes: rowCache.selectedIndexes(for: model.processSelection), sortOrder: $sortOrder)
+                         selection: model.processSelection, selectedIndexes: rowCache.selectedIndexes(for: model.processSelection), sort: Binding(
+                            get: { activeSort }, set: { userSort = (model.processLens, $0) }))
                 .overlay {
                     if rows.isEmpty {
                         if model.searchText.isEmpty {
@@ -405,7 +409,7 @@ struct ProcessesView: View {
             sequence: result.sequence, search: model.searchText, filter: model.processFilter,
             frozenSelection: model.frozenSelection, layout: model.processLayout,
             expandedGroups: model.expandedGroups, collapsedTree: model.collapsedTree,
-            sort: sortOrder.first?.processSort ?? .default, cpuMode: settings.cpuMode,
+            sort: activeSort.processSort, cpuMode: settings.cpuMode,
             totalMemory: result.system.memory.value?.totalBytes ?? 0
         )
         if rowCache.key != key {
@@ -482,12 +486,6 @@ struct ProcessesView: View {
         }
     }
 
-    private func switchLens(to lens: ProcessLens) {
-        guard loadedLens != lens else { return }
-        sortOrder = [ProcSort(lens.defaultSort, order: .reverse)]
-        loadedLens = lens
-    }
-
     // MARK: 停止
 
     private var stopTitle: String {
@@ -528,7 +526,7 @@ struct LensBar: View {
                 LiveTile(title: lens.title, symbol: lens.symbol, color: lens.color, value: info.value,
                          axis: performance.axis, values: info.values, yMax: info.yMax, selected: model.processLens == lens,
                          battery: lens == .energy ? performance.system.battery.value : nil) {
-                    model.processLens = lens
+                    if model.processLens != lens { model.processLens = lens }
                 }
             }
         }

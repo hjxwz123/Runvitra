@@ -22,6 +22,24 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(Format.bitRate(10), "80 bps")
     }
 
+    func testEnergyAlwaysUsesWattHours() {
+        XCTAssertEqual(Format.energy(joules: 0), "0 Wh")
+        XCTAssertEqual(Format.energy(joules: 1e-9), "<0.000001 Wh")
+        XCTAssertEqual(Format.energy(joules: 0.001), "<0.000001 Wh")
+        XCTAssertEqual(Format.energy(joules: 0.0036), "0.000001 Wh")
+        XCTAssertEqual(Format.energy(joules: 1), "0.000278 Wh")
+        XCTAssertEqual(Format.energy(joules: 18), "0.0050 Wh")
+        XCTAssertEqual(Format.energy(joules: 45), "0.0125 Wh")
+        XCTAssertEqual(Format.energy(joules: 900), "0.2500 Wh")
+        XCTAssertEqual(Format.energy(joules: 901), "0.250278 Wh") // 1 J increments remain distinct
+        XCTAssertEqual(Format.energy(joules: 1000), "0.277778 Wh")
+        XCTAssertEqual(Format.energy(joules: 3600), "1.0000 Wh")
+        XCTAssertEqual(Format.energy(joules: 36_000), "10.0000 Wh")
+        XCTAssertEqual(Format.energy(joules: -1), "—")
+        XCTAssertEqual(Format.energy(joules: .nan), "—")
+        XCTAssertEqual(Format.energy(joules: .infinity), "—")
+    }
+
     func testPercentAndDuration() {
         XCTAssertEqual(Format.percent(12.345), "12.3%")
         XCTAssertEqual(Format.duration(3723), "1:02:03")

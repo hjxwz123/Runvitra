@@ -7,16 +7,23 @@ import RunvitraCore
 final class DockTileController {
     private var view: DockTileView?
     private var showing = false
+    private var appliedIcon: AppIconChoice?
 
-    func update(model: AppModel) {
+    func update(model: AppModel, refreshIcon: Bool = false) {
         let mode = model.settings.dockIconMode
         let tile = NSApp.dockTile
         guard mode != .appIcon else {
             if showing {
                 tile.contentView = nil
                 tile.badgeLabel = nil
-                tile.display()
                 showing = false
+                appliedIcon = nil
+            }
+            let choice = model.settings.appIcon
+            if refreshIcon || appliedIcon != choice {
+                NSApp.applicationIconImage = choice == .wave ? nil : choice.load()
+                appliedIcon = choice
+                tile.display()
             }
             return
         }

@@ -305,7 +305,7 @@
   }
 
   function icon(p) {
-    if (p.c === 'ring') return '<img class="ico-app" src="img/icon-small.svg" width="20" height="20" alt="">'
+    if (p.c === 'ring') return '<img class="ico-app" src="img/icon-small.png" width="20" height="20" alt="">'
     return '<i class="ico" style="--c:' + p.c + '"></i>'
   }
 

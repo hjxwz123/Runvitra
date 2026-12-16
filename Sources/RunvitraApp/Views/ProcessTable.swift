@@ -83,7 +83,7 @@ extension ProcColumns {
             metric("runningThreads", L("运行中线程"), .runningThreads, (56, 67, 110)) { $0.runningThreads },
             metric("powerScore", L("能耗分数"), .powerScore, (56, 63, 110)) { $0.powerScore },
             metric("power", L("CPU 功耗"), .power, (78, 84, 130)) { $0.power },
-            metric("energy", L("累计能耗"), .energy, (64, 74, 120)) { $0.energy },
+            metric("energy", L("累计能耗"), .energy, (108, 112, 130)) { $0.energy },
             metric("sleep", L("阻止睡眠"), .preventingSleep, (56, 62, 100)) { $0.sleep },
             metric("sandbox", L("沙盒"), .sandbox, (40, 46, 80)) { $0.sandbox },
             metric("windowed", L("窗口"), .windowed, (40, 46, 80)) { $0.windowed },
@@ -133,7 +133,7 @@ struct ProcessTable: NSViewRepresentable {
     let resetToken: Int
     let selection: Set<String>
     let selectedIndexes: IndexSet
-    @Binding var sortOrder: [ProcSort]
+    @Binding var sort: ProcSort
 
     func makeCoordinator() -> ProcessTableController { ProcessTableController(model: model) }
 
@@ -141,10 +141,10 @@ struct ProcessTable: NSViewRepresentable {
 
     func updateNSView(_ view: NSScrollView, context: Context) {
         let controller = context.coordinator
-        let binding = $sortOrder
-        controller.onSort = { binding.wrappedValue = [$0] }
+        let binding = $sort
+        controller.onSort = { binding.wrappedValue = $0 }
         controller.update(rows: rows, revision: rowRevision, lens: lens, layout: layout, heat: heat, resetToken: resetToken,
-                          sort: sortOrder.first, selection: selection, selectedIndexes: selectedIndexes)
+                          sort: sort, selection: selection, selectedIndexes: selectedIndexes)
     }
 }
 
@@ -211,6 +211,7 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         tv.doubleAction = #selector(doubleClicked)
         tv.controller = self
 
+        let initial = Set(loadLayout(model.processLens).visible).union(["name"])
         for spec in specs {
             let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(spec.id))
             col.title = spec.title
@@ -220,6 +221,7 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
             col.resizingMask = [.autoresizingMask, .userResizingMask]
             col.headerCell.alignment = spec.alignRight ? .right : .left
             col.headerCell.lineBreakMode = .byTruncatingTail
+            col.isHidden = !initial.contains(spec.id)
             tv.addTableColumn(col)
         }
 
@@ -383,7 +385,8 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         preferredWidths = [:]
         for column in tableView.tableColumns {
             let id = column.identifier.rawValue
-            column.isHidden = !visible.contains(id)
+            let hidden = !visible.contains(id)
+            if column.isHidden != hidden { column.isHidden = hidden }
             if let w = layout.widths[id], id != "name", id != "path" { preferredWidths[id] = CGFloat(w) }
         }
         fitColumns()
@@ -474,7 +477,8 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
         let active = activeSortColumn()
         let image = NSImage(named: sort?.order == .forward ? "NSAscendingSortIndicator" : "NSDescendingSortIndicator")
         for column in tableView.tableColumns {
-            tableView.setIndicatorImage(column.identifier.rawValue == active ? image : nil, in: column)
+            let indicator = column.identifier.rawValue == active ? image : nil
+            if tableView.indicatorImage(in: column) !== indicator { tableView.setIndicatorImage(indicator, in: column) }
         }
         tableView.headerView?.needsDisplay = true
     }
@@ -739,7 +743,7 @@ final class ProcRowView: NSTableRowView {
 
 // MARK: - 单元格
 
-private enum CellStyle {
+enum CellStyle {
     static let name = NSFont.systemFont(ofSize: 12.5)
     static let metric = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .regular)
     static let status = NSFont.systemFont(ofSize: 11)

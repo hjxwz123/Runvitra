@@ -5,12 +5,13 @@ import RunvitraCore
 // 「关于」页：图标、版本、检查更新，以及仓库、问题反馈和许可证三个链接。
 
 struct AboutPage: View {
+    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Image(nsImage: NSApp.applicationIconImage)
+                Image(nsImage: settings.appIcon.preview)
                     .resizable()
                     .frame(width: 104, height: 104)
                     .shadow(color: .black.opacity(0.16), radius: 14, y: 7)

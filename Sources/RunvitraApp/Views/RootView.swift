@@ -14,7 +14,8 @@ struct RootView: View {
         let _ = RenderCounter.hit("RootView")
         NavigationSplitView(columnVisibility: $columns) {
             // 换强调色或语言时重建侧栏和页面，让自绘控件重新取色、文字换成新语言（窗口本身不重建）。
-            Sidebar(performance: model.performance, diagnostics: model.diagnostics, thermal: model.thermal)
+            Sidebar(model: model, page: model.page, performance: model.performance, diagnostics: model.diagnostics, thermal: model.thermal)
+                .equatable()
                 .navigationSplitViewColumnWidth(min: 196, ideal: Layout.sidebarWidth, max: 260)
                 .id(ViewIdentity(accent: settings.accent, language: settings.language))
         } detail: {
@@ -84,9 +85,14 @@ struct RootView: View {
 
 // MARK: - 侧栏
 
-private struct Sidebar: View {
-    @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var settings: AppSettings
+private struct Sidebar: View, Equatable {
+    let model: AppModel
+    let page: Page
+
+    // 透镜和表格选择变化时不重算整列；诊断、温度和用量仍由对应子视图观察。
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.page == rhs.page && lhs.model === rhs.model
+    }
     // 不观察 performance / thermal：每次采样只重绘用到它们的小卡片，不重排整列侧栏。
     let performance: PerformanceStore
     @ObservedObject var diagnostics: DiagnosticsController
@@ -113,7 +119,9 @@ private struct Sidebar: View {
                     .padding(.bottom, 4)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(group.pages) { page in
-                    SidebarItem(page: page, selected: model.page == page) { model.page = page }
+                    SidebarItem(page: page, selected: self.page == page) {
+                        if model.page != page { model.page = page }
+                    }.equatable()
                 }
             }
 
@@ -201,7 +209,10 @@ private struct VersionTag: View {
     }
 }
 
-private struct SidebarItem: View {
+private struct SidebarItem: View, Equatable {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.page == rhs.page && lhs.selected == rhs.selected
+    }
     let page: Page
     let selected: Bool
     let action: () -> Void

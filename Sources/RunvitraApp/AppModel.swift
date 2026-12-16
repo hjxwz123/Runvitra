@@ -229,10 +229,12 @@ final class AppModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] enabled in if enabled { self?.alerts.requestAuthorization() } }
             .store(in: &cancellables)
-        settings.$dockIconMode.dropFirst().removeDuplicates().receive(on: RunLoop.main)
+        Publishers.Merge(settings.$dockIconMode.dropFirst().removeDuplicates().map { _ in () },
+                         settings.$appIcon.dropFirst().map { _ in () })
+            .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                self.dockTile.update(model: self)
+                self.dockTile.update(model: self, refreshIcon: true)
             }
             .store(in: &cancellables)
         // @Published 在赋值前发出，推迟到下一轮读新值。
@@ -462,6 +464,7 @@ final class AppModel: ObservableObject {
 
     /// 应用启动时调用：判断是否作为登录项启动（系统在打开应用的 Apple 事件里注明）。
     func applicationDidLaunch(asLoginItem: Bool) {
+        dockTile.update(model: self)
         guard asLoginItem, snapshot == nil, settings.launchHiddenAtLogin,
               UserDefaults.standard.bool(forKey: SettingsKeys.showMenuBarExtra) else { return }
         launchedHiddenAtLogin = true

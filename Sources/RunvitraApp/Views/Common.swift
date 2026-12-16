@@ -18,9 +18,10 @@ struct MetricDisplay: Equatable {
 
     static func make<V>(_ title: String, _ m: Measured<V>, partialMissing: Int = 0, heat: Double = 0, format: (V) -> String) -> MetricDisplay {
         if let v = m.value {
-            let text = format(v) + (partialMissing > 0 ? "*" : "")
+            let formatted = format(v)
+            let text = formatted + (partialMissing > 0 ? "*" : "")
             let note = partialMissing > 0 ? L("（另有 \(partialMissing) 个子进程无法读取，未计入）") : ""
-            return MetricDisplay(text: text, status: .measured, heat: min(1, max(0, heat)), help: L("\(title)：\(format(v))\(note)"), accessibility: "\(title) \(format(v))\(note)")
+            return MetricDisplay(text: text, status: .measured, heat: min(1, max(0, heat)), help: L("\(title)：\(formatted)\(note)"), accessibility: "\(title) \(formatted)\(note)")
         }
         let s = m.status
         return MetricDisplay(text: s.shortLabel, status: s, heat: 0, help: L("\(title)：\(s.explanation)"), accessibility: L("\(title)：\(s.explanation)"))

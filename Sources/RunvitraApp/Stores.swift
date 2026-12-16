@@ -583,10 +583,11 @@ final class StartupStore: ObservableObject {
     @Published private(set) var thisApp: StartupItem?
     @Published private(set) var loginItems: [StartupItem]?
     @Published private(set) var isLoading = false
+    @Published private(set) var isRefreshingThisApp = false
     @Published var message: String?
 
     private var loaded = false
-    private(set) var hasSnapshot = false
+    private var loginRequest = 0
 
     func loadIfNeeded() {
         guard !loaded else { return }
@@ -596,11 +597,10 @@ final class StartupStore: ObservableObject {
     func refresh() {
         loaded = true
         isLoading = true
-        thisApp = StartupItemsReader.thisAppItem()
+        refreshThisApp()
         Task.detached(priority: .userInitiated) {
             let list = StartupItemsReader.launchdItems()
             await MainActor.run { [weak self] in
-                self?.hasSnapshot = true
                 self?.items = list
                 self?.isLoading = false
             }
@@ -614,10 +614,20 @@ final class StartupStore: ObservableObject {
 
     /// 只刷新 Runvitra 自己的登录项状态（设置窗口用，不读取第三方启动项）。
     func refreshThisApp() {
-        thisApp = StartupItemsReader.thisAppItem()
+        // SMAppService.status 是同步的系统查询，不阻塞切换设置和启动项页面的第一帧。
+        loginRequest &+= 1
+        let request = loginRequest
+        isRefreshingThisApp = true
+        Task { [weak self] in
+            let item = await Task.detached(priority: .userInitiated) { StartupItemsReader.thisAppItem() }.value
+            guard let self, request == self.loginRequest else { return }
+            self.isRefreshingThisApp = false
+            if self.thisApp != item { self.thisApp = item }
+        }
     }
 
     func setThisApp(enabled: Bool) {
+        loginRequest &+= 1
         do {
             try StartupItemsReader.setThisAppEnabled(enabled)
             message = enabled ? L("已将 Runvitra 加入登录项。") : L("已将 Runvitra 移出登录项。")
@@ -625,6 +635,7 @@ final class StartupStore: ObservableObject {
             message = L("无法更改登录项：\(error.localizedDescription)")
         }
         thisApp = StartupItemsReader.thisAppItem()
+        isRefreshingThisApp = false
         if thisApp?.status == .requiresApproval {
             message = L("需要在「系统设置 › 通用 › 登录项与扩展」中批准。")
         }

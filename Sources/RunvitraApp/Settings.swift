@@ -239,6 +239,7 @@ enum SettingsKeys {
     static let showMenuBarExtra = "showMenuBarExtra"
     static let keepRunningInMenuBar = "keepRunningInMenuBar"
     static let menuBarLabel = "menuBarLabelStyle"
+    static let appIcon = "appIconChoice"
     static let dockIconMode = "dockIconMode"
     static let activityFilter = "activityFilter"
     static let processLens = "processLens"
@@ -289,6 +290,34 @@ final class AppSettings: ObservableObject {
     }
     @Published var menuBarLabel: MenuBarLabelStyle {
         didSet { defaults.set(menuBarLabel.rawValue, forKey: SettingsKeys.menuBarLabel) }
+    }
+    @Published private(set) var hasCustomIcon: Bool
+    @Published private(set) var importingIcon = false
+
+    func importIcon(from url: URL) async throws {
+        guard !importingIcon else { return }
+        importingIcon = true
+        defer { importingIcon = false }
+        try await Task.detached(priority: .userInitiated) { try CustomIcon.save(from: url) }.value
+        AppIconChoice.invalidateCustomPreview()
+        hasCustomIcon = true
+        appIcon = .custom
+    }
+
+    func removeCustomIcon() throws {
+        guard !importingIcon else { return }
+        if let url = CustomIcon.fileURL,
+           let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+           attributes[.type] as? FileAttributeType == .typeRegular {
+            try FileManager.default.removeItem(at: url)
+        }
+        AppIconChoice.invalidateCustomPreview()
+        hasCustomIcon = false
+        if appIcon == .custom { appIcon = .wave }
+    }
+
+    @Published var appIcon: AppIconChoice {
+        didSet { defaults.set(appIcon.rawValue, forKey: SettingsKeys.appIcon) }
     }
     @Published var dockIconMode: DockIconMode {
         didSet { defaults.set(dockIconMode.rawValue, forKey: SettingsKeys.dockIconMode) }
@@ -344,6 +373,10 @@ final class AppSettings: ObservableObject {
             alerts = AlertSettings()
         }
         menuBarLabel = MenuBarLabelStyle(rawValue: defaults.string(forKey: SettingsKeys.menuBarLabel) ?? "") ?? .cpu
+        let icon = AppIconChoice(rawValue: defaults.string(forKey: SettingsKeys.appIcon) ?? "") ?? .wave
+        let available = CustomIcon.isAvailable
+        hasCustomIcon = available
+        appIcon = icon == .custom && !available ? .wave : icon
         dockIconMode = DockIconMode(rawValue: defaults.string(forKey: SettingsKeys.dockIconMode) ?? "") ?? .appIcon
         launchHiddenAtLogin = defaults.bool(forKey: SettingsKeys.launchHiddenAtLogin)
         appearance = AppAppearance(rawValue: defaults.string(forKey: SettingsKeys.appearance) ?? "") ?? .system

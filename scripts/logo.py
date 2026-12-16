@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
-"""Generate the Runvitra logo.
+"""Generate the Runvitra icon sizes and optional classic artwork.
 
-The mark is a magnifying lens. Its rim is a ring split into four arcs that use the
+The classic mark is a magnifying lens. Its rim is a ring split into four arcs that use the
 app's metric colours (CPU blue, memory purple, disk green, network orange). Inside
 the glass a live pulse line spikes.
 
-    python3 scripts/logo.py          # write the SVG sources in assets/logo/
-    python3 scripts/logo.py --png    # also render Resources/AppIcon.iconset (needs Chrome + Pillow)
+    python3 scripts/logo.py          # regenerate the classic SVG sources in assets/logo/
+    python3 scripts/logo.py --png    # resize the committed 1024px masters (needs Pillow)
 
-The SVG files are the source of truth; the PNGs in Resources/AppIcon.iconset are
-committed so the macOS build only has to run `iconutil`.
+The default master is icon_512x512@2x.png. Alternate masters live in IconVariants.
+All PNG sizes are committed so the macOS build only needs iconutil.
 """
 import math
 import os
-import shutil
-import subprocess
 import sys
-import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "assets", "logo")
@@ -165,43 +162,31 @@ def build(small=False):
 
 
 def render_pngs():
-    chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
-    if not chrome:
-        sys.exit("Chrome or Chromium is needed to render PNGs")
     from PIL import Image
-
-    def shoot(svg_path, png_path):
-        subprocess.run([
-            chrome, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
-            "--default-background-color=00000000", "--window-size=1024,1024",
-            f"--screenshot={png_path}", "file://" + svg_path,
-        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    with tempfile.TemporaryDirectory() as tmp:
-        full = os.path.join(tmp, "full.png")
-        small = os.path.join(tmp, "small.png")
-        shoot(os.path.join(ASSETS, "icon.svg"), full)
-        shoot(os.path.join(ASSETS, "icon-small.svg"), small)
-        images = {"full": Image.open(full).convert("RGBA"), "small": Image.open(small).convert("RGBA")}
-        os.makedirs(ICONSET, exist_ok=True)
-        for points in (16, 32, 128, 256, 512):
-            for scale in (1, 2):
-                px = points * scale
-                source = images["small" if px <= 32 else "full"]
-                name = f"icon_{points}x{points}{'@2x' if scale == 2 else ''}.png"
-                img = source if px == 1024 else source.resize((px, px), Image.LANCZOS)
-                img.save(os.path.join(ICONSET, name), optimize=True)
-        images["full"].resize((512, 512), Image.LANCZOS).save(os.path.join(ASSETS, "icon-512.png"), optimize=True)
+    variants = os.path.join(ROOT, "Resources", "IconVariants")
+    master = Image.open(os.path.join(ICONSET, "icon_512x512@2x.png")).convert("RGBA")
+    for points in (16, 32, 128, 256, 512):
+        for scale in (1, 2):
+            px = points * scale
+            if px == 1024:
+                continue
+            name = f"icon_{points}x{points}{'@2x' if scale == 2 else ''}.png"
+            master.resize((px, px), Image.LANCZOS).save(os.path.join(ICONSET, name), optimize=True)
+    master.resize((512, 512), Image.LANCZOS).save(os.path.join(ASSETS, "icon-512.png"), optimize=True)
+    for name in ("Pearl", "Sunset", "Classic"):
+        image = Image.open(os.path.join(variants, name + ".png")).convert("RGBA")
+        image.resize((128, 128), Image.LANCZOS).save(os.path.join(variants, name + "Preview.png"), optimize=True)
 
 
 def main():
     os.makedirs(ASSETS, exist_ok=True)
+    if "--png" in sys.argv:
+        render_pngs()
+        return
     with open(os.path.join(ASSETS, "icon.svg"), "w") as fh:
         fh.write(build(small=False))
     with open(os.path.join(ASSETS, "icon-small.svg"), "w") as fh:
         fh.write(build(small=True))
-    if "--png" in sys.argv:
-        render_pngs()
 
 
 if __name__ == "__main__":
