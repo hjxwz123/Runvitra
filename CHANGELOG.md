@@ -4,6 +4,25 @@ All notable changes to Runvitra are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-16
+
+Second public release.
+
+### Added
+
+- A new default app icon (Aurora), with Pearl, Sunset and the original Classic icon also available. Settings › Appearance now also accepts a local PNG, JPEG, HEIC, TIFF, ICNS or WebP image as a custom icon, with replace and remove actions.
+- Custom icons are decoded locally, validated, resized to 1024×1024 and saved as a copy under Application Support. The chosen icon applies in the app and the running Dock icon; live Dock graphs are preserved and Finder keeps the packaged default icon.
+
+### Changed
+
+- Cumulative energy is displayed in watt-hours (Wh), with precision that keeps small measured changes distinct. Underlying history, sorting, storage and CSV keep their joule values.
+- Smoother sidebar page and resource-lens switching: detail pages use native NSTableView cells with fixed row heights, the sidebar avoids unrelated redraws, login-item status is read in the background, and process sorting and column layout are reused when switching lenses. Sampling rates and background history are unchanged.
+
+### Fixed
+
+- Startup-item Copy Path now copies the displayed plist path, and the Users sessions panel follows the visible filtered selection.
+- Login-item status no longer briefly shows an unsupported state while loading, and corrupt or oversized custom images are rejected without replacing an existing icon.
+
 ## [0.1.0] - 2026-12-13
 
 First public release.
@@ -21,5 +40,6 @@ First public release.
 - Alerts for sustained high CPU or memory, CSV export (42 columns), Run New Task without a shell, launch at login, staying in the menu bar, keep window on top.
 - English and Simplified Chinese, light and dark appearance, nine accent colours, and Check for Updates against GitHub Releases.
 
-[Unreleased]: https://github.com/hjxwz123/Runvitra/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hjxwz123/Runvitra/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.1
 [0.1.0]: https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.0
