@@ -183,7 +183,11 @@ public enum FanReader {
             guard let current = value("F\(i)Ac", read) else { return nil }
             let mode: FanMode
             if let key = modeKey(i, read), let md = value(key, read) {
-                mode = md >= 1 ? .manual : .automatic
+                switch md {
+                case 0, 3: mode = .automatic
+                case 1, 2: mode = .manual
+                default: mode = .unknown
+                }
             } else if let mask = forcedMask {
                 mode = mask & (1 << UInt16(i)) != 0 ? .manual : .automatic
             } else {
@@ -203,6 +207,16 @@ public enum FanReader {
     /// 温度传感器键：以 T 开头、类型为浮点或 sp78。
     public static func isTemperatureKey(_ key: String, type: String) -> Bool {
         key.hasPrefix("T") && key.count == 4 && (type == "flt " || type == "sp78")
+    }
+
+    static func liveTemperatureKeys(forModel model: String) -> [String]? {
+        guard model == "Mac15,9" else { return nil }
+        // https://github.com/aurora-silicon/linux/pull/5396
+        return ["Te05", "Te0L", "Te0P", "Te0S",
+                "Tp0V", "Tp0b", "Tp1J", "Tp1R", "Tp0h", "Tp0n",
+                "Tp2A", "Tp2I", "Tp2Q", "Tp2Y", "Tp34", "Tp3C",
+                "Tf04", "Tf09", "Tf14", "Tf18", "Tf19", "Tf1A", "Tf1B",
+                "Tf24", "Tf28", "Tf29", "Tf2A", "Tf2B", "Tf34", "Tf44"]
     }
 }
 
@@ -309,18 +323,26 @@ public struct FanWritePlan: Equatable, Sendable {
             return .success(FanWritePlan(unlock: false, modeWrites: [], targetWrites: [], relock: false, appliedRPM: [:]))
 
         case .automatic(let only):
-            let targets = only.map { [$0] } ?? fans.map(\.index)
-            for i in targets where !fans.contains(where: { $0.index == i }) { return .failure(.noSuchFan(i)) }
+            let indices = 0..<FanReader.fanCount(read)
+            let targets = only.map { [$0] } ?? Array(indices)
+            for i in targets where !indices.contains(i) { return .failure(.noSuchFan(i)) }
             var writes: [SMCWrite] = []
-            for i in targets { if let key = modeKey(i) { writes.append(SMCWrite(key, [0])) } }
-            if var mask = forcedMask {
-                for i in targets { mask &= ~(1 << UInt16(i)) }
+            var maskTargets: [Int] = []
+            for i in targets {
+                if let key = modeKey(i) { writes.append(SMCWrite(key, [0])) }
+                else { maskTargets.append(i) }
+            }
+            if !maskTargets.isEmpty {
+                guard var mask = forcedMask else { return .failure(.noControlKey) }
+                for i in maskTargets { mask &= ~(1 << UInt16(i)) }
                 writes.append(SMCWrite("FS! ", SMCValue.encodeUInt16(mask)))
             }
             guard !writes.isEmpty else { return .failure(.noControlKey) }
             // 其余风扇也都是自动时才重新上锁。
-            let othersManual = fans.contains { !targets.contains($0.index) && $0.mode == .manual }
-            return .success(FanWritePlan(unlock: false, modeWrites: writes, targetWrites: [], relock: hasUnlockKey && !othersManual, appliedRPM: [:]))
+            let allFansReleased = only == nil || indices.allSatisfy { index in
+                targets.contains(index) || fans.contains { $0.index == index && $0.mode == .automatic }
+            }
+            return .success(FanWritePlan(unlock: false, modeWrites: writes, targetWrites: [], relock: hasUnlockKey && allFansReleased, appliedRPM: [:]))
 
         case .fixed(let i, _), .maximum(let i):
             guard let fan = fans.first(where: { $0.index == i }) else { return .failure(.noSuchFan(i)) }
@@ -347,6 +369,38 @@ public struct FanWritePlan: Equatable, Sendable {
                 appliedRPM: [i: rpm]
             ))
         }
+    }
+
+    /// Attempts every fan before releasing the controller and verifies the resulting modes.
+    public func restoreAutomatic(read: FanReader.KeyRead, write: (SMCWrite) -> Int32,
+                                 wait: (TimeInterval) -> Void = Thread.sleep(forTimeInterval:)) -> [String] {
+        func confirmed(_ change: SMCWrite) -> Bool {
+            guard let raw = read(change.key)?.bytes else { return false }
+            if change.key == "FS! " { return raw == change.bytes }
+            return raw == [0] || raw == [3]
+        }
+
+        for change in modeWrites where !confirmed(change) { _ = write(change) }
+        var failed: [String] = []
+        if relock && read("Ftst")?.bytes != [0] {
+            let release = SMCWrite("Ftst", [0])
+            for _ in 0..<10 {
+                _ = write(release)
+                if read(release.key)?.bytes == release.bytes { break }
+                wait(0.1)
+            }
+            if read(release.key)?.bytes != release.bytes { failed.append(release.key) }
+        }
+
+        var pending = modeWrites.filter { !confirmed($0) }
+        for _ in 0..<10 {
+            guard !pending.isEmpty else { break }
+            wait(0.1)
+            pending = pending.filter { !confirmed($0) }
+            for change in pending { _ = write(change) }
+            pending = pending.filter { !confirmed($0) }
+        }
+        return failed + pending.map { $0.key }
     }
 }
 

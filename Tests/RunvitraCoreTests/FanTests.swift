@@ -36,6 +36,14 @@ final class SMCValueTests: XCTestCase {
         XCTAssertFalse(FanReader.isTemperatureKey("F0Ac", type: "flt "))
         XCTAssertFalse(FanReader.isTemperatureKey("TB0T", type: "ui8 "))
     }
+
+    func testMac159LiveTemperatureKeysExcludePeakReadings() throws {
+        let keys = try XCTUnwrap(FanReader.liveTemperatureKeys(forModel: "Mac15,9"))
+        XCTAssertEqual(Set(keys).count, 30)
+        XCTAssertTrue(Set(["Tp0V", "Te05", "Tf24"]).isSubset(of: keys))
+        XCTAssertTrue(Set(keys).isDisjoint(with: ["Tf06", "Tf16", "Tf26", "Tf36", "Tf46"]))
+        XCTAssertNil(FanReader.liveTemperatureKeys(forModel: "Mac15,7"))
+    }
 }
 
 /// 模拟 SMC：键 → (类型, 字节)。
@@ -120,6 +128,14 @@ final class FanReaderTests: XCTestCase {
         XCTAssertEqual(FanReader.fans(smc.read).map(\.mode), [.manual, .automatic])
     }
 
+    func testSystemIdleModeIsAutomatic() {
+        var smc = FakeSMC.appleSilicon(fans: 2)
+        smc.ui8("F0Md", 3)
+        smc.float("F0Ac", 0)
+        smc.ui8("F1Md", 2)
+        XCTAssertEqual(FanReader.fans(smc.read).map(\.mode), [.automatic, .manual])
+    }
+
     func testNoFans() {
         XCTAssertTrue(FanReader.fans(FakeSMC().read).isEmpty)
         var s = FakeSMC()
@@ -185,6 +201,35 @@ final class FanPlanTests: XCTestCase {
         let plan = try FanWritePlan.make(.automatic(fan: nil), read: FakeSMC.intelLegacy(fans: 2, mask: 0b11).read).get()
         XCTAssertEqual(plan.modeWrites, [SMCWrite("FS! ", [0, 0])])
         XCTAssertFalse(plan.relock)
+    }
+
+    func testRestoreBothFansWhenModeWritesFailUntilFtstClears() throws {
+        var smc = FakeSMC.appleSilicon(fans: 2, manual: [0, 1])
+        smc.ui8("Ftst", 1)
+        let plan = try FanWritePlan.make(.automatic(fan: nil), read: smc.read).get()
+        var writes: [SMCWrite] = []
+        let failed = plan.restoreAutomatic(read: { smc.read($0) }, write: { change in
+            writes.append(change)
+            if change.key == "Ftst" {
+                smc.ui8(change.key, 0)
+                smc.ui8("F0Md", 3)
+                return 0
+            }
+            guard smc.read("Ftst")?.bytes == [0] else { return -1 }
+            smc.ui8(change.key, 0)
+            return 0
+        }, wait: { _ in })
+
+        XCTAssertTrue(failed.isEmpty)
+        XCTAssertEqual(writes.map(\.key), ["F0Md", "F1Md", "Ftst", "F1Md"])
+        XCTAssertEqual(FanReader.fans(smc.read).map(\.mode), [.automatic, .automatic])
+    }
+
+    func testRestoreReportsModeThatNeverChangesAfterAcceptedWrite() throws {
+        let smc = FakeSMC.appleSiliconLowercase(fans: 1, manual: [0])
+        let plan = try FanWritePlan.make(.automatic(fan: nil), read: smc.read).get()
+        let failed = plan.restoreAutomatic(read: smc.read, write: { _ in 0 }, wait: { _ in })
+        XCTAssertEqual(failed, ["F0md"])
     }
 
     func testErrors() {
