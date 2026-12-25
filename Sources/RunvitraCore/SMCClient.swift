@@ -1,10 +1,24 @@
 import Foundation
 import RunvitraSMC
+#if os(macOS)
+import Darwin
+#endif
 
 /// AppleSMC 连接。读取不需要 root；写入只有 root 才会成功。
 /// 不是线程安全的：同一个实例只在一个队列上使用。
 public final class SMCClient {
     private let connection: UInt32
+    private static let hardwareModel: String = {
+        #if os(macOS)
+        var count = 0
+        guard sysctlbyname("hw.model", nil, &count, nil, 0) == 0, count > 0 else { return "" }
+        var buffer = [CChar](repeating: 0, count: count)
+        guard sysctlbyname("hw.model", &buffer, &count, nil, 0) == 0 else { return "" }
+        return String(cString: buffer)
+        #else
+        return ""
+        #endif
+    }()
     /// 键的类型和大小（读一次后缓存，之后每次读取只需一次调用）；不存在的键也记下来，不反复查。
     private var keyInfo: [String: (type: String, size: UInt32)] = [:]
     private var missingKeys = Set<String>()
@@ -63,9 +77,9 @@ public final class SMCClient {
         return keys
     }
 
-    /// 温度传感器键（读数可信的那些）。
     public func temperatureKeys() -> [String] {
-        allKeys().filter { key in
+        if let keys = FanReader.liveTemperatureKeys(forModel: Self.hardwareModel) { return keys }
+        return allKeys().filter { key in
             guard key.hasPrefix("T"), let v = read(key), FanReader.isTemperatureKey(key, type: v.type),
                   let c = SMCValue.decode(type: v.type, bytes: v.bytes) else { return false }
             return SMCValue.isPlausibleTemperature(c)
@@ -75,16 +89,12 @@ public final class SMCClient {
     public func snapshot(temperatureKeys: [String]) -> ThermalSnapshot {
         let read: FanReader.KeyRead = { [self] key in self.read(key) }
         let fans = FanReader.fans(read)
-        var total = 0.0, count = 0
-        let temps = temperatureKeys.compactMap { key -> Double? in
-            guard let c = FanReader.value(key, read) else { return nil }
-            if (key == "TB1T" || key == "TB2T"), c.isFinite, c > 0, c < 80 {
-                total += c
-                count += 1
-            }
-            return c
+        let temps = temperatureKeys.compactMap { FanReader.value($0, read) }
+        let batteryTemperatures = ["TB1T", "TB2T"].compactMap { FanReader.value($0, read) }.filter {
+            $0.isFinite && $0 > 0 && $0 < 80
         }
+        let batteryTemperature = batteryTemperatures.isEmpty ? nil : batteryTemperatures.reduce(0, +) / Double(batteryTemperatures.count)
         return ThermalSnapshot(available: true, fans: fans, temperature: TemperatureSummary.make(temps),
-                               batteryTemperature: count > 0 ? total / Double(count) : nil, needsUnlock: self.read("Ftst") != nil)
+                               batteryTemperature: batteryTemperature, needsUnlock: self.read("Ftst") != nil)
     }
 }
