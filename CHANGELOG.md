@@ -4,6 +4,14 @@ All notable changes to Runvitra are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-30
+
+### Fixed
+
+- Attribute verified system WebKit web content, graphics and networking processes to their host app in grouped Processes, App History and CSV exports. Unconfirmed services stay separate, and app-level process controls do not target the attributed services ([#4](https://github.com/hjxwz123/Runvitra/issues/4)).
+- On the 16-inch M3 Max MacBook Pro (Mac15,9), use 30 live temperature keys instead of including latched peaks. Battery temperature is read separately ([#2](https://github.com/hjxwz123/Runvitra/issues/2)).
+- Recognise SMC fan mode 3 as automatic, verify the handoff back to macOS and attempt to restore automatic control if a manual change fails. Thanks to [@Hankszhang](https://github.com/Hankszhang) for [#3](https://github.com/hjxwz123/Runvitra/pull/3).
+
 ## [0.1.1] - 2026-12-16
 
 Second public release.
@@ -40,6 +48,7 @@ First public release.
 - Alerts for sustained high CPU or memory, CSV export (42 columns), Run New Task without a shell, launch at login, staying in the menu bar, keep window on top.
 - English and Simplified Chinese, light and dark appearance, nine accent colours, and Check for Updates against GitHub Releases.
 
-[Unreleased]: https://github.com/hjxwz123/Runvitra/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/hjxwz123/Runvitra/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.2
 [0.1.1]: https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.1
 [0.1.0]: https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.0

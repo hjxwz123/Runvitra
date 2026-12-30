@@ -40,7 +40,7 @@
 
 | Page | What you get |
 | --- | --- |
-| **Processes** | Seven lenses that switch the columns, default sort and bottom summary chart; three layouts: grouped by type (helpers join their app only when the `.app` bundle path proves it), flat list, and process tree. 40+ columns including a CPU trend sparkline, memory, disk, network, GPU, **listening ports**, PID and parent. The filter menu matches Activity Monitor's *View* menu; the inspector has Overview, Memory, Statistics, and Files & Ports tabs. |
+| **Processes** | Seven lenses that switch the columns, default sort and bottom summary chart; three layouts: grouped by type (including in-bundle helpers and system WebKit content, graphics and networking processes with a verified host app), flat list, and process tree. 40+ columns including a CPU trend sparkline, memory, disk, network, GPU, **listening ports**, PID and parent. The filter menu matches Activity Monitor's *View* menu; the inspector has Overview, Memory, Statistics, and Files & Ports tabs. |
 | **Performance** | A row of device tiles (CPU, memory, GPU, fans, every disk, every network interface, content cache) with live sparklines; pick one for its chart and details. Rates and totals are kept apart, as are whole-system and per-process numbers. |
 | **Fans** | Current, minimum, maximum and target speed of every fan, auto or manual, plus the hottest and average temperature sensor. Set a fan to automatic, a fixed speed or maximum. Each change asks for an administrator password, or turn on *Passwordless Fan Control* once. |
 | **App history** | Per-app CPU time, disk, network and energy that Runvitra itself recorded. Choose a time range or clear it; the toolbar shows whether recording is on and how much time was actually covered. |

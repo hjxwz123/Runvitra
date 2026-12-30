@@ -17,7 +17,7 @@ if [[ "$(uname)" != "Darwin" ]]; then
 fi
 
 CONFIG="${CONFIG:-release}"
-VERSION="${VERSION:-0.1.1}"
+VERSION="${VERSION:-0.1.2}"
 BUILD="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 BUNDLE_ID="${BUNDLE_ID:-com.runvitra.Runvitra}"
 ARCHS="${ARCHS:-arm64 x86_64}"
