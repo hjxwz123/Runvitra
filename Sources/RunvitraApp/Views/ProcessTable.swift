@@ -614,17 +614,17 @@ final class ProcessTableController: NSObject, NSTableViewDataSource, NSTableView
 
         menu.addItem(ActionMenuItem(L("检查"), enabled: records.count == 1) { if let item = items.first { model.inspect(item) } })
         menu.addItem(.separator())
-        menu.addItem(ActionMenuItem(L("退出"), enabled: usable) { model.requestTermination(kind: .quit, items: items) })
-        menu.addItem(ActionMenuItem(L("强制退出…"), enabled: usable) { model.requestTermination(kind: .forceKill, items: items) })
+        let identities = Set(items.compactMap { $0.controlTarget?.identity })
+        menu.addItem(ActionMenuItem(L("退出"), enabled: !identities.isEmpty) { model.requestTermination(kind: .quit, items: items) })
+        menu.addItem(ActionMenuItem(L("强制退出…"), enabled: !identities.isEmpty) { model.requestTermination(kind: .forceKill, items: items) })
         let signals = NSMenu()
         signals.autoenablesItems = false
-        let identities = Set(records.map(\.identity))
         for s in ProcessSignal.menuOrder {
             signals.addItem(ActionMenuItem(s.title) { model.requestSignal(s, identities: identities) })
         }
         let signalItem = NSMenuItem(title: L("发送信号"), action: nil, keyEquivalent: "")
         signalItem.submenu = signals
-        signalItem.isEnabled = usable
+        signalItem.isEnabled = !identities.isEmpty
         menu.addItem(signalItem)
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem(L("在访达中显示"), enabled: usable) { model.revealInFinder(records) })

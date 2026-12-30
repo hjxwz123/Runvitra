@@ -403,7 +403,7 @@ private struct ProcessMoreMenu: View {
                     Button(s.title) { model.requestSignal(s) }
                 }
             }
-            .disabled(model.selectedRecords.isEmpty)
+            .disabled(!model.canTerminateSelection)
             Button(L("对所选进程运行 Spindump…")) {
                 if let r = model.selectedRecords.first { model.diagnostics.spindump(target: r, model: model) }
             }

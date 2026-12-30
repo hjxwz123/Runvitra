@@ -9,6 +9,7 @@ public struct SamplingResult: Sendable {
     public var sequence: Int
     public var processes: [ProcessRecord]
     public var apps: [AppDescriptor]
+    public var webKitHosts: [ProcessIdentity: ProcessIdentity]
     public var system: SystemMetrics
     /// 本轮采样耗时（秒），用于自检。
     public var duration: TimeInterval
@@ -251,7 +252,8 @@ public final class SamplingService: @unchecked Sendable {
                 var engine = baseline
                 var records = engine.ingest(samples, timestamp: now) { UserDirectory.shared.name(for: $0) }
                 TopMerge.apply(top.stats, status: top.status, to: &records, sampledAt: top.sampleDate)
-                let sections = ProcessGrouper.group(records: records, apps: apps)
+                let sections = ProcessGrouper.group(records: records, apps: apps,
+                                                    webKitHosts: RunningApps.webKitHosts(for: records))
                 DispatchQueue.main.async { completion(sections) }
             }
         }
@@ -338,6 +340,7 @@ public final class SamplingService: @unchecked Sendable {
             sequence: sequence,
             processes: records,
             apps: apps,
+            webKitHosts: RunningApps.webKitHosts(for: records),
             system: system,
             duration: ProcessInfo.processInfo.systemUptime - started,
             processesSampled: sampleProcesses, sampledAt: now, networkSampleTime: networkTime, topSampleTime: topTime

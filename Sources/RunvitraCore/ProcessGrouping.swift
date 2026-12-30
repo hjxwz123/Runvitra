@@ -64,6 +64,8 @@ public struct ProcessGroup: Sendable, Identifiable {
     public var main: ProcessRecord?
     /// 归属于该应用的辅助进程。
     public var helpers: [ProcessRecord]
+    /// 系统代宿主运行的 WebKit 服务。参与统计和展示，不作为应用组的控制目标。
+    public fileprivate(set) var attributedServices: [ProcessIdentity: String] = [:]
     /// 搜索时可见的成员；不搜索时等于全部成员。
     public var visibleMembers: [ProcessRecord]
 
@@ -78,6 +80,11 @@ public struct ProcessGroup: Sendable, Identifiable {
 
     public var primary: ProcessRecord? {
         if let main, visibleMembers.contains(where: { $0.identity == main.identity }) { return main }
+        // 只剩服务时仍显示实际 PID，但不能让服务抢占包内辅助进程的操作位置。
+        if !attributedServices.isEmpty,
+           let helper = visibleMembers.lazy.filter({ attributedServices[$0.identity] == nil }).min(by: { $0.pid < $1.pid }) {
+            return helper
+        }
         // 成员排序不应改变表头指代的辅助进程。
         return visibleMembers.min { $0.pid < $1.pid }
     }
@@ -143,12 +150,20 @@ public enum ProcessItem: Sendable, Identifiable {
         }
     }
 
+    /// 组行只控制主进程和包内辅助进程。用户明确选择的子行仍是独立的 .single。
+    public var controlTarget: ProcessRecord? {
+        guard let primary else { return nil }
+        if case .group(let g) = self, g.attributedServices[primary.identity] != nil { return nil }
+        return primary
+    }
+
     /// 用操作发起时的行快照限定范围，绝不按 PID 重新查组。代表进程已退出时整行失效。
     public func terminationRecords(for kind: TerminationKind, in index: ProcessRecordIndex) -> [ProcessRecord] {
-        guard let primary, let current = index[primary.identity] else { return [] }
+        guard let primary = controlTarget, let current = index[primary.identity] else { return [] }
         guard kind == .forceKill, case .group(let group) = self else { return [current] }
         return [current] + group.visibleMembers.compactMap { member in
-            member.identity == current.identity ? nil : index[member.identity]
+            guard member.identity != current.identity, group.attributedServices[member.identity] == nil else { return nil }
+            return index[member.identity]
         }
     }
 
@@ -301,19 +316,41 @@ public enum ProcessGrouper {
 
     /// 把进程分成「应用 / 后台进程 / 系统进程」三段，并把能可靠归属的辅助进程聚到应用下面。
     ///
-    /// 只有在以下依据同时成立时才把一个进程当作某个应用的辅助进程：
+    /// 包内辅助进程须满足以下条件：
     /// 1. 它的可执行文件位于该应用的 .app 包之内；
     /// 2. 它与应用主进程属于同一个用户；
     /// 3. 如果同一个包有多个运行实例，必须能通过父进程链确认属于哪一个，否则不聚合。
-    /// 应用主进程本身永远不会被聚到别的应用下面。
-    public static func group(records: [ProcessRecord], apps: [AppDescriptor]) -> [ProcessSection] {
-        group(index: ProcessRecordIndex(records), apps: apps)
+    /// 例外只限系统 WebKit XPC 服务：需在同一轮拿到系统报告的宿主身份，并在这里复核。
+    public static func group(records: [ProcessRecord], apps: [AppDescriptor],
+                             webKitHosts: [ProcessIdentity: ProcessIdentity] = [:]) -> [ProcessSection] {
+        group(index: ProcessRecordIndex(records), apps: apps, webKitHosts: webKitHosts)
     }
 
-    public static func group(index byPID: ProcessRecordIndex, apps: [AppDescriptor]) -> [ProcessSection] {
+    public static func group(index byPID: ProcessRecordIndex, apps: [AppDescriptor],
+                             webKitHosts: [ProcessIdentity: ProcessIdentity] = [:]) -> [ProcessSection] {
         let records = byPID.records
+        var owners: [Int32: Int32] = [:]
+        var services: [Int32: [ProcessIdentity: String]] = [:]
+        if !webKitHosts.isEmpty {
+            let descriptors = Dictionary(apps.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+            for (child, host) in webKitHosts {
+                guard host.pid > 1, child.pid > 1, host.pid != child.pid,
+                      host.startMicroseconds > 0, host.startMicroseconds <= child.startMicroseconds,
+                      let service = byPID[child], let main = byPID[host], service.uid == main.uid,
+                      let id = webKitServiceID(for: service.executablePath),
+                      let app = descriptors[host.pid], app.isRegular,
+                      let executable = app.executablePath, executable == main.executablePath else { continue }
+                // 命令行启动的应用可能继承启动器的责任 PID。用系统给服务的标签交叉核对，
+                // 绝不反过来根据名称猜 PID。没有登记、名称冲突或证据不足时仍单列。
+                guard let descriptor = descriptors[child.pid], !descriptor.isRegular,
+                      descriptor.bundleIdentifier == id, descriptor.name != id,
+                      confirmsHost(app.name, in: descriptor.name) else { continue }
+                owners[child.pid] = host.pid
+                services[host.pid, default: [:]][child] = descriptor.name
+            }
+        }
         let appPIDs = Set(apps.map(\.pid))
-        let liveApps = apps.filter { byPID[$0.pid] != nil || $0.bundlePath != nil }
+        let liveApps = apps.filter { owners[$0.pid] == nil && (byPID[$0.pid] != nil || $0.bundlePath != nil) }
         // 一轮只索引一次应用包。保留目录分隔符，避免把 Foo.appx 误归到 Foo.app。
         var bundles: [Substring: [Int32]] = [:]
         for app in liveApps {
@@ -325,8 +362,12 @@ public enum ProcessGrouper {
         var helpersByApp: [Int32: [ProcessRecord]] = [:]
         var ungrouped: [ProcessRecord] = []
 
-        for record in records where !appPIDs.contains(record.pid) {
-            if let owner = owningApp(of: record, bundles: bundles, byPID: byPID) {
+        for record in records {
+            if let host = owners[record.pid] {
+                helpersByApp[host, default: []].append(record)
+            } else if appPIDs.contains(record.pid) {
+                continue
+            } else if let owner = owningApp(of: record, bundles: bundles, byPID: byPID) {
                 helpersByApp[owner, default: []].append(record)
             } else {
                 ungrouped.append(record)
@@ -338,7 +379,8 @@ public enum ProcessGrouper {
             let main = byPID[app.pid]
             let helpers = helpersByApp[app.pid] ?? []
             if main == nil && helpers.isEmpty { continue }
-            let group = ProcessGroup(app: app, main: main, helpers: helpers)
+            var group = ProcessGroup(app: app, main: main, helpers: helpers)
+            if let names = services[app.pid] { group.attributedServices = names }
             sections[category(of: app), default: []].append(.group(group))
         }
         for record in ungrouped {
@@ -365,11 +407,47 @@ public enum ProcessGrouper {
                     let helpers = visible.filter { $0.identity != main?.identity }
                     var filtered = ProcessGroup(app: group.app, main: main, helpers: helpers)
                     filtered.originalID = group.expansionID
+                    filtered.attributedServices = group.attributedServices
                     return .group(filtered)
                 }
             }
             return items.isEmpty ? nil : ProcessSection(category: section.category, items: items)
         }
+    }
+
+    private static func confirmsHost(_ name: String, in label: String) -> Bool {
+        guard !name.isEmpty else { return false }
+        // WebKit 会按系统语言生成例如「Foo Networking」和「“Foo”网页内容」。
+        // 先剥离已知角色，避免把 Foo Pro 的服务记到同名开头的启动器 Foo。
+        for role in [" Web Content", " Graphics and Media", " Networking", "网页内容", "图形和媒体", "网络连接"]
+            where label.hasSuffix(role) {
+            let prefix = label.dropLast(role.count).trimmingCharacters(in: .whitespaces)
+            return prefix == name || prefix == "“\(name)”" || prefix == "\"\(name)\""
+        }
+        // 其他语言只接受完整、独立的名称，无法确认的服务保留在原分组。
+        guard let range = label.range(of: name) else { return false }
+        let before = label[..<range.lowerBound].last
+        let after = label[range.upperBound...].first
+        return [before, after].allSatisfy { $0.map { $0.isWhitespace || $0.isPunctuation } ?? true }
+    }
+
+    /// 只接受系统 WebKit 框架中的确切 XPC 路径，不能按进程名、应用名前缀或 PPID 猜测。
+    private static let webKitPaths: [String: String] = {
+        var result: [String: String] = [:]
+        for root in ["", "/System/Volumes/Preboot/Cryptexes/OS", "/System/Volumes/Preboot/Cryptexes/Incoming/OS"] {
+            let directory = root + "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/"
+            for kind in ["WebContent", "WebContent.EnhancedSecurity", "GPU", "Networking"] {
+                let executable = "com.apple.WebKit." + kind
+                let path = directory + executable + ".xpc/Contents/MacOS/" + executable
+                result[path] = kind == "WebContent.EnhancedSecurity" ? "com.apple.WebKit.WebContent" : executable
+            }
+        }
+        return result
+    }()
+
+    public static func webKitServiceID(for executablePath: String?) -> String? {
+        guard let executablePath else { return nil }
+        return webKitPaths[executablePath]
     }
 
     static func category(of app: AppDescriptor) -> ProcessCategory {

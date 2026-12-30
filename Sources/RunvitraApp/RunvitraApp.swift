@@ -148,7 +148,7 @@ struct AppCommands: Commands {
                     Button(s.title) { model.requestSignal(s) }
                 }
             }
-            .disabled(model.selectedRecords.isEmpty)
+            .disabled(!model.canTerminateSelection)
             Button(model.showInspector ? L("隐藏检查器") : L("显示检查器")) {
                 model.page = .processes
                 model.showInspector.toggle()

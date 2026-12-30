@@ -65,7 +65,12 @@ public struct ProcessSearch: Sendable, Equatable {
                     if matches(g.app) { return item }
                     // 每个词可以由应用本身或成员命中。
                     let visible = g.members.filter { r in
-                        terms.allSatisfy { t in termMatchesApp(t, g.app) || ProcessSearch([t]).matches(r) }
+                        let label = g.attributedServices[r.identity]
+                        return terms.allSatisfy { t in
+                            if termMatchesApp(t, g.app) || ProcessSearch([t]).matches(r) { return true }
+                            guard let label, PortSearchTerm.parse(t)?.portOnly != true else { return false }
+                            return Self.contains(label, t)
+                        }
                     }
                     guard !visible.isEmpty else { return nil }
                     g.visibleMembers = visible

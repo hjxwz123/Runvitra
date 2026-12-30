@@ -32,6 +32,7 @@ struct ProcRow: Identifiable {
     /// 不符合筛选、为显示层级而保留的进程。
     let isContext: Bool
     let ctx: ProcRowContext
+    var serviceLabel: String? = nil
 
     var isSection: Bool {
         if case .section = kind { return true }
@@ -68,7 +69,7 @@ struct ProcRow: Identifiable {
         switch kind {
         case .section(let c, let n): return "\(c.title) · \(n)"
         case .group(let g): return g.app.name
-        case .process(let r): return r.name
+        case .process(let r): return serviceLabel ?? r.name
         }
     }
 
@@ -476,7 +477,9 @@ struct ProcessesView: View {
                         out.append(ProcRow(id: id, kind: .group(g), depth: 0, childCount: g.visibleMembers.count, isExpanded: expanded, isContext: false, ctx: ctx))
                         if expanded {
                             for r in g.visibleMembers.sorted(by: sort.areInIncreasingOrder) {
-                                out.append(ProcRow(id: AppModel.rowID(for: r.identity), kind: .process(r), depth: 1, childCount: 0, isExpanded: false, isContext: false, ctx: ctx))
+                                out.append(ProcRow(id: AppModel.rowID(for: r.identity), kind: .process(r), depth: 1,
+                                                   childCount: 0, isExpanded: false, isContext: false, ctx: ctx,
+                                                   serviceLabel: g.attributedServices[r.identity]))
                             }
                         }
                     }
@@ -498,7 +501,8 @@ struct ProcessesView: View {
     private func stopMessage(_ items: [ProcessItem]) -> String {
         var lines = [L("强制退出会丢失未保存的数据。")]
         var seen = Set<ProcessIdentity>()
-        let targets = items.flatMap(\.records).filter { seen.insert($0.identity).inserted }
+        let targets = items.flatMap { $0.terminationRecords(for: .forceKill, in: store.recordIndex) }
+            .filter { seen.insert($0.identity).inserted }
         lines += targets.prefix(6).map { L("· \($0.name)（PID \($0.pid)）") }
         if targets.count > 6 { lines.append(L("· 以及另外 \(targets.count - 6) 个进程")) }
         for r in targets {

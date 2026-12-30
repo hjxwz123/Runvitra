@@ -33,7 +33,7 @@ final class ProcessStore: ObservableObject {
     func update(_ r: SamplingResult) {
         if publishes { objectWillChange.send() }
         recordIndex = ProcessRecordIndex(r.processes)
-        sections = ProcessGrouper.group(index: recordIndex, apps: r.apps)
+        sections = ProcessGrouper.group(index: recordIndex, apps: r.apps, webKitHosts: r.webKitHosts)
         var nextTrends: [ProcessIdentity: [UInt8]] = [:]
         nextTrends.reserveCapacity(r.processes.count)
         for p in r.processes {

@@ -114,7 +114,7 @@ final class AppModel: ObservableObject {
         set {
             if !newValue { stopSelection = nil }
             else if stopSelection == nil {
-                let items = selectedItems
+                let items = selectedItems.filter { $0.controlTarget != nil }
                 if !items.isEmpty { stopSelection = items }
             }
         }
@@ -563,7 +563,7 @@ final class AppModel: ObservableObject {
     }
 
     var canTerminateSelection: Bool {
-        page == .processes && !selectedRecords.isEmpty
+        selectedItems.contains { $0.controlTarget != nil }
     }
 
     nonisolated static func rowID(for identity: ProcessIdentity) -> String {
@@ -593,7 +593,7 @@ final class AppModel: ObservableObject {
         requestTermination(kind: kind, items: items + singles, confirmed: confirmed)
     }
 
-    /// 正常退出只请求代表进程；强制退出仅包含发起操作时该行可见的成员。
+    /// 组操作只包含发起时可见的主进程和包内辅助进程；归属统计的系统服务不随组退出。
     func requestTermination(kind: TerminationKind, items: [ProcessItem], confirmed: Bool = false) {
         var targets: [TerminationTarget] = []
         var seen = Set<ProcessIdentity>()
@@ -661,7 +661,7 @@ final class AppModel: ObservableObject {
     // MARK: 发送信号
 
     func requestSignal(_ signal: ProcessSignal, identities: Set<ProcessIdentity>? = nil) {
-        let ids = identities ?? Set(selectedRecords.map(\.identity))
+        let ids = identities ?? Set(selectedItems.compactMap { $0.controlTarget?.identity })
         var targets: [TerminationTarget] = []
         var blocked: [String] = []
         let own = ProcessControl.ownPID
