@@ -722,8 +722,12 @@ private struct ReleaseRow: View {
                 Spacer()
                 Button(L("发布页")) { NSWorkspace.shared.open(release.htmlURL) }
                     .buttonStyle(SoftButtonStyle())
-                Button(release.appArchive == nil ? L("前往下载") : L("下载 \(release.appArchive!.name)")) { updates.openDownload(release) }
-                    .buttonStyle(SoftButtonStyle(prominent: true))
+                Button(updates.isApplying ? L("正在更新…")
+                    : release.appArchive == nil ? L("前往下载") : L("下载 \(release.appArchive!.name)")) {
+                    updates.openDownload(release)
+                }
+                .buttonStyle(SoftButtonStyle(prominent: true))
+                .disabled(updates.isApplying)
             }
             if let body = release.body, !body.isEmpty {
                 Text(body)

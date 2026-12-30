@@ -58,3 +58,80 @@ final class UpdateVerdictTests: XCTestCase {
         if case .failed = UpdateVerdict.evaluate(status: 200, data: release(tag: "nightly"), currentVersion: "0.1.0") {} else { XCTFail() }
     }
 }
+
+final class WmlUpdaterTests: XCTestCase {
+    private func checkResult(status: String, extra: String = "") -> [String: Any] {
+        let json = """
+        {"status":"\(status)","current_version":"0.1.0","latest_version":"0.1.2",
+         "tag":"v0.1.2","published_at":"2026-12-30T05:13:52Z","notes":"notes",
+         "asset":{"name":"Runvitra.zip","size":9214852,"sha256":"abc"}\(extra)}
+        """
+        return try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
+    }
+
+    func testConfigurationDescribesDirectoryInstallIntoTheRunningApp() {
+        let config = WmlUpdater.configuration(currentVersion: "0.1.2",
+                                              installPath: "/Applications/Runvitra.app",
+                                              stateDir: "/tmp/runvitra-updater")
+        XCTAssertEqual(config["app_id"] as? String, "com.runvitra.Runvitra")
+        XCTAssertEqual(config["current_version"] as? String, "0.1.2")
+        XCTAssertEqual(config["state_dir"] as? String, "/tmp/runvitra-updater")
+        let source = config["source"] as? [String: Any]
+        XCTAssertEqual(source?["type"] as? String, "github")
+        XCTAssertEqual(source?["owner"] as? String, "hjxwz123")
+        XCTAssertEqual(source?["repo"] as? String, "Runvitra")
+        XCTAssertEqual(source?["tag_prefix"] as? String, "v")
+        let install = config["install"] as? [String: Any]
+        XCTAssertEqual(install?["type"] as? String, "directory")
+        XCTAssertEqual(install?["path"] as? String, "/Applications/Runvitra.app")
+        XCTAssertEqual(install?["strip_components"] as? Int, 1)
+        XCTAssertEqual(install?["relaunch_path"] as? String,
+                       "/Applications/Runvitra.app/Contents/MacOS/Runvitra")
+        let rules = config["asset_rules"] as? [[String: Any]]
+        XCTAssertEqual(rules?.count, 2)
+        XCTAssertEqual(rules?.first?["match"] as? String, "Runvitra.zip")
+    }
+
+    func testVerdictFromWmlCheckResult() {
+        XCTAssertEqual(WmlUpdater.verdict(fromCheckResult: checkResult(status: "up_to_date")),
+                       .upToDate(latest: "0.1.2"))
+        XCTAssertEqual(WmlUpdater.verdict(fromCheckResult: checkResult(status: "no_release")), .noReleases)
+        guard case .available(let release) = WmlUpdater.verdict(fromCheckResult: checkResult(status: "update_available")) else {
+            return XCTFail("expected an available update")
+        }
+        XCTAssertEqual(release.tagName, "v0.1.2")
+        XCTAssertEqual(release.version?.description, "0.1.2")
+        XCTAssertEqual(release.appArchive?.name, "Runvitra.zip")
+        XCTAssertEqual(release.appArchive?.size, 9214852)
+        XCTAssertEqual(release.body, "notes")
+        XCTAssertNotNil(release.publishedAt)
+        XCTAssertEqual(release.htmlURL.absoluteString,
+                       "https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.2")
+        if case .failed = WmlUpdater.verdict(fromCheckResult: checkResult(status: "weird")) {} else {
+            XCTFail("unknown status must fail")
+        }
+    }
+
+
+    /// 真 sidecar + 真 GitHub：设置 `WML_UPDATE_BIN` 时运行（CI 没有这个二进制会跳过）。
+    func testSidecarCheckReportsAnAvailableUpdate() throws {
+        guard let binary = ProcessInfo.processInfo.environment["WML_UPDATE_BIN"],
+              FileManager.default.isExecutableFile(atPath: binary) else {
+            throw XCTSkip("WML_UPDATE_BIN is not set")
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let configURL = dir.appendingPathComponent("updater.json")
+        try WmlUpdater.writeConfiguration(to: configURL, currentVersion: "0.1.0",
+                                          installPath: "/Applications/Runvitra.app",
+                                          stateDir: dir.appendingPathComponent("state").path)
+        let outcome = try WmlUpdate.run(binary: binary, config: configURL.path, command: "check",
+                                        currentVersion: "0.1.0", timeout: 60)
+        let result = try XCTUnwrap(outcome.result)
+        guard case .available(let release) = WmlUpdater.verdict(fromCheckResult: result) else {
+            return XCTFail("expected an available update, got \(outcome.status)")
+        }
+        XCTAssertEqual(release.version?.description, "0.1.2")
+        XCTAssertEqual(release.appArchive?.name, "Runvitra.zip")
+    }
+}

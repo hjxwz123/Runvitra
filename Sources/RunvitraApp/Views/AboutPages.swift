@@ -59,8 +59,12 @@ private struct UpdateControls: View {
                 .buttonStyle(SoftButtonStyle(prominent: !isAvailable))
                 .disabled(updates.isChecking)
                 if case .available(let release)? = updates.verdict {
-                    Button(L("下载 \(release.version?.description ?? release.tagName)")) { updates.openDownload(release) }
-                        .buttonStyle(SoftButtonStyle(prominent: true))
+                    Button(updates.isApplying ? L("正在更新…")
+                        : L("下载 \(release.version?.description ?? release.tagName)")) {
+                        updates.openDownload(release)
+                    }
+                    .buttonStyle(SoftButtonStyle(prominent: true))
+                    .disabled(updates.isApplying)
                 }
             }
             status
