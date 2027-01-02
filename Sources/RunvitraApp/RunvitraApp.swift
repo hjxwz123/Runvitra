@@ -88,6 +88,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let model = AppModel.shared
+        guard model.thermal.curve != nil else { return .terminateNow }
+        model.thermal.finishBeforeQuit { ok in
+            sender.reply(toApplicationShouldTerminate: ok)
+            if !ok {
+                model.page = .performance
+                model.performanceDevice = PerfDevice.thermal.id
+                model.showMainWindow()
+            }
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         AppModel.shared.willTerminate()
     }

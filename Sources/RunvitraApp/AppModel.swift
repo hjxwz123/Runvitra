@@ -252,6 +252,12 @@ final class AppModel: ObservableObject {
         .store(in: &cancellables)
 
         refreshSessions()
+        thermal.onSample = { [weak self] in
+            if let self, self.menuPanelVisible { self.menuPanelFeed.tick() }
+        }
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
+            .sink { [weak self] _ in self?.thermal.suspendCurve() }
+            .store(in: &cancellables)
         thermal.start(interval: 10)
         if snapshot == nil { updates.checkAutomaticallyIfDue(settings: settings) }
         snapshot?.start(model: self)
@@ -882,6 +888,7 @@ final class AppModel: ObservableObject {
     }
 
     func willTerminate() {
+        thermal.suspendCurve()
         history.saveSynchronously()
     }
 }

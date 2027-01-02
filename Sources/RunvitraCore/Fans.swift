@@ -4,8 +4,7 @@ import Foundation
 //
 // macOS 没有读取风扇转速的公开框架；Runvitra 和 iStat Menus、Stats 等工具一样，通过 IOKit 打开
 // AppleSMC 驱动读取 SMC 键值。读取不需要管理员权限；改变转速要写 SMC，只能以 root 运行，
-// 所以由随应用一起打包的小工具 runvitra-fan 在每次调节时通过系统的管理员授权对话框执行，
-// 执行完立即退出，不常驻。
+// 由 runvitra-fan 写入：普通命令写完退出，曲线会话只在已授权且心跳有效时持续。
 //
 // 这里是与平台无关的部分：SMC 数值的编解码、风扇读数的整理、命令的解析与写入计划。
 
@@ -102,12 +101,14 @@ public struct FanReading: Codable, Sendable, Equatable, Identifiable {
         return min(1, max(0, (currentRPM - lo) / (hi - lo)))
     }
 
-    /// 可设置的转速范围（整百取整，至少 100 转的宽度）。
+    /// 优先整百取整，但不能超出硬件范围。
     public var adjustableRange: ClosedRange<Int>? {
-        guard let lo = minimumRPM, let hi = maximumRPM, hi > lo else { return nil }
+        guard let lo = minimumRPM, let hi = maximumRPM, lo >= 0, hi <= 20000, hi > lo else { return nil }
         let low = Int((lo / 100).rounded(.up)) * 100
-        let high = max(low + 100, Int((hi / 100).rounded(.down)) * 100)
-        return low...high
+        let high = Int((hi / 100).rounded(.down)) * 100
+        if high > low { return low...high }
+        guard ceil(lo) < floor(hi) else { return nil }
+        return Int(ceil(lo))...Int(floor(hi))
     }
 }
 
@@ -161,7 +162,7 @@ public enum FanReader {
 
     public static func fanCount(_ read: KeyRead) -> Int {
         guard let v = read("FNum"), let n = SMCValue.decode(type: v.type, bytes: v.bytes) else { return 0 }
-        return max(0, min(8, Int(n)))
+        return Int(min(8, max(0, n)))
     }
 
     /// 风扇模式键：大多数机型是 `F<n>Md`，部分较新的 Apple 芯片机型是小写的 `F<n>md`。
@@ -178,9 +179,13 @@ public enum FanReader {
     public static func fans(_ read: KeyRead) -> [FanReading] {
         let count = fanCount(read)
         guard count > 0 else { return [] }
-        let forcedMask = value("FS! ", read).map { UInt16($0) }
+        let forcedMask = value("FS! ", read).flatMap { UInt16(exactly: $0) }
         return (0..<count).compactMap { i in
-            guard let current = value("F\(i)Ac", read) else { return nil }
+            func rpm(_ key: String) -> Double? {
+                guard let n = value(key, read), Int(exactly: n.rounded()) != nil else { return nil }
+                return n
+            }
+            guard let current = rpm("F\(i)Ac") else { return nil }
             let mode: FanMode
             if let key = modeKey(i, read), let md = value(key, read) {
                 switch md {
@@ -196,9 +201,9 @@ public enum FanReader {
             return FanReading(
                 index: i,
                 currentRPM: max(0, current),
-                minimumRPM: value("F\(i)Mn", read),
-                maximumRPM: value("F\(i)Mx", read),
-                targetRPM: value("F\(i)Tg", read),
+                minimumRPM: rpm("F\(i)Mn"),
+                maximumRPM: rpm("F\(i)Mx"),
+                targetRPM: rpm("F\(i)Tg"),
                 mode: mode
             )
         }
@@ -232,10 +237,17 @@ public enum FanCommand: Equatable, Sendable {
     case fixed(fan: Int, rpm: Int)
     /// 以最高转速运行。
     case maximum(fan: Int)
+    /// Ordered by hardware index. nil means system automatic.
+    case preset([Int?])
+    case curve([FanSetting])
 
     public var arguments: [String] {
         switch self {
         case .status: return ["status"]
+        case .curve(let settings):
+            let bytes = try? JSONEncoder().encode(settings)
+            return ["curve", bytes?.base64EncodedString() ?? ""]
+        case .preset(let values): return ["preset"] + values.map { $0.map(String.init) ?? "auto" }
         case .automatic(let fan): return ["auto"] + (fan.map { [String($0)] } ?? [])
         case .fixed(let fan, let rpm): return ["set", String(fan), String(rpm)]
         case .maximum(let fan): return ["max", String(fan)]
@@ -261,6 +273,21 @@ public enum FanCommand: Equatable, Sendable {
         case "set":
             guard rest.count == 2, let i = index(rest[0]), let rpm = Int(rest[1]), (0...20000).contains(rpm) else { return nil }
             return .fixed(fan: i, rpm: rpm)
+        case "curve":
+            guard rest.count == 1, rest[0].utf8.count <= 8192,
+                  let data = Data(base64Encoded: rest[0]),
+                  let settings = try? JSONDecoder().decode([FanSetting].self, from: data) else { return nil }
+            let profile = FanPreset(name: "curve", settings: settings)
+            return profile.valid && profile.usesCurve ? .curve(settings) : nil
+        case "preset":
+            guard (1...8).contains(rest.count) else { return nil }
+            var values = [Int?]()
+            for text in rest {
+                if text == "auto" { values.append(nil) }
+                else if let n = Int(text), (0...20000).contains(n) { values.append(n) }
+                else { return nil }
+            }
+            return .preset(values)
         case "max":
             guard rest.count == 1, let i = index(rest[0]) else { return nil }
             return .maximum(fan: i)
@@ -314,11 +341,14 @@ public struct FanWritePlan: Equatable, Sendable {
     public static func make(_ command: FanCommand, read: FanReader.KeyRead) -> Result<FanWritePlan, FanPlanError> {
         let fans = FanReader.fans(read)
         let hasUnlockKey = read("Ftst") != nil
-        let forcedMask = FanReader.value("FS! ", read).map { UInt16($0) }
+        let forcedMask = FanReader.value("FS! ", read).flatMap { UInt16(exactly: $0) }
 
         func modeKey(_ i: Int) -> String? { FanReader.modeKey(i, read) }
 
         switch command {
+        case .preset, .curve:
+            // Multi-fan requests must be expanded and replanned before each write (shared FS! mask).
+            return .failure(.noControlKey)
         case .status:
             return .success(FanWritePlan(unlock: false, modeWrites: [], targetWrites: [], relock: false, appliedRPM: [:]))
 

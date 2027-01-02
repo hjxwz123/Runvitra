@@ -47,7 +47,7 @@ final class SMCValueTests: XCTestCase {
 }
 
 /// 模拟 SMC：键 → (类型, 字节)。
-private struct FakeSMC {
+struct FakeSMC {
     var keys: [String: (String, [UInt8])] = [:]
 
     mutating func float(_ key: String, _ v: Double) { keys[key] = ("flt ", SMCValue.encodeRPM(Int(v), type: "flt ")!) }

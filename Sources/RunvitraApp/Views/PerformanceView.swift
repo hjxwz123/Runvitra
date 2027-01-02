@@ -459,6 +459,9 @@ private struct ThermalDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let message = thermal.controlError {
+                Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
+            }
             if let snap = thermal.snapshot, snap.available {
                 if snap.hasFans {
                     GraphCard(title: L("转速")) {
@@ -476,17 +479,19 @@ private struct ThermalDetail: View {
                         )
                         .frame(height: 190)
                     }
+                    FanPresetBar(thermal: thermal, fans: snap.fans)
                     FanHelperCard(thermal: thermal)
-                    ForEach(snap.fans) { fan in
-                        FanControlCard(fan: fan, color: color(fan.index), busy: thermal.busy,
-                                       passwordless: thermal.helperState == .ready) { command in
-                            thermal.apply(command, model: model)
-                        }
+                    if thermal.curve != nil {
+                        Label(L("曲线调速中。关闭窗口后继续运行，恢复自动后可单独调节和编辑当前预设。"), systemImage: "waveform.path.ecg")
+                            .font(.callout).foregroundStyle(.secondary)
                     }
-                    if snap.anyManual {
+                    ForEach(snap.fans) { fan in
+                        FanControlCard(fan: fan, color: color(fan.index), thermal: thermal)
+                    }
+                    if snap.anyManual || thermal.controls.busy || thermal.curve != nil {
                         Button(L("全部恢复自动")) { thermal.apply(.automatic(fan: nil), model: model) }
                             .buttonStyle(SoftButtonStyle())
-                            .disabled(thermal.busy)
+                            .disabled(thermal.installing || thermal.isPreview)
                     }
                 }
                 if let t = snap.temperature {
@@ -563,13 +568,42 @@ private struct FanControlCard: View {
 
     let fan: FanReading
     let color: Color
-    let busy: Bool
-    var passwordless = false
-    let apply: (FanCommand) -> Void
+    @ObservedObject var thermal: ThermalStore
+    @EnvironmentObject private var model: AppModel
+    @State private var drag: Double?
+    @State private var dragging = false
+    @State private var editingFixed = false
 
-    @State private var choice: Choice = .automatic
-    @State private var rpm: Double = 2000
-    @State private var loadedIndex: Int?
+    private var requested: FanCommand? { thermal.controls.desired(fan.index) }
+    private var choice: Choice? {
+        if editingFixed { return .fixed }
+        switch requested {
+        case .maximum: return .maximum
+        case .automatic: return .automatic
+        case .fixed: return .fixed
+        default:
+            switch fan.mode {
+            case .automatic: return .automatic
+            case .unknown: return nil
+            case .manual:
+                if let t = fan.targetRPM, let hi = fan.maximumRPM, abs(t - floor(hi)) < 1 { return .maximum }
+                return .fixed
+            }
+        }
+    }
+
+    private var rpm: Double {
+        guard let range = fan.adjustableRange else { return 0 }
+        if let drag { return drag }
+        if case .fixed(_, let value) = requested { return Double(value) }
+        let v = fan.mode == .automatic ? fan.currentRPM : fan.targetRPM ?? fan.currentRPM
+        return min(Double(range.upperBound), max(Double(range.lowerBound), (v / 100).rounded() * 100))
+    }
+
+    private func setRPM(_ value: Double, delay: Double = 0) {
+        editingFixed = false
+        thermal.apply(.fixed(fan: fan.index, rpm: Int(value.rounded())), model: model, delay: delay)
+    }
 
     var body: some View {
         let range = fan.adjustableRange
@@ -602,57 +636,60 @@ private struct FanControlCard: View {
             }
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 8) {
-                SegmentedPills(options: [Choice.automatic, .fixed, .maximum], selection: $choice, title: { c in
-                    switch c {
-                    case .automatic: return L("自动")
-                    case .fixed: return L("固定")
-                    case .maximum: return L("最高")
-                    }
-                })
+                SegmentedPills(options: [Optional(Choice.automatic), .fixed, .maximum], selection: Binding(
+                    get: { choice }, set: { selection in
+                        editingFixed = false
+                        switch selection {
+                        case .automatic: thermal.apply(.automatic(fan: fan.index), model: model)
+                        case .maximum where range != nil: thermal.apply(.maximum(fan: fan.index), model: model)
+                        // Choosing Fixed only exposes the slider. Do not send an arbitrary
+                        // initial RPM or trigger two password prompts before the first edit.
+                        case .fixed where range != nil: editingFixed = true
+                        default: break
+                        }
+                    }), title: { c in
+                        switch c {
+                        case .automatic: return L("自动")
+                        case .fixed: return L("固定")
+                        case .maximum: return L("最高")
+                        case nil: return L("未知")
+                        }
+                    })
                 if choice == .fixed, let range {
                     HStack(spacing: 8) {
-                        Slider(value: $rpm, in: Double(range.lowerBound)...Double(range.upperBound))
-                            .frame(width: 180)
-                            .tint(color)
-                            .accessibilityLabel(L("目标转速"))
-                            .accessibilityValue(L("\(roundedRPM) 转每分"))
-                        Text("\(roundedRPM)").font(.system(size: 12, weight: .medium).monospacedDigit()).frame(width: 44, alignment: .trailing)
+                        Slider(value: Binding(get: { rpm }, set: { value in
+                            if dragging { drag = value } else { setRPM(value, delay: 0.35) }
+                        }), in: Double(range.lowerBound)...Double(range.upperBound),
+                           step: Double(min(100, range.upperBound - range.lowerBound))) { editing in
+                            dragging = editing
+                            if editing { drag = rpm }
+                            else if let value = drag { drag = nil; setRPM(value) }
+                        }
+                        .frame(width: 165).tint(color)
+                        .accessibilityLabel(L("目标转速"))
+                        .accessibilityValue(L("\(Int(rpm)) 转每分"))
+                        Text("\(Int(rpm))").font(.system(size: 12, weight: .medium).monospacedDigit()).frame(width: 44, alignment: .trailing)
                     }
                 }
-                Button {
-                    switch choice {
-                    case .automatic: apply(.automatic(fan: fan.index))
-                    case .fixed: apply(.fixed(fan: fan.index, rpm: roundedRPM))
-                    case .maximum: apply(.maximum(fan: fan.index))
-                    }
-                } label: {
-                    if passwordless {
-                        Text(busy ? L("正在应用…") : L("应用@@按钮"))
-                    } else {
-                        Label(busy ? L("正在应用…") : L("应用@@按钮"), systemImage: "lock.fill")
-                    }
+                if requested != nil {
+                    Text(L("正在应用…")).font(.caption).foregroundStyle(.secondary)
+                } else if editingFixed {
+                    Text(L("拖动滑块，松开后生效")).font(.caption).foregroundStyle(.secondary)
+                } else if range == nil {
+                    Text(L("转速范围不可用")).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(thermal.helperState == .ready ? L("调整后自动应用") : L("调整后需要管理员授权"))
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .buttonStyle(SoftButtonStyle(prominent: true))
-                .disabled(busy || (choice != .automatic && range == nil))
-                .help(passwordless ? L("已开启免密码调节") : L("需要管理员密码"))
             }
+            .onChange(of: requested) { _, request in
+                if request != nil && !dragging { editingFixed = false }
+            }
+            .onChange(of: thermal.curve?.id) { _, _ in editingFixed = false; dragging = false; drag = nil }
+            .disabled(thermal.installing || thermal.isPreview || thermal.curve != nil)
         }
         .card(padding: 14)
-        .onAppear(perform: load)
-        .onChange(of: fan.index) { _, _ in load() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(fan.name)
-    }
-
-    private var roundedRPM: Int { Int((rpm / 100).rounded()) * 100 }
-
-    private func load() {
-        guard loadedIndex != fan.index else { return }
-        loadedIndex = fan.index
-        choice = fan.mode == .manual ? .fixed : .automatic
-        let start = fan.targetRPM ?? fan.currentRPM
-        if let range = fan.adjustableRange {
-            rpm = min(Double(range.upperBound), max(Double(range.lowerBound), (start / 100).rounded() * 100))
-        }
     }
 }

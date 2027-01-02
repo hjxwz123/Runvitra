@@ -4,6 +4,8 @@
 //   runvitra-fan auto [风扇序号]
 //   runvitra-fan set <风扇序号> <转/分>
 //   runvitra-fan max <风扇序号>
+//   runvitra-fan preset <auto|rpm> ...
+//   runvitra-fan curve <settings>（仅免密码助手，心跳失效后交还系统）
 //   可选：--lang en|zh-Hans（消息语言）
 //   可选：--output <绝对路径> --owner <uid>（结果 JSON 写到文件并交还给该用户；只在经授权对话框以 root 运行时使用）
 //
@@ -71,6 +73,17 @@ if setuidMode {
 if args.command.needsRoot && geteuid() != 0 {
     finish(false, L("调节风扇需要管理员权限。"), nil, .notRoot)
 }
+// Only the installed helper can take a supervised lease. Serialize its writes
+// across application instances without creating a privileged writable lock file.
+if case .curve = args.command, !setuidMode {
+    finish(false, L("曲线需要已授权的免密码风扇助手。"), nil, .notRoot)
+}
+if setuidMode && args.command.needsRoot {
+    let lock = open(PrivilegedCommand.fanHelperInstallPath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+        finish(false, L("风扇助手正忙或不可用。"), nil, .software)
+    }
+}
 guard let smc = SMCClient() else {
     finish(false, L("这台 Mac 没有可以访问的 SMC（例如虚拟机），读不到风扇。"), .unavailable, .unavailable)
 }
@@ -79,80 +92,47 @@ let temperatureKeys = smc.temperatureKeys()
 let read: FanReader.KeyRead = { smc.read($0) }
 let writeSMC: (SMCWrite) -> Int32 = { smc.write($0.key, $0.bytes) }
 
-/// 写入并读回核对；`seconds > 0` 时在这段时间内重试。
-func writeVerified(_ w: SMCWrite, retryFor seconds: Double, interval: useconds_t = 100_000) -> Bool {
-    let deadline = Date().addingTimeInterval(seconds)
-    repeat {
-        if smc.read(w.key)?.bytes == w.bytes { return true }
-        if writeSMC(w) == 0, smc.read(w.key)?.bytes == w.bytes { return true }
-        if seconds > 0 { usleep(interval) }
-    } while Date() < deadline
-    return false
+let actuator = FanActuator(read: read, write: writeSMC)
+func snapshot() -> ThermalSnapshot { smc.snapshot(temperatureKeys: temperatureKeys) }
+
+if args.command == .status { finish(true, "", snapshot(), .ok) }
+if case .curve(let settings) = args.command {
+    guard let sensors = FanCurveSensors(temperatureKeys: temperatureKeys) else {
+        finish(false, L("找不到适合曲线调速的实时温度传感器。"), snapshot(), .unavailable)
+    }
+    runCurve(settings, sensors: sensors, reader: read, writer: actuator, snapshot: snapshot, finish: finish)
 }
 
-/// 这台 Mac 上与风扇有关的键，写进失败消息，方便排查。
-func fanKeyList() -> String {
-    smc.allKeys().filter { $0.hasPrefix("F") }.sorted().joined(separator: " ")
-}
-
-func failManualChange(_ key: String, fan: Int) -> Never {
-    let restored: Bool
-    switch FanWritePlan.make(.automatic(fan: fan), read: read) {
-    case .success(let recovery): restored = recovery.restoreAutomatic(read: read, write: writeSMC).isEmpty
-    case .failure: restored = false
+do {
+    try actuator.apply(args.command)
+    let result = snapshot()
+    guard args.command.confirmed(by: result.fans) else {
+        throw FanActuator.Failure.unconfirmed("SMC", restored: actuator.restore(args.command.index).isEmpty)
     }
-    let message = restored
-        ? L("未能确认 SMC 键 \(key) 的写入，已恢复该风扇的自动控制。")
-        : L("未能确认 SMC 键 \(key) 的写入，也未能确认该风扇恢复自动控制。")
-    finish(false, message, smc.snapshot(temperatureKeys: temperatureKeys), .software)
-}
-
-switch FanWritePlan.make(args.command, read: read) {
-case .failure(let error):
-    var message = error.description
-    if error == .noControlKey { message += "\n" + L("这台 Mac 的风扇键：\(fanKeyList())") }
-    finish(false, message, smc.snapshot(temperatureKeys: temperatureKeys), .software)
-case .success(let plan):
-    if args.command == .status {
-        finish(true, "", smc.snapshot(temperatureKeys: temperatureKeys), .ok)
+    let message: String
+    switch args.command {
+    case .automatic(let fan):
+        message = fan.map { L("风扇 \($0 + 1) 已恢复自动控制。") } ?? L("所有风扇已恢复自动控制。")
+    case .maximum(let fan), .fixed(let fan, _):
+        let rpm = Int(result.fans.first(where: { $0.index == fan })?.targetRPM ?? 0)
+        message = L("风扇 \(fan + 1) 已固定在 \(rpm) 转/分。")
+    default: message = L("已完成。")
     }
-    if case .automatic(let fan) = args.command {
-        let pending = plan.restoreAutomatic(read: read, write: writeSMC)
-        let snapshot = smc.snapshot(temperatureKeys: temperatureKeys)
-        guard pending.isEmpty else {
-            let keys = pending.joined(separator: ", ")
-            finish(false, L("未能确认恢复自动控制（\(keys)）。"), snapshot, .software)
-        }
-        let message = fan.map { L("风扇 \($0 + 1) 已恢复自动控制。") } ?? L("所有风扇已恢复自动控制。")
-        finish(true, message, snapshot, .ok)
+    finish(true, message, result, .ok)
+} catch {
+    let message: String
+    switch error {
+    case FanActuator.Failure.plan(let problem):
+        if problem == .noControlKey {
+            let keys = smc.allKeys().filter { $0.hasPrefix("F") }.sorted().joined(separator: " ")
+            message = problem.description + "\n" + L("这台 Mac 的风扇键：\(keys)")
+        } else { message = problem.description }
+    case FanActuator.Failure.restore(let pending):
+        let keys = pending.joined(separator: ", ")
+        message = L("未能确认恢复自动控制（\(keys)）。")
+    case FanActuator.Failure.unconfirmed(let key, let restored):
+        message = restored ? L("未能核实写入（\(key)），已恢复自动控制。") : L("写入失败，未能确认恢复自动控制（\(key)）。")
+    default: message = L("风扇配置与本机不匹配。")
     }
-    guard let (fan, rpm) = plan.appliedRPM.first else {
-        finish(false, FanPlanError.noControlKey.description, smc.snapshot(temperatureKeys: temperatureKeys), .software)
-    }
-    var unlocked = false
-    for w in plan.modeWrites {
-        // 先直接写（较新的机型可以）；被拒绝且有 Ftst 时，请系统交出风扇控制后再重试。
-        if writeVerified(w, retryFor: 0) { continue }
-        if plan.unlock && w.bytes == [1] {
-            if !unlocked {
-                guard writeVerified(SMCWrite("Ftst", [1]), retryFor: 10) else {
-                    failManualChange("Ftst", fan: fan)
-                }
-                unlocked = true
-                usleep(3_000_000)
-            }
-            if writeVerified(w, retryFor: 30) { continue }
-        }
-        failManualChange(w.key, fan: fan)
-    }
-    for w in plan.targetWrites where !writeVerified(w, retryFor: 3) {
-        failManualChange(w.key, fan: fan)
-    }
-    usleep(400_000)
-    let snapshot = smc.snapshot(temperatureKeys: temperatureKeys)
-    guard snapshot.fans.first(where: { $0.index == fan })?.mode == .manual else {
-        failManualChange(plan.modeWrites[0].key, fan: fan)
-    }
-    let message = L("风扇 \(fan + 1) 已固定在 \(rpm) 转/分。")
-    finish(true, message, snapshot, .ok)
+    finish(false, message, snapshot(), .software)
 }

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Combine
 import RunvitraCore
 
 /// 菜单栏（托盘）图标。内容由设置决定：图标、CPU 百分比、CPU + 内存或 CPU 历史小图。
@@ -8,11 +9,18 @@ struct MenuBarLabel: View {
     let model: AppModel
     @ObservedObject var settings: AppSettings
     let performance: PerformanceStore
+    @State private var fanWarning = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let _ = RenderCounter.hit("MenuBarLabel")
-        label
+        HStack(spacing: 3) {
+            label
+            if fanWarning {
+                Image(systemName: "exclamationmark.triangle.fill").accessibilityLabel(L("请检查风扇状态"))
+            }
+        }
+            .onReceive(model.thermal.$controlError.map { $0 != nil }.removeDuplicates()) { fanWarning = $0 }
             .onAppear {
                 // 菜单栏图标一直存在：主窗口关闭后，也能从这里重新打开主窗口和设置。
                 model.backgroundOpenWindow = { id in openWindow(id: id) }
@@ -186,17 +194,8 @@ private struct MenuBarContent: View {
                          values: performance.diskReadTotal.values, color: Theme.diskRead, yMax: nil) { open(.performance) }
             }
 
-            if let fan = thermal.snapshot?.fans.first {
-                HStack(spacing: 6) {
-                    Image(systemName: "fanblades").foregroundStyle(Theme.fan)
-                    Text(L("\(Int(fan.currentRPM.rounded())) 转/分")).monospacedDigit()
-                    if fan.mode == .manual { Pill(text: L("手动"), color: Theme.fan) }
-                    Spacer()
-                    if let t = thermal.snapshot?.temperature {
-                        Text(Format.fixed(t.maximum, 0) + " °C").monospacedDigit().foregroundStyle(.secondary)
-                    }
-                }
-                .font(.system(size: 12))
+            if model.menuPanelVisible {
+                MenuFanControls(thermal: thermal, feed: feed)
             }
             if let battery = s.battery.value {
                 HStack(spacing: 7) {

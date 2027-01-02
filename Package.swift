@@ -61,7 +61,7 @@ targets += [
             .linkedFramework("UserNotifications"),
         ]
     ),
-    // 调节风扇的小工具：每次调节时经系统管理员授权以 root 运行一次，写完 SMC 就退出。
+    // 风扇助手：单次命令写完退出；仅授权的曲线会话在心跳有效时持续。
     .executableTarget(
         name: "RunvitraFanHelper",
         dependencies: ["RunvitraCore"],
