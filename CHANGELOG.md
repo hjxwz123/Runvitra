@@ -4,6 +4,19 @@ All notable changes to Runvitra are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.1.3] - 2027-01-02
+
+### Added
+
+- Fan presets with independent or linked settings, two built-in curves and a draggable temperature-to-speed editor.
+- Fan mode switching, per-fan speeds and a shortcut to restore system control in the menu bar.
+- Supervised curve sessions with temperature checks, heartbeats and verified attempts to return control to macOS on stop, sleep, quit or loss of contact. Curves require the updated passwordless helper. Hardware recovery has only been simulated.
+
+### Changed
+
+- Automatic and Max submit immediately. Fixed speed submits on slider release and combines rapid keyboard edits. Administrator authorization still applies.
+- Multi-fan presets validate all targets before writing and attempt to restore automatic control if a group write fails.
+
 ## [0.1.2] - 2026-12-30
 
 ### Fixed
@@ -48,7 +61,8 @@ First public release.
 - Alerts for sustained high CPU or memory, CSV export (42 columns), Run New Task without a shell, launch at login, staying in the menu bar, keep window on top.
 - English and Simplified Chinese, light and dark appearance, nine accent colours, and Check for Updates against GitHub Releases.
 
-[Unreleased]: https://github.com/hjxwz123/Runvitra/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/hjxwz123/Runvitra/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.3
 [0.1.2]: https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.2
 [0.1.1]: https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.1
 [0.1.0]: https://github.com/hjxwz123/Runvitra/releases/tag/v0.1.0

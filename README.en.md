@@ -12,7 +12,7 @@
 ![Swift 6.1](https://img.shields.io/badge/Swift-6.1-F05138?logo=swift&logoColor=white)
 ![SwiftUI](https://img.shields.io/badge/SwiftUI-Canvas-0A84FF)
 ![Universal](https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-5E5CE6)
-![No resident root](https://img.shields.io/badge/resident%20root%20helper-none-34C759)
+![No permanent privileged service](https://img.shields.io/badge/permanent%20privileged%20service-none-34C759)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-A42E2B)](LICENSE)
 
 [Website](https://hjxwz123.github.io/Runvitra/) · [Download](https://github.com/hjxwz123/Runvitra/releases/latest) · [Changelog](CHANGELOG.md)
@@ -32,7 +32,7 @@
 - **Complete.** Per-process compressed memory, Mach ports, packets and listening ports; *Applications in last 12 hours*, Sample Process, Spindump, System Diagnostics, Send Signal, Dock icon graphs and floating windows; plus **fan speeds, temperatures and fan control**.
 - **Honest.** Every number is either measured or clearly marked *waiting for first sample*, *no permission* or *not supported*. Nothing that couldn't be read is shown as 0, and nothing is estimated.
 - **Stays out of the way.** The close button only closes the window: Runvitra keeps working in the menu bar, and you quit it from the menu bar icon. Changing pages or closing or covering the main window keeps system and per-process sampling at the selected speed and lens intervals. Hidden main views stop redrawing. Pausing history leaves live monitoring active and excludes deltas that span the pause. The process table is a native AppKit table that only redraws the cells whose value changed. It updates every 2 seconds by default; change that in Settings.
-- **Safe by default.** No kernel extension, and nothing privileged keeps running in the background. Spindump and System Diagnostics ask for your administrator password through the standard macOS dialog every time. Fan control does too, unless you turn on *Passwordless Fan Control*: you authorize once, and Runvitra installs a small helper that accepts only fan commands and only from administrator accounts. Quit and Force Quit are separate actions, and the PID and start time are checked again before any signal is sent.
+- **Safe by default.** No kernel extension or permanently installed background service. Only an explicitly activated fan curve keeps the privileged helper running for the session. Spindump and System Diagnostics ask for your administrator password through the standard macOS dialog every time. Fan control does too, unless you turn on *Passwordless Fan Control*: you authorize once, and Runvitra installs a small helper that accepts only fan commands and only from administrator accounts. Quit and Force Quit are separate actions, and the PID and start time are checked again before any signal is sent.
 - **Your data stays on your Mac.** No analytics. History lives in `~/Library/Application Support/Runvitra`. The only network request is *Check for Updates*: when you click it (or turn on automatic checks) Runvitra asks GitHub once for the latest version, and sends nothing about your Mac.
 - **Matches your Mac.** It uses the system sidebar and toolbar, with the traffic lights at the top of the sidebar and nothing underneath them. Light and dark follow the system by default, or can be fixed; the accent colour is yours to pick. The interface is in English and Simplified Chinese: it follows your macOS language, or you can choose one in Settings.
 
@@ -42,14 +42,14 @@
 | --- | --- |
 | **Processes** | Seven lenses that switch the columns, default sort and bottom summary chart; three layouts: grouped by type (including in-bundle helpers and system WebKit content, graphics and networking processes with a verified host app), flat list, and process tree. 40+ columns including a CPU trend sparkline, memory, disk, network, GPU, **listening ports**, PID and parent. The filter menu matches Activity Monitor's *View* menu; the inspector has Overview, Memory, Statistics, and Files & Ports tabs. |
 | **Performance** | A row of device tiles (CPU, memory, GPU, fans, every disk, every network interface, content cache) with live sparklines; pick one for its chart and details. Rates and totals are kept apart, as are whole-system and per-process numbers. |
-| **Fans** | Current, minimum, maximum and target speed of every fan, auto or manual, plus the hottest and average temperature sensor. Set a fan to automatic, a fixed speed or maximum. Each change asks for an administrator password, or turn on *Passwordless Fan Control* once. |
+| **Fans** | Current, minimum, maximum and target speed of every fan, auto or manual, plus the hottest and average temperature sensor. Automatic, fixed, full speed and editable fan curves. Release the slider to set a speed. Save independent or linked fan settings as presets and switch from the menu bar. |
 | **App history** | Per-app CPU time, disk, network and energy that Runvitra itself recorded. Choose a time range or clear it; the toolbar shows whether recording is on and how much time was actually covered. |
 | **Startup items** | launchd login items and agents that can be identified reliably. Runvitra's own login item is in *Settings › General* (with an optional menu-bar-only start); everything else links to *System Settings › Login Items & Extensions*. |
 | **Users** | Logged-in users next to accounts that only own background processes, with resources totalled per user. |
 | **Services** | launchd services and their state, per user and system-wide. Read-only. |
 | **Settings** | Inside the main window (<kbd>⌘,</kbd>). Language (system / English / 简体中文), appearance (system / light / dark, nine accent colours, four built-in icons or a local PNG, JPEG, HEIC, TIFF, ICNS or WebP image for the app and running Dock icon), launch at login and what the close button does, update speed, menu bar and Dock icons, passwordless fan control, app history, alerts and updates. The chosen image stays on your Mac; Finder continues to show the packaged default icon. |
 | **About** | Version, *Check for Updates*, and links to the repository, issues and licence. |
-| **Menu bar** | A tray icon with four styles (icon, CPU %, CPU + memory, CPU graph). The panel shows CPU, memory, network and disk tiles, fans, the battery and the top processes, with *Open Runvitra*, *Settings* and *Quit*. |
+| **Menu bar** | A tray icon with four styles (icon, CPU %, CPU + memory, CPU graph). The panel shows CPU, memory, network and disk tiles, fan speeds and mode switching, the battery and the top processes, with *Open Runvitra*, *Settings* and *Quit*. |
 | **Battery** | A battery icon filled to the actual charge and coloured by level (green on power; on battery green above half, yellow below, orange under 20%, red under 10%), with a bolt while charging and a plug when it's on power but not charging (optimized charging or a charge limit). Whether it's charging comes from the current the battery controller reports, and it updates as soon as you plug in or unplug; the Energy lens also shows battery power, cycle count and temperature. |
 
 <details>
@@ -150,6 +150,13 @@ swift test   # RunvitraCore only: CPU deltas, grouping, search and sort, ports, 
 | <kbd>⌥⌘T</kbd> | Keep the window on top |
 | <kbd>⌥⌘1</kbd> / <kbd>⌥⌘2</kbd> / <kbd>⌥⌘3</kbd> | CPU Usage / CPU History / GPU History floating windows |
 
+## Fan control
+
+- **Performance › Fans**: Automatic and Max submit immediately. Fixed reveals a slider. Release it to submit, or use the arrow keys; rapid edits are combined. No Apply button is needed. This does not bypass authorization. Fixed and full speed are one-shot settings, not temperature control. Return them to automatic when finished.
+- **Manage Presets › New Preset**: choose automatic, fixed or curve per fan. Linking uses each fan’s own speed range: 50% means halfway between minimum and maximum. Drag points or use the steppers; the last point is always full speed. Saving a preset does not activate it.
+- **Fan Mode** in the app and menu bar offers your presets, Balanced Curve, Cooling Curve, full speed and a return to system control. Curves require the current passwordless helper in Settings › General. Closing the main window while Runvitra stays in the menu bar keeps control active. Sleep, quit, loss of contact or invalid temperatures trigger an attempt to restore and verify automatic control. Curves do not resume automatically on wake or relaunch.
+- **Limitations**: curves use the hottest recognised live sensor, which can differ from the all-sensor temperature chart. The undocumented SMC interface varies by model. Recovery has only been simulated; it cannot be guaranteed if the helper itself crashes, is killed or the hardware refuses writes. If a handoff cannot be verified, immediately check fan speeds and restore automatic control. Do not run another fan controller at the same time.
+
 ## Permissions
 
 | Feature | What it needs |
@@ -162,7 +169,7 @@ swift test   # RunvitraCore only: CPU deltas, grouping, search and sort, ports, 
 | Per-process network bytes and packets (`nettop`) | Nothing; nettop sees every user's processes |
 | Spindump, System Diagnostics | Administrator password, asked by macOS each time |
 | Fan speeds and temperatures | Nothing |
-| Changing fan speed | Administrator password, asked by macOS each time; the bundled `runvitra-fan` exits as soon as it has written the value. With *Passwordless Fan Control* on: one authorization installs `runvitra-fan` as a root-owned setuid helper in `/Library/PrivilegedHelperTools`. It accepts only fan commands, works only for administrator accounts, never stays running, and can be removed in Settings › General |
+| Changing fan speed | Administrator password, asked by macOS each time; the bundled `runvitra-fan` exits as soon as it has written the value. With *Passwordless Fan Control* on: one authorization installs `runvitra-fan` as a root-owned setuid helper in `/Library/PrivilegedHelperTools`. It accepts only fan commands, works only for administrator accounts, and stays running only during a curve session. Stop the curve before removing it in Settings › General |
 | Open Runvitra at login | Nothing; macOS may ask you to approve it in *Login Items & Extensions* |
 | Reading the "Open at Login" list | *Automation › System Events*, asked only when you click the button |
 | CPU / memory alerts | Notifications, asked only when you turn alerts on |
@@ -214,7 +221,7 @@ Runvitra collects no analytics and uploads nothing about your Mac. Its only netw
 Sources/RunvitraCore       platform-independent logic (Linux and macOS)
 Sources/RunvitraMac        libproc, Mach, IOKit, top, nettop, launchd, admin authorization, NSWorkspace
 Sources/RunvitraSMC        C code that reads and writes the SMC (fans, temperatures)
-Sources/RunvitraFanHelper  runvitra-fan: run once with admin authorization to change fan speed
+Sources/RunvitraFanHelper  runvitra-fan: one-shot changes and supervised curve sessions
 Sources/RunvitraApp        SwiftUI app, menu bar, floating windows, CI self-test
 Tests/                     core unit tests and macOS integration tests
 assets/logo               default icon preview (PNG) and classic icon sources (SVG); scripts/logo.py --png builds the iconset and variant previews

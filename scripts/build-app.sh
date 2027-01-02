@@ -17,7 +17,7 @@ if [[ "$(uname)" != "Darwin" ]]; then
 fi
 
 CONFIG="${CONFIG:-release}"
-VERSION="${VERSION:-0.1.2}"
+VERSION="${VERSION:-0.1.3}"
 BUILD="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 BUNDLE_ID="${BUNDLE_ID:-com.runvitra.Runvitra}"
 ARCHS="${ARCHS:-arm64 x86_64}"
@@ -37,7 +37,7 @@ echo "==> assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Runvitra" "$APP/Contents/MacOS/Runvitra"
-# 风扇调节助手：每次调节时经系统管理员授权运行一次，不常驻。
+# 风扇助手：单次写入后退出，曲线模式仅在已授权的会话期间运行。
 cp "$BIN_DIR/runvitra-fan" "$APP/Contents/MacOS/runvitra-fan"
 sed -e "s/__VERSION__/$VERSION/g" \
     -e "s/__BUILD__/$BUILD/g" \
